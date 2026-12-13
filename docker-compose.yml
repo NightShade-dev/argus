@@ -289,6 +289,7 @@ services:
       ASN_DB_MIN_ROWS: ${ASN_DB_MIN_ROWS:-10000}            # меньше диапазонов — таблица отклоняется
       ASN_DB_RELOAD: ${ASN_DB_RELOAD:-1m}                   # как часто проверять mtime файла
       SINK_PENDING_ROWS: ${SINK_PENDING_ROWS:-200000}       # оперативный буфер перед дисковой очередью; при заполнении — обратное давление
+      SINK_PENDING_BYTES: ${SINK_PENDING_BYTES:-536870912} # оценка байтов канала и батча до записи в spool
       SINK_SPOOL_DIR: /state/spool
       SINK_SPOOL_BYTES: ${SINK_SPOOL_BYTES:-8589934592}    # 8 ГБ на collector-state; при заполнении приём блокируется
       SINK_STALL_AFTER: ${SINK_STALL_AFTER:-10m}          # батч без прогресса дольше — событие collector.sink_stalled; 0 — выкл.

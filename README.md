@@ -1298,6 +1298,13 @@ make deploy                                # cosign verify + pull образов
 
 ## CI
 
+Статус `health-check` объединяет результаты CI. В конце сквозного теста,
+после проверок API, `scripts/health-check.sh` проверяет через Docker Compose
+состояния `running` и `healthy` у ClickHouse, коллектора, движка и веб-консоли.
+Скрипт ждёт завершения начальных проб до 90 секунд. Для локальной проверки
+из корня запущенного стека нужны Docker Compose и `jq`.
+
+
 `.github/workflows/ci.yml` на каждый push/PR: gofmt/vet/test с `-race` для Go-модулей
 (collector, engine, policyd, mcp, triage), тесты правил на записанном трафике, `cargo fmt/clippy/test`
 шиппера, eslint/тесты/сборка консоли, тесты политик OPA, валидация compose и скриптов

@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devitex-soft/argus/engine/internal/eval"
 	"github.com/devitex-soft/argus/engine/internal/identity"
 	"github.com/devitex-soft/argus/engine/internal/incidents"
 	"github.com/devitex-soft/argus/engine/internal/model"
@@ -437,6 +438,14 @@ func TestLiveResponsesSettingsDisksVerdictsExceptions(t *testing.T) {
 	sort.Slice(got, func(i, j int) bool { return got[i].Field < got[j].Field })
 	if len(got) != 2 || got[0].Field != "actor.name" || got[0].Value != "svc-backup" || got[1].Field != "node" || got[1].Value != "host-1" {
 		t.Fatalf("активные исключения: %+v", got)
+	}
+	// После повторной отметки текущее исключение должно перекрыть снятие.
+	if err := c.InsertRuleException(ctx, rule, "INC-2", "operator", eval.Exception{Field: "src.ip", Value: "10.0.0.5"}); err != nil {
+		t.Fatal(err)
+	}
+	exc, err = c.Exceptions(ctx)
+	if err != nil || len(exc[rule]) != 3 {
+		t.Fatalf("повторное исключение не применилось: %v %+v", err, exc[rule])
 	}
 }
 

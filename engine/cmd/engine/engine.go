@@ -703,6 +703,13 @@ func (e *engine) pollEvents(ctx context.Context, cursor store.Cursor, handle fun
 
 // cycle — один проход правил по буферу: сработки → инциденты → запись → реакции.
 func (e *engine) cycle(ctx context.Context, rs []*rules.Rule, buffer []*model.Event) []*model.Event {
+	// Сначала принимаем подтверждённые переходы вместе с их исключениями.
+	// Закрытие во время чтения исключений увидит Reconcile, а не Apply
+	// со старым снимком. Повтор пройдёт с актуальными исключениями.
+	e.workflowMu.Lock()
+	e.reg.SyncOperators(e.operatorChanges)
+	e.operatorChanges = nil
+	e.workflowMu.Unlock()
 	exc, err := e.ch.Exceptions(ctx)
 	if err != nil {
 		slog.Warn("exceptions", "err", err)
@@ -711,16 +718,14 @@ func (e *engine) cycle(ctx context.Context, rs []*rules.Rule, buffer []*model.Ev
 	now := time.Now()
 	_, espan := telemetry.Span(ctx, "engine.evaluate", attribute.Int("argus.rules", len(rs)), attribute.Int("argus.buffer.events", len(buffer)))
 	dets, closers := eval.Evaluate(eval.Input{Rules: rs, Events: buffer, Now: now, Exceptions: exc, Absence: e.absence})
-	e.workflowMu.Lock()
-	e.reg.SyncOperators(e.operatorChanges)
-	e.operatorChanges = nil
-	e.workflowMu.Unlock()
 	// Позднее закрытие отменило обновление в прошлом цикле. События могли
 	// уже выйти из буфера, а оператор — добавить исключение при закрытии.
 	if err == nil {
 		var replay []eval.Detection
 		for _, prev := range e.reg.TakeReplay() {
-			if r := e.ruleFor(prev.Rule.ID); r != nil {
+			// Молчание уже проверено выше по всем группам e.absence.
+			// В старой сработке нет события восстановления, пришедшего после неё.
+			if r := e.ruleFor(prev.Rule.ID); r != nil && !r.IsAbsence() {
 				repeated, _ := eval.Evaluate(eval.Input{Rules: []*rules.Rule{r}, Events: prev.Events, Now: now, Exceptions: exc})
 				replay = append(replay, repeated...)
 			}

@@ -21,8 +21,38 @@ beforeEach(async () => {
   await auth.createSession(owner, "analyst", true);
   audit.length = calls.length = 0;
   queries.incidentGet = async () => ({ ...incident });
-  queries.incidentTransition = async () => { calls.push("workflow"); };
+  queries.incidentTransition = async () => { calls.push("workflow"); return ["actor.name", "node"]; };
   queries.addException = async (x) => { calls.push((x as { field: string }).field); };
+});
+
+test("выбранные поля входят в запрос закрытия, прямых записей из консоли нет", async () => {
+  const requests: Parameters<typeof queries.incidentTransition>[0][] = [];
+  queries.incidentTransition = async (input) => {
+    requests.push(input);
+    return ["node", "actor.name"];
+  };
+  const result = await close();
+  assert.equal(result.ok, true);
+  assert.equal(result.warning, undefined);
+  assert.equal(requests.length, 1);
+  assert.deepEqual(requests[0].exceptions, [
+    { field: "actor.name", value: "bot" }, { field: "node", value: "fixture" },
+  ]);
+  assert.deepEqual(calls, [], "нет отдельного INSERT");
+  assert.deepEqual(audit.map((x) => x.action), ["incident.status", "rule.exception", "rule.exception"]);
+});
+
+test("пустой выбор и статус без ложного срабатывания не передают исключения", async () => {
+  const requests: Parameters<typeof queries.incidentTransition>[0][] = [];
+  queries.incidentTransition = async (input) => { requests.push(input); };
+  for (const overrides of [{ "exc_actor.name": "", exc_node: "" }, { status: "observing" }]) {
+    const result = await setIncidentStatusAction({ error: null }, formData({ ...fields, ...overrides, reason: "Плановая проверка" }));
+    assert.equal(result.ok, true);
+  }
+  assert.equal(requests.length, 2);
+  assert.ok(requests.every((input) => !Object.hasOwn(input, "exceptions")));
+  assert.deepEqual(calls, []);
+  assert.deepEqual(audit.map((x) => x.action), ["incident.status", "incident.status"]);
 });
 
 test("конфликт владельца не меняет исключения, повтор после разрешения конфликта пишет их один раз", async () => {
@@ -32,20 +62,24 @@ test("конфликт владельца не меняет исключения
     if (++attempt === 1) throw new IncidentWorkflowError("Сменился ответственный");
     // Повтор при устаревшем чтении карточки. Движок уже записал завершение.
     if (attempt > 2) throw new IncidentWorkflowError("Инцидент уже завершён");
+    return ["actor.name", "node"];
   };
   assert.match((await close()).error ?? "", /ответственный/);
   assert.deepEqual(calls, ["workflow"]);
   assert.equal(audit.length, 0);
   assert.equal((await close()).ok, true);
   assert.match((await close()).error ?? "", /завершён/);
-  assert.deepEqual(calls, ["workflow", "workflow", "actor.name", "node", "workflow"]);
+  assert.deepEqual(calls, ["workflow", "workflow", "workflow"]);
   assert.deepEqual(audit.map((x) => x.action), ["incident.status", "rule.exception", "rule.exception"]);
 });
 
 test("при таймауте workflow консоль не пишет исключения даже при неизвестном результате перехода", async (t) => {
   t.mock.method(console, "error", () => {});
   queries.incidentTransition = async () => { throw new Error("timeout"); };
-  assert.match((await close()).error ?? "", /обновите карточку.*исключени/i);
+  const result = await close();
+  assert.match(result.error ?? "", /обновите карточку.*статус.*исключени/i);
+  assert.doesNotMatch(result.error ?? "", /не отправляла|не записаны/i);
+  assert.ok(!result.ok);
   assert.deepEqual(calls, []);
   assert.equal(audit.length, 0);
 });
@@ -61,7 +95,7 @@ test("границы причины в кодовых точках совпад�
     if (n <= 2000) assert.equal(result.ok, true);
     else assert.match(result.error ?? "", /причину/);
   }
-  assert.deepEqual(calls, ["workflow", "actor.name", "node", "workflow", "actor.name", "node"]);
+  assert.deepEqual(calls, ["workflow", "workflow"]);
 });
 
 test("групповое закрытие проверяет ту же длину до взятия инцидента", async () => {
@@ -73,19 +107,23 @@ test("групповое закрытие проверяет ту же длин�
   assert.deepEqual(calls, []);
 });
 
-test("ошибка одного исключения не отменяет закрытие и не мешает остальным", async (t) => {
-  t.mock.method(console, "error", () => {});
-  queries.addException = async (x) => {
-    const field = (x as { field: string }).field;
-    calls.push(field);
-    if (field === "actor.name") throw new Error("internal error");
-  };
+test("движок не подтвердил ни одного исключения, подтверждённый статус остаётся в аудите", async () => {
+  queries.incidentTransition = async () => [];
+  const result = await close();
+  assert.equal(result.ok, true);
+  assert.match(result.warning ?? "", /actor\.name, node/);
+  assert.deepEqual(audit.map((x) => x.action), ["incident.status"]);
+  assert.deepEqual(calls, []);
+});
+
+test("ошибка одного исключения не отменяет закрытие и не мешает остальным", async () => {
+  queries.incidentTransition = async () => { calls.push("workflow"); return ["node"]; };
   const result = await close();
   assert.equal(result.ok, true);
   assert.equal(result.error, null);
   assert.match(result.warning ?? "", /завершён.*actor\.name/);
   assert.doesNotMatch(result.warning ?? "", /internal error|node/);
-  assert.deepEqual(calls, ["workflow", "actor.name", "node"]);
+  assert.deepEqual(calls, ["workflow"]);
   assert.deepEqual(audit.map((x) => x.action), ["incident.status", "rule.exception"]);
   assert.match(audit[1].detail, /node = fixture/);
 });

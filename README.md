@@ -175,7 +175,7 @@ docker compose exec web cat /data/admin-password.txt
 | `argus_collector` | коллектор | `INSERT` в `events`, `collector_health` (+ цель MV `collector_health_log`), `ingest_rejects` |
 | `argus_shipper` | шиппер | `INSERT` в `wazuh_alerts` (+ цели MV `wazuh_alerts_hourly`, `events`) |
 | `argus_policyd` | policyd | `INSERT` в `policy_verdicts` |
-| `argus_engine` | движок | `SELECT argus.*`, `INSERT` в `incidents`, `incident_verdicts`, `response_log`; `SELECT system.disks` |
+| `argus_engine` | движок | `SELECT argus.*`, `INSERT` в `incidents`, `incident_state_events`, `rule_exceptions`, `incident_verdicts`, `response_log`; `SELECT system.disks` |
 
 У пишущих сервисов `allow_ddl=0` и потолки времени/памяти (`MAX`), у которых сервис
 может ужесточить, но не снять. `SOURCES`/`HOST` не ограничиваются — подсеть compose

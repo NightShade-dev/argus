@@ -228,6 +228,7 @@ mkuser argus_policyd "${CLICKHOUSE_POLICYD_PASSWORD:-}" "$SVC_LIMITS" \
 # персоны и алиасы паспорта; system.disks — для сторожа места.
 mkuser argus_engine "${CLICKHOUSE_ENGINE_PASSWORD:-}" "$SVC_LIMITS" \
     "SELECT ON argus.*" "INSERT ON argus.events" \
+    "INSERT ON argus.rule_exceptions" \
     "INSERT ON argus.incidents" "INSERT ON argus.incident_state_events" "INSERT ON argus.incident_verdicts" "INSERT ON argus.response_log" \
     "INSERT ON argus.risk_report_deliveries" "INSERT ON argus.webhook_deliveries" \
     "INSERT ON argus.identities" "INSERT ON argus.identity_aliases" \

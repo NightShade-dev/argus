@@ -816,6 +816,14 @@ func (c *ClickHouse) GetIncident(ctx context.Context, id string) (*incidents.Inc
 	return c.CurrentIncident(ctx, id)
 }
 
+// InsertRuleException добавляет исключение после подтверждённого закрытия.
+func (c *ClickHouse) InsertRuleException(ctx context.Context, ruleID, incidentID, actor string, x eval.Exception) error {
+	return c.insert(ctx, "rule_exceptions", []any{map[string]any{
+		"rule_id": ruleID, "incident_id": incidentID, "created_by": actor,
+		"field": x.Field, "value": x.Value, "reason": "ложное срабатывание", "active": 1,
+	}})
+}
+
 // Exceptions — активные исключения из правил (обратная связь «ложное»).
 func (c *ClickHouse) Exceptions(ctx context.Context) (map[string][]eval.Exception, error) {
 	out, err := c.do(ctx, `SELECT rule_id, field, value FROM rule_exceptions

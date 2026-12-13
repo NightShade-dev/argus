@@ -4,7 +4,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 image=clickhouse/clickhouse-server:24.8@sha256:1ffa82edee000a42c09313bd9f1293d94c570aee74babc1b3ca9983a35fa597b
-cid=$(docker run --rm -d --network none -e CLICKHOUSE_HOST=localhost "$image")
+CLICKHOUSE_ENGINE_PASSWORD="$(openssl rand -hex 16)"
+export CLICKHOUSE_ENGINE_PASSWORD
+cid=$(docker run --rm -d --network none -e CLICKHOUSE_ENGINE_PASSWORD -e CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1 -e CLICKHOUSE_HOST=localhost "$image")
 trap 'docker rm -f "$cid" >/dev/null' EXIT
 docker cp scripts/migrate.sh "$cid:/migrate.sh"
 docker cp clickhouse/migrations "$cid:/migrations"
@@ -22,6 +24,10 @@ before=$(query "SELECT name FROM argus.schema_migrations ORDER BY name")
 grep -Fxq '0010_respond_indexes.sql' <<<"$before"
 migrate >/dev/null
 verify_setting
+# После перевыдачи прав движок может записать исключение при закрытии.
+docker exec -e CLICKHOUSE_PASSWORD="$CLICKHOUSE_ENGINE_PASSWORD" "$cid" clickhouse-client --user argus_engine --query \
+  "INSERT INTO argus.rule_exceptions (rule_id, field, value, reason, incident_id, created_by, active) VALUES ('test-disk', 'node', 'nas', 'test', 'INC-1', 'operator', 1)"
+echo "PASS argus_engine записывает исключение"
 after=$(query "SELECT name FROM argus.schema_migrations ORDER BY name")
 [ "$before" = "$after" ] || { echo "при повторе изменился журнал миграций" >&2; exit 1; }
 echo "PASS повторный запуск сохраняет настройки и журнал"

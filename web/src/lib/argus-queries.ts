@@ -298,15 +298,18 @@ function normalizeIncident(r: IncidentRow): IncidentRow {
 
 export class IncidentWorkflowError extends Error {}
 
+export type WorkflowException = Pick<ExceptionRow, "field" | "value">;
+
+/** При закрытии с исключениями возвращает только подтверждённые движком поля. */
 export async function incidentTransition(input: {
   id: string; kind: "take" | "assign" | "status"; status?: IncidentStatus; owner?: string; reason?: string; actor: string; role: "viewer" | "analyst" | "admin";
   /** Ответ человека — только при завершении; движок отклонит переход без него. */
   label?: ClosureLabel;
-}): Promise<void> {
-  // id — в пути, не в теле: движок разбирает тело с DisallowUnknownFields
-  // (workflowRequest: actor, role, kind, status, owner, reason, label), и лишнее поле
-  // превращало каждое «Взять», «Назначить» и смену статуса в 400.
-  const { id, ...body } = input;
+  exceptions?: WorkflowException[];
+}): Promise<string[] | void> {
+  // Движок разбирает тело с DisallowUnknownFields. id передаётся только в пути.
+  const { id, exceptions, ...transition } = input;
+  const body = exceptions?.length ? { ...transition, exceptions } : transition;
   const r = await fetch(`${engineBase()}/incidents/${encodeURIComponent(id)}/workflow`, {
     method: "POST", cache: "no-store", headers: engineHeaders(), signal: AbortSignal.timeout(ENGINE_TIMEOUT_MS),
     body: JSON.stringify(body),
@@ -316,6 +319,15 @@ export async function incidentTransition(input: {
     if (r.status === 400 || r.status === 404 || r.status === 409) throw new IncidentWorkflowError(body.error || "Переход отклонён");
     throw new Error(`engine workflow: ${r.status}`);
   }
+  if (!exceptions?.length) return;
+  // HTTP 2xx подтверждает переход. При повреждении ответа не приписываем
+  // движку исключения и не повторяем уже принятое закрытие.
+  const result = await r.json().catch(() => null);
+  const fields: unknown = result?.confirmed_exceptions;
+  const requested = new Set(exceptions.map((x) => x.field));
+  if (!Array.isArray(fields) || fields.some((field) => typeof field !== "string" || !requested.has(field))
+    || new Set(fields).size !== fields.length) return [];
+  return fields;
 }
 
 export type IncidentComment = {

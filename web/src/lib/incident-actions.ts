@@ -6,7 +6,6 @@ import { authorize, listUsers } from "./auth";
 import type { FormState } from "./actions";
 import {
   EXCEPTION_FIELDS,
-  addException,
   addIncidentComment,
   audit,
   deactivateException,
@@ -14,6 +13,7 @@ import {
   incidentTransition,
   IncidentWorkflowError,
   type IncidentRow,
+  type WorkflowException,
   requestReanalyze,
   requestBlockIp,
   requestUnblockIp,
@@ -56,6 +56,8 @@ export async function setIncidentStatusAction(
   if (!isIncidentStatus(status) || status === "new" || status === "waiting_owner") return { error: "Неизвестный статус" };
   let inc;
   let label: ClosureLabel | undefined;
+  let exceptions: WorkflowException[] = [];
+  let confirmed: string[] | void;
   try {
     inc = await incidentGet(id);
     if (!inc) return { error: "Инцидент не найден" };
@@ -72,20 +74,27 @@ export async function setIncidentStatusAction(
       if (typeof parsed === "string") return { error: parsed };
       label = parsed;
     }
-    // Только подтверждённый переход разрешает менять правило. При повторе
-    // уже завершённый инцидент отклонит консоль или сам движок.
-    await incidentTransition({ id, kind: "status", status, reason, actor: s.user, role: s.role, label });
+    // Движок применяет исключения вместе с закрытием до следующей корреляции.
+    if (status === "false_positive") exceptions = requestedExceptions(formData, inc);
+    confirmed = await incidentTransition({
+      id, kind: "status", status, reason, actor: s.user, role: s.role, label,
+      ...(exceptions.length ? { exceptions } : {}),
+    });
   } catch (err) {
     if (err instanceof IncidentWorkflowError) return { error: err.message };
-    if (status === "false_positive" && EXCEPTION_FIELDS.some((field) => formData.get(`exc_${field}`) === "1")) {
-      console.error("incident.status: нет подтверждения перехода", id);
-      return { error: "Не удалось подтвердить смену статуса. Обновите карточку перед повтором. Консоль не отправляла запрос на добавление исключений." };
+    if (exceptions.length) {
+      console.error("incident.status: нет подтверждения перехода и исключений", id);
+      return { error: "Не удалось подтвердить результат операции. Обновите карточку и проверьте статус инцидента и исключения из правил перед повтором." };
     }
     return { error: shortError("incident.status", err) };
   }
   const labelText = label ? closureLabelText(label) : "";
   await audit(s.user, "incident.status", id, `${inc.status} → ${status} · ${s.user}${labelText ? ` · ${labelText}` : ""}${reason ? ` · ${reason}` : ""}`);
-  const unconfirmed = status === "false_positive" ? await addRequestedExceptions(formData, inc, s.user) : [];
+  const unconfirmed: string[] = [];
+  for (const { field, value } of exceptions) {
+    if (confirmed?.includes(field)) await audit(s.user, "rule.exception", inc.rule_id, `${field} = ${value} (из ${id})`);
+    else unconfirmed.push(field);
+  }
   refreshIncident(id);
   if (unconfirmed.length) {
     return { error: null, ok: true, warning: `Инцидент завершён. Не удалось подтвердить запись исключений по полям ${unconfirmed.join(", ")}. Правило может сработать снова.` };
@@ -93,25 +102,15 @@ export async function setIncidentStatusAction(
   return { error: null, ok: true };
 }
 
-async function addRequestedExceptions(formData: FormData, inc: IncidentRow, user: string): Promise<string[]> {
-  const id = inc.incident_id;
-  const unconfirmed: string[] = [];
+function requestedExceptions(formData: FormData, inc: IncidentRow): WorkflowException[] {
   const values: Record<string, string> = { "actor.name": inc.actor_name, node: inc.node };
+  const exceptions: WorkflowException[] = [];
   for (const field of EXCEPTION_FIELDS) {
     if (formData.get(`exc_${field}`) !== "1") continue;
     const value = String(formData.get(`excv_${field}`) ?? values[field] ?? "").trim();
-    if (!value) continue;
-    try {
-      await addException({ rule_id: inc.rule_id, field, value, reason: "ложное срабатывание", incident_id: id, created_by: user });
-    } catch {
-      // Ответ мог потеряться после INSERT. Статус уже принят, повторять закрытие нельзя.
-      console.error("rule.exception: нет подтверждения записи", id, field);
-      unconfirmed.push(field);
-      continue;
-    }
-    await audit(user, "rule.exception", inc.rule_id, `${field} = ${value} (из ${id})`);
+    if (value) exceptions.push({ field, value });
   }
-  return unconfirmed;
+  return exceptions;
 }
 
 export async function takeIncidentAction(_prev: FormState, formData: FormData): Promise<FormState> {

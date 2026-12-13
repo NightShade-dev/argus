@@ -57,12 +57,21 @@ func (s *S3) loadState() string {
 		slog.Warn("s3: не удалось прочитать курсор, возможен повтор", "name", s.cfg.Name, "err", err)
 		return ""
 	}
-	return strings.TrimSpace(string(b))
+	// В старых файлах допустим один завершающий перевод строки.
+	// Остальные пробельные символы входят в ключ, в том числе в начале.
+	if key, ok := strings.CutSuffix(string(b), "\r\n"); ok {
+		return key
+	}
+	return strings.TrimSuffix(string(b), "\n")
 }
 
 func (s *S3) saveState(key string) error {
 	if s.cfg.StateFile == "" {
 		return nil
+	}
+	// Сохраняем значимый завершающий LF, добавляя отдельный разделитель.
+	if strings.HasSuffix(key, "\n") {
+		key += "\n"
 	}
 	return writeCursor(s.cfg.StateFile, []byte(key))
 }

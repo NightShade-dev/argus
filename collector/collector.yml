@@ -64,8 +64,11 @@ k8s:
 batch:
   size: 500
   flush_ms: 100                    # верхняя задержка подтверждения TCP/TLS/file/pull после fsync spool
-  pending_rows: ${SINK_PENDING_ROWS:-200000}       # очередь к ClickHouse; при переполнении выбрасывается старое
-  pending_bytes: ${SINK_PENDING_BYTES:-536870912}  # та же очередь, потолок по байтам (512 МБ): Raw ≤ 256 КБ на событие
+  # До spool: при заполнении приём ждёт освобождения места. HTTP пишет сразу в spool.
+  # Оценка байтов включает батч до завершения записи. Одно событие крупнее лимита
+  # проходит при пустом буфере и сразу записывается отдельно.
+  pending_rows: ${SINK_PENDING_ROWS:-200000}       # ёмкость канала
+  pending_bytes: ${SINK_PENDING_BYTES:-536870912}  # оценка по Event.ApproxSize, 512 МиБ
 
 # CrowdStrike Falcon Streaming API (выключен, пока нет client_id)
 falcon:

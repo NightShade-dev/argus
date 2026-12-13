@@ -117,8 +117,10 @@ func TestBatcherFlushesOnStop(t *testing.T) {
 		writers.Add(1)
 		go func() { defer writers.Done(); w.Run(ctx) }()
 	}
-	queue := make(chan queuedEvent, 10)
-	queue <- queuedEvent{event: model.Event{Source: "t", Object: "last"}}
+	queue := newPendingQueue(10, sink.DefaultPendingBytes)
+	if err := queue.enqueue(t.Context(), queuedEvent{event: model.Event{Source: "t", Object: "last"}}); err != nil {
+		t.Fatal(err)
+	}
 	cancel()
 	durableBatcher(ctx, queue, pq, 1, time.Hour, 2*time.Second)
 	writers.Wait()
@@ -133,10 +135,12 @@ func TestDurableBatcherPersistsFullBatchesOnStop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	queue := make(chan queuedEvent, 3)
+	queue := newPendingQueue(3, sink.DefaultPendingBytes)
 	acks := make(chan error, 3)
 	for i := 0; i < 3; i++ {
-		queue <- queuedEvent{event: model.Event{Source: "test", Object: "shutdown"}, ack: acks}
+		if err := queue.enqueue(t.Context(), queuedEvent{event: model.Event{Source: "test", Object: "shutdown"}, ack: acks}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -161,12 +165,14 @@ func TestDurableBatcherAcknowledgesAfterSpool(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	queue := make(chan queuedEvent, 2)
+	queue := newPendingQueue(2, sink.DefaultPendingBytes)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { durableBatcher(ctx, queue, pq, 10, 10*time.Millisecond, 100*time.Millisecond); close(done) }()
 	ack := make(chan error, 1)
-	queue <- queuedEvent{event: model.Event{Source: "test", Object: "accepted"}, ack: ack}
+	if err := queue.enqueue(t.Context(), queuedEvent{event: model.Event{Source: "test", Object: "accepted"}, ack: ack}); err != nil {
+		t.Fatal(err)
+	}
 	select {
 	case err := <-ack:
 		if err != nil {

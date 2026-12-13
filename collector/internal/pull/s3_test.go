@@ -324,7 +324,7 @@ func TestS3GetReportsStatusAndBody(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 	if _, err := s.fetch(context.Background(), "/t/missing.json"); err == nil || !strings.Contains(err.Error(), "404") {
-		t.Fatalf("ключ со слэшем в начале нормализуется, 404 — ошибка: %v", err)
+		t.Fatalf("ключ со слэшем в начале отсутствует, 404 — ошибка: %v", err)
 	}
 	// Неподписанный клиент получает 403 от «хранилища» — проверка, что мок действительно требует подпись.
 	bad := NewS3(S3Config{Endpoint: m.srv.URL, Bucket: "audit", AccessKey: "OTHER", SecretKey: "x"}, nil)

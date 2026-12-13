@@ -15,7 +15,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"sort"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -89,17 +88,9 @@ func (s *S3) sign(req *http.Request, payloadHash string) {
 	for _, h := range signed {
 		canonHeaders.WriteString(h + ":" + strings.TrimSpace(req.Header.Get(h)) + "\n")
 	}
-	q := req.URL.Query()
-	keys := make([]string, 0, len(q))
-	for k := range q {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	var canonQuery []string
-	for _, k := range keys {
-		canonQuery = append(canonQuery, url.QueryEscape(k)+"="+url.QueryEscape(q.Get(k)))
-	}
-	canonical := strings.Join([]string{req.Method, req.URL.EscapedPath(), strings.Join(canonQuery, "&"),
+	// get уже подготовил канонические путь и query. Подписываем тот же
+	// request-target, который отправит HTTP-клиент, без повторного escape.
+	canonical := strings.Join([]string{req.Method, req.URL.EscapedPath(), req.URL.RawQuery,
 		canonHeaders.String(), strings.Join(signed, ";"), payloadHash}, "\n")
 	scope := date + "/" + s.cfg.Region + "/s3/aws4_request"
 	toSign := strings.Join([]string{"AWS4-HMAC-SHA256", amzDate, scope, hexSHA(canonical)}, "\n")
@@ -124,14 +115,17 @@ func hmacSHA(key []byte, data string) []byte {
 }
 
 func (s *S3) get(ctx context.Context, path string, query url.Values) (*http.Response, error) {
-	u := strings.TrimRight(s.cfg.Endpoint, "/") + "/" + s.cfg.Bucket + path
-	if len(query) > 0 {
-		u += "?" + query.Encode()
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.cfg.Endpoint, nil)
 	if err != nil {
 		return nil, err
 	}
+	// В ключе S3 значимы и пустые сегменты, и точки. Не используем JoinPath.
+	// SigV4 оставляет только unreserved и / в пути, пробел кодирует как %20.
+	// QueryEscape кодирует буквальный + как %2B, а буквальный % как %25.
+	u := req.URL
+	u.Path = strings.TrimRight(u.Path, "/") + "/" + s.cfg.Bucket + path
+	u.RawPath = strings.ReplaceAll(strings.ReplaceAll(url.QueryEscape(u.Path), "+", "%20"), "%2F", "/")
+	u.RawQuery = strings.ReplaceAll(query.Encode(), "+", "%20")
 	s.sign(req, hexSHA(""))
 	resp, err := s.http.Do(req)
 	if err != nil {
@@ -268,7 +262,7 @@ var errS3Unconfirmed = errors.New("s3: нет подтверждения зап�
 
 // done — число пройденных непустых строк, n — число подтверждённых в этот раз.
 func (s *S3) fetchFrom(ctx context.Context, key string) (done, n int, err error) {
-	resp, err := s.get(ctx, "/"+strings.TrimLeft(key, "/"), nil)
+	resp, err := s.get(ctx, "/"+key, nil)
 	if err != nil {
 		var st *s3StatusError
 		if !errors.As(err, &st) {

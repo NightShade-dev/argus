@@ -920,14 +920,37 @@ export async function saveTriageRevocation(sessionId: string, incidentId: string
 
 export type TriageVerdictState = "reopened";
 
-/** Журнал triage_verdicts: сейчас пишет только снятие отметки человеком
- *  (reopened). Отметки принятых вердиктов живут в triage_verdict_claims_v2. */
-export async function saveTriageVerdict(input: { incidentId: string; state: TriageVerdictState; sessionId: string; actor: string }): Promise<void> {
-  await chCommand(
-    `INSERT INTO triage_verdicts (incident_id, state, session_id, actor, updated_at)
-     VALUES ({inc:String}, {state:String}, {sid:String}, {actor:String}, now64(3))`,
-    { inc: input.incidentId, state: input.state, sid: input.sessionId, actor: input.actor },
+/** Снимаем только показанную оператору отметку. Повторно проверяем владельца
+ *  и поколение при записи. Одновременные вставки одной эпохи разделяют токен,
+ *  но только победитель увидит в журнале свой идентификатор запроса. */
+export async function saveTriageVerdict(input: { incidentId: string; state: TriageVerdictState; sessionId: string; epoch: number; actor: string }): Promise<boolean> {
+  // Без окна MergeTree молча игнорирует токен. Не снимаем отметку, если
+  // миграция 0042 ещё не применена или окно отключили вручную.
+  const [table] = await chQuery<{ engine_full: string }>(
+    `SELECT engine_full FROM system.tables WHERE database = currentDatabase() AND name = 'triage_verdicts'`,
   );
+  if (!table || !/\bnon_replicated_deduplication_window\s*=\s*[1-9]\d*\b/.test(table.engine_full)) {
+    throw new Error("не настроена дедупликация снятий отметок разбора (миграция 0042)");
+  }
+  const request = crypto.randomUUID();
+  const { incidentId: inc, sessionId: sid, epoch, state, actor } = input;
+  await chCommand(
+    `INSERT INTO triage_verdicts (incident_id, state, session_id, actor, updated_at, reopen_request_id)
+     SELECT {inc:String}, {state:String}, {sid:String}, {actor:String}, now64(3), {request:String}
+     FROM triage_verdict_claims_v2 AS c
+     WHERE c.incident_id = {inc:String} AND c.epoch = {epoch:Int64}
+       AND c.epoch = (SELECT toInt64(count()) FROM triage_verdicts WHERE incident_id = {inc:String} AND state = 'reopened')
+     GROUP BY c.incident_id, c.epoch
+     HAVING argMin(c.session_id, (c.claimed_at, c.session_id)) = {sid:String}`,
+    { inc, state, sid, actor, request, epoch },
+    { async_insert: 0, insert_deduplicate: 1, insert_deduplication_token: `triage-reopen:${inc}:${epoch}` },
+  );
+  const rows = await chQuery(
+    `SELECT 1 FROM triage_verdicts WHERE incident_id = {inc:String} AND state = 'reopened'
+       AND session_id = {sid:String} AND reopen_request_id = {request:String} LIMIT 1`,
+    { inc, sid, request },
+  );
+  return rows.length === 1;
 }
 
 /** Поколение инцидента: число reopened в журнале (0 — снятий не было). */
@@ -974,20 +997,20 @@ export async function claimTriageVerdict(input: { incidentId: string; sessionId:
   return winner;
 }
 
-export type TriageClaim = { incident_id: string; session_id: string; claimed_at: string };
+export type TriageClaim = { epoch: number; incident_id: string; session_id: string; claimed_at: string };
 
 /** Действующая отметка инцидента (claim текущей эпохи) или null. */
 export async function triageVerdictClaim(incidentId: string): Promise<TriageClaim | null> {
-  const rows = await chQuery<TriageClaim>(
-    `SELECT c.incident_id AS incident_id, argMin(c.session_id, (c.claimed_at, c.session_id)) AS session_id,
+  const rows = await chQuery<Omit<TriageClaim, "epoch"> & { epoch: string | number }>(
+    `SELECT c.epoch AS epoch, c.incident_id AS incident_id, argMin(c.session_id, (c.claimed_at, c.session_id)) AS session_id,
             toString(min(c.claimed_at)) AS claimed_at
      FROM triage_verdict_claims_v2 AS c
      WHERE c.incident_id = {inc:String}
        AND c.epoch = (SELECT toInt64(count()) FROM triage_verdicts WHERE incident_id = {inc:String} AND state = 'reopened')
-     GROUP BY c.incident_id`,
+     GROUP BY c.incident_id, c.epoch`,
     { inc: incidentId },
   );
-  return rows[0] ?? null;
+  return rows[0] ? { ...rows[0], epoch: Number(rows[0].epoch) } : null;
 }
 
 export type AgentVerdictRow = {

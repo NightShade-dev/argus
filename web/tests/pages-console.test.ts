@@ -237,7 +237,7 @@ test("карточка: аналитик видит цепочку, похожи
   mocks.queries.incidentStateHistory = async () => [{ event_id: "e1", revision: 1, changed_at: NOW, actor: "analyst1", kind: "take", status: "in_progress", owner: "analyst1", reason: "" }];
   mocks.queries.responseLog = async () => [{ ts: NOW, incident_id: "INC-7", rule_id: "ssh.bruteforce", ip: "203.0.113.5", mode: "simulate", executor: "wazuh", dry_run: 1, ok: 1, detail: "ok", reason: "", actor: "argus-engine" }];
   mocks.queries.agentVerdictsFor = async () => [{ session_id: "s1", created_at: NOW, agent: "claude", verdict: "true_positive", confidence: 0.8, human_needed: 1, markdown: "## Разбор\n\nперебор" }];
-  mocks.queries.triageVerdictClaim = async () => ({ incident_id: "INC-7", session_id: "s1", claimed_at: NOW });
+  mocks.queries.triageVerdictClaim = async () => ({ incident_id: "INC-7", session_id: "s1", epoch: 1, claimed_at: NOW });
   mocks.queries.respondStatus = async () => ({ mode: "ips", mode_from: "console", enabled: true, ttl: "1h", allowlist: [], active: [{ ip: "198.51.100.9", incident: "INC-7", until: "2026-10-29 12:00:00", manual: false, executors: ["wazuh"] }], config_errors: [], pending: 0, requested: "ips" });
 
   await auth.createSession("analyst1", "analyst");

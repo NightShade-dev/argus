@@ -547,12 +547,12 @@ test("вердикт: только токен сессии, схема и обл
     assert.ok("password" in created);
     await auth.createSession("triage-analyst", "analyst");
     const before = mocks.audit.length;
-    const r = await incidentActions.reopenTriageAction({ error: null }, formDataOf({ incident_id: "INC-7" }));
+    const r = await incidentActions.reopenTriageAction({ error: null }, formDataOf({ incident_id: "INC-7", session_id: body.id, epoch: "0" }));
     assert.equal(r.error, null, String(r.error));
     assert.ok(mocks.audit.slice(before).some((a) => a.action === "triage.reopen" && a.target === "INC-7"));
     assert.deepEqual(store.log.map((x) => x.state), ["claim", "reopened"]);
     assert.equal((await issue()).status, 201, "после разрешения — сессия выдаётся");
-    const none = await incidentActions.reopenTriageAction({ error: null }, formDataOf({ incident_id: "INC-7" }));
+    const none = await incidentActions.reopenTriageAction({ error: null }, formDataOf({ incident_id: "INC-7", session_id: body.id, epoch: "0" }));
     assert.ok(none.error, "снимать больше нечего");
   } finally {
     resetVerdictStore();
@@ -573,7 +573,7 @@ test("вердикт: вторая сессия того же инцидента
     assert.equal((await second.json()).error, "verdict_published");
     assert.equal(store.verdicts.length, 1, "вердикт второй сессии не записан");
     assert.ok(mocks.audit.some((x) => x.action === "triage.verdict_conflict"));
-    await mocks.queries.saveTriageVerdict({ incidentId: "INC-7", state: "reopened", sessionId: "", actor: "triage-analyst" });
+    await mocks.queries.saveTriageVerdict({ incidentId: "INC-7", state: "reopened", sessionId: store.verdicts[0].session_id, epoch: 0, actor: "triage-analyst" });
     assert.equal((await post(b.token)).status, 201, "новое поколение — вторая сессия пишет");
     assert.equal(store.verdicts.length, 2);
   } finally {
@@ -774,6 +774,7 @@ function installVerdictStore(): { log: LogRow[]; verdicts: StoredVerdict[]; comm
   mocks.queries.saveTriageVerdict = async (m) => {
     log.push({ ...m });
     owner.delete(m.incidentId);
+    return true;
   };
   mocks.queries.claimTriageVerdict = async (m) => {
     await delay();
@@ -784,7 +785,7 @@ function installVerdictStore(): { log: LogRow[]; verdicts: StoredVerdict[]; comm
     await delay();
     return owner.get(m.incidentId)!;
   };
-  mocks.queries.triageVerdictClaim = async (inc) => (owner.has(inc) ? { incident_id: inc, session_id: owner.get(inc)!, claimed_at: "2026-10-12 05:00:00.000" } : null);
+  mocks.queries.triageVerdictClaim = async (inc) => (owner.has(inc) ? { incident_id: inc, session_id: owner.get(inc)!, epoch: log.filter((r) => r.incidentId === inc && r.state === "reopened").length, claimed_at: "2026-10-12 05:00:00.000" } : null);
   mocks.queries.triageVerdictWinner = async (inc) => owner.get(inc) ?? null;
   // Как таблица с чтением «самая ранняя строка сессии»: повтор той же сессии не даёт второго вердикта.
   mocks.queries.saveAgentVerdict = async (row) => {
@@ -799,7 +800,7 @@ function installVerdictStore(): { log: LogRow[]; verdicts: StoredVerdict[]; comm
 }
 
 function resetVerdictStore(): void {
-  mocks.queries.saveTriageVerdict = async () => undefined;
+  mocks.queries.saveTriageVerdict = async () => false;
   mocks.queries.triageVerdictClaim = async () => null;
   mocks.queries.triageVerdictWinner = async () => null;
   mocks.queries.claimTriageVerdict = async (m) => m.sessionId;

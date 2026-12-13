@@ -1,5 +1,6 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+use std::io::Read;
 use std::path::Path;
 use std::time::Duration;
 
@@ -89,14 +90,32 @@ impl Sink {
                 ("input_format_skip_unknown_fields", "1"),
                 ("date_time_input_format", "best_effort"),
                 ("insert_deduplication_token", token.as_str()),
+                ("wait_end_of_query", "1"),
             ])
             .basic_auth(&self.user, Some(&self.password))
             .body(body.to_owned())
             .send()?;
         let status = resp.status();
-        if !status.is_success() {
-            let text = resp.text().unwrap_or_default();
-            bail!("clickhouse returned {status}: {}", text.trim());
+        // Даже после HTTP 200 сервер может сообщить об ошибке вставки.
+        // INSERT без RETURNING не возвращает данных. Не печатаем ответ:
+        // текст исключения может содержать исходное событие.
+        if status != reqwest::StatusCode::OK {
+            bail!("clickhouse returned {status}");
+        }
+        for code in resp.headers().get_all("X-ClickHouse-Exception-Code") {
+            if code != "0" {
+                bail!("clickhouse reported an insert exception");
+            }
+        }
+        // Читаем до EOF с верхней границей. Обрыв и превышение лимита
+        // оставляют батч и прежний чекпоинт для повтора.
+        const LIMIT: usize = 4096;
+        let mut reply = Vec::new();
+        resp.take((LIMIT + 1) as u64)
+            .read_to_end(&mut reply)
+            .context("incomplete clickhouse insert response")?;
+        if reply.len() > LIMIT || !reply.iter().all(u8::is_ascii_whitespace) {
+            bail!("unexpected clickhouse insert response");
         }
         Ok(())
     }

@@ -226,20 +226,7 @@ else
 fi
 
 # ── Запись ───────────────────────────────────────────────────────────────────
-echo "backup clickhouse → $NAME.zip"
-STAGED=1
-q "BACKUP DATABASE argus TO Disk('backups', '$NAME.zip')" >/dev/null
-SIZE="$(docker compose exec -T clickhouse stat -c %s "$CH_ARCHIVE" || true)"
-if [[ ! $SIZE =~ ^[0-9]+$ ]] && [ -n "$STAGING_HOST" ]; then SIZE="$(wc -c <"$STAGING_HOST/$NAME.zip" | tr -d ' ')"; fi
-SIZE="$(num_or_fail "размер архива" "$SIZE")"
-ensure_space $((SIZE + VOLS)) avail_dir "$BACKUP_DIR" "$BACKUP_DIR" 1
-FINAL=("$BACKUP_DIR/$NAME.zip")
-CREATED+=("$BACKUP_DIR/$NAME.zip.part" "$BACKUP_DIR/$NAME.zip")
-docker compose cp "clickhouse:$CH_ARCHIVE" "$BACKUP_DIR/$NAME.zip.part"
-q "SYSTEM UNFREEZE" >/dev/null 2>&1 || true
-rm_staging
-STAGED=0
-
+FINAL=()
 tarvol() { # имя тома → tar.gz в stdout
   docker run --rm -v "${PROJECT}_$1:/v:ro" "$ALPINE" tar czf - -C /v .
 }
@@ -259,9 +246,34 @@ volume() { # имя тома, шифровать ли (1/0)
   fi
   FINAL+=("$out")
 }
+# Пока приём идёт, подтверждение удаляет файл очереди только ПОСЛЕ
+# INSERT. Снимаем курсоры и очередь до БД: при переходе между снимками
+# событие попадёт в обе части (повтор допустим), а не потеряется в зазоре.
 volume web-auth 1
 volume shipper-state 0
 volume collector-state 1
+
+# Фактический размер томов мог превысить оценку. Проверяем оставшееся
+# место заново, теперь только под архив базы и его копию.
+if [ "$SAME_FS" = 1 ]; then
+  ensure_space $((EST * 2)) avail_dir "$BACKUP_DIR" "$BACKUP_DIR (с диском backups)" 1
+else
+  ensure_space "$EST" avail_staging - "диск backups ClickHouse" 0
+  ensure_space "$EST" avail_dir "$BACKUP_DIR" "$BACKUP_DIR" 1
+fi
+echo "backup clickhouse → $NAME.zip"
+STAGED=1
+q "BACKUP DATABASE argus TO Disk('backups', '$NAME.zip')" >/dev/null
+SIZE="$(docker compose exec -T clickhouse stat -c %s "$CH_ARCHIVE" || true)"
+if [[ ! $SIZE =~ ^[0-9]+$ ]] && [ -n "$STAGING_HOST" ]; then SIZE="$(wc -c <"$STAGING_HOST/$NAME.zip" | tr -d ' ')"; fi
+SIZE="$(num_or_fail "размер архива" "$SIZE")"
+ensure_space "$SIZE" avail_dir "$BACKUP_DIR" "$BACKUP_DIR" 1
+FINAL+=("$BACKUP_DIR/$NAME.zip")
+CREATED+=("$BACKUP_DIR/$NAME.zip.part" "$BACKUP_DIR/$NAME.zip")
+docker compose cp "clickhouse:$CH_ARCHIVE" "$BACKUP_DIR/$NAME.zip.part"
+q "SYSTEM UNFREEZE" >/dev/null 2>&1 || true
+rm_staging
+STAGED=0
 
 # Набор полон: *.part → окончательные имена, признак — последним; после него
 # сбой набор уже не откатывает.

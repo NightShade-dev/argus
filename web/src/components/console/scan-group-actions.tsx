@@ -4,7 +4,7 @@ import { useActionState, useId, useState } from "react";
 import type { FormState } from "@/lib/actions";
 import { scanGroupAction } from "@/lib/incident-actions";
 import type { AttackFormOptions } from "@/lib/shared/attack";
-import { ClosureLabelFields } from "./incident-status-form";
+import { ClosureLabelFields, ClosureReason } from "./incident-status-form";
 import { Button } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field";
 
@@ -84,7 +84,7 @@ export function ScanGroupActions({ subnet, ids, filter, attack, isAdmin, users }
       </select>
       {/* Та же метка ответа, что в карточке инцидента (вердикт, уровень, ATT&CK). */}
       {closeStatus && <ClosureLabelFields ops={false} status={closeStatus} attack={attack} disabled={closing} />}
-      <textarea name="reason" required minLength={10} maxLength={2000} rows={2} placeholder="Причина (от 10 символов)" aria-label="Причина" className="w-full border border-input bg-[var(--surface-deep)] p-2 text-sm" />
+      <ClosureReason rows={2} placeholder="Причина (от 10 символов)" aria-label="Причина" className="w-full border border-input bg-[var(--surface-deep)] p-2 text-sm" />
       <Confirm count={count} />
       <Button type="submit" size="sm" variant="secondary" disabled={closing}>{closing ? "Завершаю…" : "Завершить"}</Button>
       <Result state={closeState} />

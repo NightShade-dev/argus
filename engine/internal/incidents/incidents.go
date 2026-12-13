@@ -489,20 +489,17 @@ func (r *Registry) Reconcile(toWrite []*Incident, ops map[string]Operator, engin
 			continue
 		}
 		if engineClosed[inc.IncidentID] {
-			if inc.timerClose && (op.Status == StatusInProgress || op.Status == StatusWaitingOwner) {
-				// Оператор взял дело между Sweep и записью снимка.
+			cancelClose := inc.timerClose && (op.Status == StatusInProgress || op.Status == StatusWaitingOwner)
+			cancelEscalation := inc.Status == StatusEscalated && op.Status != "" && op.Status != StatusNew
+			if cancelClose || cancelEscalation {
+				// Оператор успел изменить статус между Sweep и записью.
+				// Отменяем только действие автоматики, сохраняя новые события.
 				inc.Status, inc.Owner, inc.Note = op.Status, op.Owner, op.Note
 				inc.timerClose = false
 				delete(engineClosed, inc.IncidentID)
 				if inc.pendingDetection == nil {
 					continue
 				}
-			}
-			if inc.Status == StatusEscalated && op.Status != "" && op.Status != StatusNew {
-				// Эскалация по таймеру не перебивает статус оператора.
-				// Если перенос ключа ещё не записан, оставляем его на повтор.
-				inc.Status, inc.Owner, inc.Note = op.Status, op.Owner, op.Note
-				continue
 			}
 			// Закрытие движком: заметка оператора остаётся, наша дописывается.
 			inc.Owner = op.Owner

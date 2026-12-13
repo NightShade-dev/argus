@@ -718,11 +718,17 @@ func (e *engine) cycle(ctx context.Context, rs []*rules.Rule, buffer []*model.Ev
 	// Позднее закрытие отменило обновление в прошлом цикле. События могли
 	// уже выйти из буфера, а оператор — добавить исключение при закрытии.
 	if err == nil {
+		var replay []eval.Detection
 		for _, prev := range e.reg.TakeReplay() {
 			if r := e.ruleFor(prev.Rule.ID); r != nil {
 				repeated, _ := eval.Evaluate(eval.Input{Rules: []*rules.Rule{r}, Events: prev.Events, Now: now, Exceptions: exc})
-				dets = append(dets, repeated...)
+				replay = append(replay, repeated...)
 			}
+		}
+		// В прошлом окне событий могло быть больше, чем в текущем.
+		// Применяем его первым, иначе оно затрёт более свежую сработку.
+		if len(replay) > 0 {
+			dets = append(replay, dets...)
 		}
 	}
 	created, updated, dropped := e.reg.Apply(dets, now)

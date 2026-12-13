@@ -61,20 +61,23 @@ func TestLateTakeCancelsOnlyTimerClose(t *testing.T) {
 }
 
 func TestLateTakeKeepsUpdateWhenTimerIsCancelled(t *testing.T) {
-	reg := NewRegistry(0, nil)
-	rule := simpleRule("ssh", "high")
-	c, _, _ := reg.Apply([]eval.Detection{det(rule, "actor", ev(0, "actor", "host"))}, tNow)
-	reg.Persisted(c)
-	now := tNow.Add(2 * time.Hour)
-	d := det(rule, "actor", ev(0, "actor", "host"), ev(30, "actor", "host"))
-	_, updated, _ := reg.Apply([]eval.Detection{d}, now)
-	closed, _ := reg.Sweep(func(string) AutoClose { return AutoClose{After: time.Hour} }, now)
-	if len(closed) != 1 || len(updated) != 1 {
-		t.Fatal("нужно и обновление, и закрытие таймером")
-	}
-	op := map[string]Operator{"INC-1": {Status: StatusInProgress, Owner: "operator", Note: "проверка"}}
-	writes := reg.Reconcile(updated, op, map[string]bool{"INC-1": true}, now)
-	if len(writes) != 1 || writes[0].Status != StatusInProgress || writes[0].Owner != "operator" || writes[0].Note != "проверка" || writes[0].LastTS != d.Events[1].TS || writes[0].EventCount != 2 || len(writes[0].Chain) != 2 {
-		t.Fatalf("не записано обновление после отмены таймера: %+v", writes)
+	for _, escalate := range []bool{false, true} {
+		reg := NewRegistry(0, nil)
+		rule := simpleRule("ssh", "high")
+		c, _, _ := reg.Apply([]eval.Detection{det(rule, "actor", ev(0, "actor", "host"))}, tNow)
+		reg.Persisted(c)
+		now := tNow.Add(2 * time.Hour)
+		d := det(rule, "actor", ev(0, "actor", "host"), ev(30, "actor", "host"))
+		_, updated, _ := reg.Apply([]eval.Detection{d}, now)
+		closed, escalated := reg.Sweep(func(string) AutoClose { return AutoClose{After: time.Hour, Escalate: escalate} }, now)
+		if len(closed)+len(escalated) != 1 || len(updated) != 1 {
+			t.Fatal("нужно и обновление, и закрытие таймером")
+		}
+		op := map[string]Operator{"INC-1": {Status: StatusInProgress, Owner: "operator", Note: "проверка"}}
+		automatic := map[string]bool{"INC-1": true}
+		writes := reg.Reconcile(updated, op, automatic, now)
+		if automatic["INC-1"] || len(writes) != 1 || writes[0].Status != StatusInProgress || writes[0].Owner != "operator" || writes[0].Note != "проверка" || writes[0].LastTS != d.Events[1].TS || writes[0].EventCount != 2 || len(writes[0].Chain) != 2 {
+			t.Fatalf("не записано обновление после отмены таймера (escalate=%v): %+v", escalate, writes)
+		}
 	}
 }

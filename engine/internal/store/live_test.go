@@ -334,6 +334,12 @@ func TestLiveIncidentsStateAndOperatorViews(t *testing.T) {
 	if len(states) != 2 || states[openID].Status != "observing" || states[openID].Owner != "ivan" || states[quoteID].Status != incidents.StatusFalsePositive {
 		t.Fatalf("OperatorStates: %+v", states)
 	}
+	// После потери ответа INSERT сверяем подтверждённый снимок даже
+	// после изменения статуса оператором. Важна точность last_ts до мс.
+	wantLast := now.Add(-time.Hour).Format("2006-01-02 15:04:05") + ".000"
+	if row := states[openID]; row.LastTS != wantLast || row.EventCount != 3 {
+		t.Fatalf("OperatorStates: last_ts=%q, event_count=%d, ожидали %q и 3", row.LastTS, row.EventCount, wantLast)
+	}
 	if states[openID].UpdatedAt == "" || states[openID].Note == "" {
 		t.Fatalf("updated_max/note пусты: %+v", states[openID])
 	}

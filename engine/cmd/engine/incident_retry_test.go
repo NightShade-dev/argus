@@ -308,3 +308,25 @@ func TestLateCloseReplayRespectsNewExclusion(t *testing.T) {
 		}
 	}
 }
+
+func TestLateCloseReplayPreservesNewestEvent(t *testing.T) {
+	f := newFakeCH(t)
+	e := testEngine(t, f, rulesDirWith(t, map[string]string{"disk.yml": retryRule}), respond.Config{}, "s", "s")
+	ctx := context.Background()
+	buf := retryEvents()
+	e.cycle(ctx, e.current(), buf)
+	f.mu.Lock()
+	f.selects["FROM incidents_current WHERE incident_id IN"] = `{"incident_id":"INC-1","status":"closed","owner":"operator","last_ts":"2026-09-10 10:00:00.000","event_count":1}`
+	f.mu.Unlock()
+	next := *buf[0]
+	next.TS = "2026-09-10 10:01:00.000"
+	e.cycle(ctx, e.current(), append(buf, &next))
+	// В буфере осталось только самое свежее событие. В отложенной
+	// сработке больше событий, но они старее.
+	latest := next
+	latest.TS = "2026-09-10 10:02:00.000"
+	e.cycle(ctx, e.current(), []*model.Event{&latest})
+	if saved := lastIncident(t, f); saved.IncidentID != "INC-2" || saved.LastTS != latest.TS || len(f.rows("incidents")) != 2 {
+		t.Fatalf("повтор сдвинул время последней сработки назад: %s %s", saved.IncidentID, saved.LastTS)
+	}
+}

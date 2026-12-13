@@ -76,8 +76,8 @@ if [ ! -d "$BACKUP_DIR" ]; then
 fi
 # Один запуск за раз: параллельный увидел бы чужой незавершённый набор как мусор.
 if command -v flock >/dev/null 2>&1; then
-  exec 9>>"$BACKUP_DIR/.backup.lock"
-  flock -n 9 || { echo "backup: уже идёт другой запуск ($BACKUP_DIR/.backup.lock)" >&2; exit 1; }
+  exec 9<"$BACKUP_DIR"
+  flock -n 9 || { echo "backup: уже идёт другой запуск ($BACKUP_DIR)" >&2; exit 1; }
 fi
 export CLICKHOUSE_PASSWORD="${CLICKHOUSE_PASSWORD:?CLICKHOUSE_PASSWORD не задан (.env)}"
 q() { docker compose exec -T -e CLICKHOUSE_PASSWORD clickhouse clickhouse-client --user "${CLICKHOUSE_USER:-argus}" --query "$1"; }
@@ -228,7 +228,29 @@ fi
 # ── Запись ───────────────────────────────────────────────────────────────────
 FINAL=()
 tarvol() { # имя тома → tar.gz в stdout
-  docker run --rm -v "${PROJECT}_$1:/v:ro" "$ALPINE" tar czf - -C /v .
+  if [ "$1" != collector-state ]; then
+    docker run --rm -v "${PROJECT}_$1:/v:ro" "$ALPINE" tar czf - -C /v .
+    return
+  fi
+  # В Compose очередь лежит в /state/spool. S3 двигает курсор после
+  # записи батча. Сначала архивируем все курсоры, затем обходим spool:
+  # иначе в середине tar курсор мог бы обогнать уже снятую очередь.
+  docker run --rm -v "${PROJECT}_$1:/v:ro" "$ALPINE" sh -ec '
+    cd "$1"
+    set --
+    for f in ./* ./.[!.]* ./..?*; do
+      [ "$f" != ./spool ] || continue
+      [ -e "$f" ] || [ -L "$f" ] || continue
+      set -- "$@" "$f"
+    done
+    if [ -e ./spool ] || [ -L ./spool ]; then set -- "$@" ./spool; fi
+    if [ "$#" -eq 0 ]; then
+      mkdir /tmp/empty
+      cd /tmp/empty
+      set -- .
+    fi
+    tar czf - "$@"
+  ' sh /v
 }
 volume() { # имя тома, шифровать ли (1/0)
   local out="$BACKUP_DIR/$NAME-$1.tar.gz" need

@@ -125,8 +125,9 @@
 
 # Боевые карты идентичностей и CMDB живут вне checkout: git reset по тегу их не трогает,
 # а compose подхватывает docker-compose.override.yml сам. copy заменяет файл
-# атомарно. Чтобы контейнер увидел новый inode, учитываем результат копирования
-# при пересоздании движка ниже.
+# атомарно. Контрольные суммы попадают в labels сервиса в override. Поэтому
+# Compose увидит изменение даже при повторе после неудачного make deploy,
+# когда сами файлы уже скопированы и changed=false.
 - name: Каталог боевых конфигов
   ansible.builtin.file:
     path: "{{ argus_etc_dir }}"
@@ -341,7 +342,6 @@
   when: >-
     (argus_sync.stdout_lines | default([]) | select('search', '(identities|cmdb)\.yml') | list | length > 0)
     or (argus_git is defined and argus_git.changed | default(false))
-    or (argus_external_maps.changed | default(false))
   changed_when: true
 
 # Строка «незавершённых|частей к обработке|причина сбоя» (причина пуста — сбоя нет).

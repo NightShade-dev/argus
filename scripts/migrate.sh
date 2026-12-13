@@ -116,9 +116,12 @@ for f in "$DIR"/*.sql; do
     if [ "$name" = "0010_respond_indexes.sql" ]; then
         exists=$(ch --query "EXISTS TABLE argus.console_settings")
         if [ "$exists" != 0 ]; then
+            # Пустая таблица новой схемы тоже не должна пересоздаваться.
+            # На исходной 0009 поле updated_at ещё имеет тип DateTime.
+            version_type=$(ch --query "SELECT type FROM system.columns WHERE database = 'argus' AND table = 'console_settings' AND name = 'updated_at' FORMAT TSVRaw")
             rows=$(ch --query "SELECT count() FROM argus.console_settings")
-            if [ "$rows" != 0 ]; then
-                echo "migrate: ОТКАЗ — $name пересоздаёт непустую console_settings. Проверьте схему и восстановите журнал schema_migrations из согласованной копии." >&2
+            if [ "$version_type" != DateTime ] || [ "$rows" != 0 ]; then
+                echo "migrate: ОТКАЗ — $name пересоздаёт console_settings, но таблица уже обновлена или непуста. Проверьте схему и журнал schema_migrations по резервной копии." >&2
                 exit 1
             fi
         fi

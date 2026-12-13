@@ -3,6 +3,10 @@
 # целевым путём заменяют запись из docker-compose.yml.
 services:
   engine:
+    labels:
+{% for result in argus_external_maps.results if not result.skipped | default(false) %}
+      io.argus.map.{{ result.item.name }}: "{{ result.checksum }}"
+{% endfor %}
     volumes:
 {% if argus_cmdb_src | length > 0 %}
       - {{ argus_etc_dir }}/cmdb.yml:/etc/argus/cmdb.yml:ro

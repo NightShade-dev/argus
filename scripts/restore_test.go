@@ -58,6 +58,13 @@ func restoreFixture(t *testing.T, option string) (string, string, error) {
 	}
 	write("scripts/restore.sh", src)
 	write("bin/docker", []byte(restoreDocker))
+	if option == "readonly" {
+		write("bin/flock", []byte("#!/bin/sh\nexit 0\n"))
+		// Воспроизводим невозможность создать файл блокировки даже под root.
+		if err := os.Mkdir(filepath.Join(root, ".backup.lock"), 0500); err != nil {
+			t.Fatal(err)
+		}
+	}
 	write("bin/age", []byte(`#!/bin/bash
 cat "$4"
 if [[ "$4" == *collector-state* ]]; then exit "${AGE_EXIT:-0}"; fi
@@ -136,5 +143,12 @@ func TestRestoreValidatedVolumes(t *testing.T) {
 		} else if err == nil || strings.Contains(trace, "install") {
 			t.Fatalf("must not install volumes if RESTORE fails: %v\n%s\n%s", err, trace, out)
 		}
+	}
+}
+
+func TestRestoreReadOnlyBackup(t *testing.T) {
+	trace, out, err := restoreFixture(t, "readonly")
+	if err != nil || !strings.Contains(trace, "install") {
+		t.Fatalf("read-only backup failed: %v %s", err, out)
 	}
 }

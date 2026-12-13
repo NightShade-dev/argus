@@ -15,7 +15,7 @@ die() { echo "restore: $*" >&2; exit 1; }
 base="$BACKUP_DIR/$NAME"
 [ -s "$base.zip" ] || die "нет архива $base.zip"
 if command -v flock >/dev/null 2>&1; then
-  exec 9>>"$BACKUP_DIR/.backup.lock"
+  exec 9<"$BACKUP_DIR"
   flock -n 9 || die "идёт резервное копирование или восстановление"
 fi
 
@@ -110,5 +110,6 @@ docker run --rm --network none -v "$stage:/stage:ro" "${targets[@]}" "$ALPINE" s
     cp -a "/stage/${dir##*/}/." "$dir/"
   done
   chown -R 65532:65532 /dest/shipper-state /dest/collector-state
+  chmod 700 /dest/shipper-state /dest/collector-state
 '
 echo "готово; запустите стек обычной командой make up или make deploy"

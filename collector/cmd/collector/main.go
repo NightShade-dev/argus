@@ -627,7 +627,7 @@ func main() {
 	// emit всегда сам проставляет attrs.transport: значение из тела события
 	// (например, /ingest/events с "transport":"tls") доверять нельзя — по нему
 	// движок решает, можно ли автоблокировать.
-	emit := func(e model.Event, listener, transport string) {
+	emit := func(e model.Event, listener, transport string) error {
 		if e.Attrs == nil {
 			e.Attrs = map[string]string{}
 		}
@@ -648,12 +648,12 @@ func main() {
 		case queue <- item:
 			if item.ack == nil {
 				st.hit(e.Source, listener)
-				return
+				return nil
 			}
 		case <-ctx.Done():
 			st.dropped.Add(1)
 			slog.Warn("остановка приёмника, событие не принято", "source", e.Source)
-			return
+			return ctx.Err()
 		}
 		select {
 		case err := <-item.ack:
@@ -663,8 +663,10 @@ func main() {
 				st.dropped.Add(1)
 				slog.Error("событие не записано в spool", "source", e.Source, "err", err)
 			}
+			return err
 		case <-ctx.Done():
 			st.dropped.Add(1)
+			return ctx.Err()
 		}
 	}
 	if cfg.Listeners.HTTP.Token == "" {
@@ -912,7 +914,7 @@ func main() {
 		run("falcon", func() error { listen.Guard("falcon", func() { f.Run(ctx) }); return nil })
 	}
 	for _, sc := range cfg.S3 {
-		src := pull.NewS3(sc, func(e model.Event) { emit(e, "s3", "pull") })
+		src := pull.NewS3(sc, func(e model.Event) error { return emit(e, "s3", "pull") })
 		run("s3 "+sc.Name, func() error { listen.Guard("s3 "+sc.Name, func() { src.Run(ctx) }); return nil })
 	}
 	srv := &http.Server{Addr: cfg.Listeners.HTTP.Addr, Handler: handlers.Mux(), ReadHeaderTimeout: 5 * time.Second}

@@ -1,7 +1,7 @@
 import { apiGuard, outOfScope } from "@/lib/auth";
 import { chQuery } from "@/lib/argus-queries-export";
 import { SEARCH_SETTINGS } from "@/lib/search";
-import { checkTriageSearch, TRIAGE_MAX_ROWS } from "@/lib/shared/triage";
+import { checkTriageFilters, TRIAGE_MAX_ROWS } from "@/lib/shared/triage";
 import { buildLogSql, logScopeQuery, parseLogParams, toLogItem } from "@/lib/shared/log-query";
 
 // GET /api/v1/log — простой журнал событий единой схемы (argus.events) для агентов.
@@ -20,7 +20,8 @@ import { buildLogSql, logScopeQuery, parseLogParams, toLogItem } from "@/lib/sha
 export async function GET(req: Request): Promise<Response> {
   const guard = await apiGuard(req, "default", { triage: true });
   if (guard.response) return guard.response;
-  const parsed = parseLogParams(new URL(req.url).searchParams);
+  const now = Date.now();
+  const parsed = parseLogParams(new URL(req.url).searchParams, now);
   if (!parsed.ok) return Response.json({ error: "invalid_value", detail: parsed.error }, { status: 400 });
   const p = parsed.params;
   let window: { fromMs: number; toMs?: number } = { fromMs: p.fromMs, toMs: p.toMs };
@@ -28,10 +29,12 @@ export async function GET(req: Request): Promise<Response> {
   if (scope) {
     if (p.q) return Response.json({ error: "invalid_value", detail: "свободный текст q недоступен сессии разбора — только поля" }, { status: 400 });
     p.limit = Math.min(p.limit, TRIAGE_MAX_ROWS);
-    const toMinute = (ms: number) => new Date(ms).toISOString().slice(0, 16);
-    const check = checkTriageSearch(scope, { index: "events", q: logScopeQuery(p), range: "24h", from: toMinute(p.fromMs), to: toMinute(p.toMs ?? Date.now()), page: 1, pageSize: p.limit });
-    if (!check.ok) return check.status === 403 ? outOfScope(check.detail) : Response.json({ error: check.error, detail: check.detail }, { status: 400 });
-    window = { fromMs: Date.parse(check.from + ":00Z"), toMs: check.to ? Date.parse(check.to + ":00Z") : undefined };
+    const error = checkTriageFilters(scope, { index: "events", q: logScopeQuery(p), page: 1, pageSize: p.limit });
+    if (error) return error.status === 403 ? outOfScope(error.detail) : Response.json({ error: error.error, detail: error.detail }, { status: 400 });
+    const floor = Date.parse(scope.searchFrom);
+    const toMs = p.toMs ?? now;
+    if (!Number.isFinite(floor) || toMs < floor) return outOfScope("окно поиска раньше first_ts − 30 дней");
+    window = { fromMs: Math.max(p.fromMs, floor), toMs };
   }
   const { sql, params } = buildLogSql(p, window, scope?.bind);
   try {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Применяет миграции ClickHouse по порядку имён файлов и записывает
 # применённые в argus.schema_migrations. Свежая установка и апгрейд идут
-# одним путём, поэтому каждый файл обязан быть идемпотентным
+# одним путём. Для новых файлов обязательна идемпотентность
 # (CREATE ... IF NOT EXISTS / ADD COLUMN IF NOT EXISTS).
 #
 # После миграций заводит служебных пользователей с минимальными правами.
@@ -106,10 +106,22 @@ stage="migrations"
 for f in "$DIR"/*.sql; do
     name=$(basename "$f")
     current="$name"
-    if printf '%s\n' "$applied" | grep -qx "$name"; then
+    if grep -Fxq "$name" <<<"$applied"; then
         echo "migrate: skip $name (already applied)"
         last="$name"
         continue
+    fi
+    # Историческая 0010 пересоздаёт тогда ещё пустую console_settings.
+    # При неполном журнале или обновлении с 0009 не удаляем настройки.
+    if [ "$name" = "0010_respond_indexes.sql" ]; then
+        exists=$(ch --query "EXISTS TABLE argus.console_settings")
+        if [ "$exists" != 0 ]; then
+            rows=$(ch --query "SELECT count() FROM argus.console_settings")
+            if [ "$rows" != 0 ]; then
+                echo "migrate: ОТКАЗ — $name пересоздаёт непустую console_settings. Проверьте схему и восстановите журнал schema_migrations из согласованной копии." >&2
+                exit 1
+            fi
+        fi
     fi
     echo "migrate: apply $name"
     ch --multiquery <"$f"

@@ -67,7 +67,7 @@ API. Wazuh подключается как модуль, а не как цент
   OPA, вердикты (с полем `status`) кладёт в `argus.policy_verdicts` и отдаёт на
   `:8080/verdicts` (bearer `POLICYD_TOKEN`, если задан).
 - `policies/` — Rego-политики с юнит-тестами; пороги в `config.json`.
-- `clickhouse/migrations/` — версионированная схема: идемпотентные SQL-файлы,
+- `clickhouse/migrations/` — версионированная схема. SQL-файлы по порядку
   применяются сервисом `migrator` (журнал — `argus.schema_migrations`). `events` и
   `wazuh_alerts` — TTL 180 дней, `policy_verdicts` — 90, почасовой агрегат
   `wazuh_alerts_hourly` (materialized view) — 2 года.
@@ -1255,11 +1255,16 @@ make deploy                                # cosign verify + pull образов
 ```
 
 Версия стека — в `VERSION` (показывается в шапке консоли), изменения — в `CHANGELOG.md`.
-Миграции идемпотентны и журналируются в `argus.schema_migrations` — свежая
-установка и апгрейд идут одним путём, руками DDL не применяется; `migrator` при каждом
-запуске сверяет пароли и гранты служебных пользователей. Откат: `git checkout`
-предыдущего тега + `make deploy`; миграции только добавляют (таблицы, колонки, MV),
-поэтому старый код работает на новой схеме.
+При каждом запуске `migrator` сверяет пароли и гранты служебных пользователей.
+Для новой установки и обновления он применяет только файлы, которых ещё нет
+в `argus.schema_migrations`. Сохраняйте журнал вместе с данными.
+
+**Не запускайте старые SQL-файлы вручную.** Например, `0010_respond_indexes.sql`
+пересоздаёт `console_settings`. Если в журнале нет отметки об этой миграции, а
+в таблице есть данные, `migrator` остановится до пересоздания. Проверьте версию
+схемы и полноту журнала по согласованной резервной копии. Возврат к предыдущему
+тегу не отменяет изменения схемы. Перед откатом проверьте совместимость версий
+и сохраните резервную копию.
 
 ## CI
 
@@ -1287,7 +1292,8 @@ make deploy                                # cosign verify + pull образов
 |---|---|---|---|
 | юнит | Go 531, консоль 354, шиппер 26, OPA 20 | Go-модули (`collector`, `engine`, `policyd`, `mcp`, `triage`): парсеры и нормализация, приёмники на реальных сокетах, правила корреляции (каждый оператор и ветка валидации), жизненный цикл инцидентов, реагирование, уведомления и шторм через httptest и мини-SMTP, pull-коллекторы Falcon/S3 на имитации API, обогащение; `main()` коллектора и policyd запускаются в процессе целиком (конфиг с `${ENV}`, приёмники, spool, `/healthz`, `/metrics`, SIGTERM), раунд policyd — на имитации Wazuh API с настоящим Rego; шиппер на Rust; Rego-политики; консоль — чистые модули `web/src/lib/shared/*`, все маршруты `web/src/app/api/*` с подменённым ClickHouse по схемам OpenAPI, OIDC-вход с проверкой `id_token` по JWKS, аутентификация и RBAC на реальном файле `auth.json`, каждая страница и компонент консоли с ролями, пустыми состояниями, 404 и недоступным хранилищем | `make test`; `cd web && npm test` |
 | правила | 31 сценарий | правила корреляции на записанном трафике `fixtures/events/*.ndjson`, ожидания (число инцидентов, субъект, в том числе отрицательные) в `rules/tests/` | `./scripts/argus rules test` |
-| интеграция | 3 файла | живой ClickHouse: все миграции с нуля по порядку и повторно (идемпотентность), затем каждый SQL консоли (`web/tests/queries-ch.test.ts`) и каждый запрос хранилища движка — события и курсор, инциденты и журнал состояний, ответы, исключения, отчёт о рисках, паспорт, доставки вебхуков (`engine/internal/store/live_test.go`); конкурентный claim вердикта агента (`web/tests/triage-claim-ch.test.ts`). Без `ARGUS_TEST_CLICKHOUSE_URL` пропускаются; в CI сервис `clickhouse` у job `go` и `web` | `docker run -d -p 8123:8123 -e CLICKHOUSE_DB=argus -e CLICKHOUSE_PASSWORD=x clickhouse/clickhouse-server:24.8`, затем `ARGUS_TEST_CLICKHOUSE_URL=http://localhost:8123 ARGUS_TEST_CLICKHOUSE_PASSWORD=x npm test` (консоль) и то же окружение для `go test ./internal/store/` в `engine` |
+| Повтор миграций | 1 скрипт | На отдельном ClickHouse запускает `migrate.sh` дважды с контрольной настройкой, затем проверяет отказ при потере записи 0010 в журнале | `bash scripts/migrate_rerun_test.sh` (нужен Docker) |
+| интеграция | Go и Web | живой ClickHouse: подготовка тестовой схемы по порядку файлов, затем каждый SQL консоли (`web/tests/queries-ch.test.ts`) и каждый запрос хранилища движка — события и курсор, инциденты и журнал состояний, ответы, исключения, отчёт о рисках, паспорт, доставки вебхуков (`engine/internal/store/live_test.go`); конкурентный claim вердикта агента (`web/tests/triage-claim-ch.test.ts`). Без `ARGUS_TEST_CLICKHOUSE_URL` пропускаются; в CI сервис `clickhouse` у job `go` и `web` | `docker run -d -p 8123:8123 -e CLICKHOUSE_DB=argus -e CLICKHOUSE_PASSWORD=x clickhouse/clickhouse-server:24.8`, затем `ARGUS_TEST_CLICKHOUSE_URL=http://localhost:8123 ARGUS_TEST_CLICKHOUSE_PASSWORD=x npm test` (консоль) и то же окружение для `go test ./internal/store/` в `engine` |
 | API-смоук | 13 шагов | живой стенд: `GET /api/version`, приём NDJSON коллектором (`value`/`unit`, `identity.alias`), событие в `GET /api/v1/log`, сессия разбора по демо-инциденту, карточка, граница области, вердикт `argus-triage/v3` и его идемпотентный повтор, резолв алиаса и паспорт субъекта, запрет экспорта токену сессии, живость источников `GET /api/sources` (статус по ритму), MCP за Caddy `:8445` (при `ARGUS_MCP_URL`) | `make up-dev && make demo && ./scripts/api-smoke.sh` (параметры `ARGUS_URL`, `ARGUS_API_TOKEN`, `ARGUS_TRIAGE_ISSUER_TOKEN`, `ARGUS_INGEST_URL`, `ARGUS_INGEST_TOKEN`, `ARGUS_MCP_URL`; по умолчанию — `.env.dev`) |
 | e2e | 1 сценарий | стек с нуля в compose (`argus-e2e`): replay → ≥ 7 инцидентов и вердиктов движка, `argus_ro` только читает, затем API-смоук; с плагином buildx поднимаются и `mcp` + `caddy` (шаг 13 — MCP за TLS); в CI — на push в `main` | `./scripts/e2e.sh` (`E2E_TIMEOUT`, сек) |
 

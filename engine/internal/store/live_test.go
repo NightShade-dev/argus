@@ -3,8 +3,8 @@ package store
 // Живой ClickHouse: каждый запрос хранилища выполняется на настоящей базе со
 // схемой из clickhouse/migrations. Сервер задаётся ARGUS_TEST_CLICKHOUSE_URL
 // (+ _USER, _PASSWORD); без него тесты пропускаются. Миграции применяются по
-// одному оператору, как migrate.sh --multiquery, и дважды — так проверяется и
-// идемпотентность. Базу не чистим (её могут делить тесты консоли), поэтому
+// одному оператору в тестовой базе. Журнал и повтор настоящего мигратора
+// проверяет scripts/migrate_rerun_test.sh. Базу могут делить тесты консоли, поэтому
 // фикстуры помечены случайным суффиксом и проверки не зависят от чужих строк.
 
 import (
@@ -72,6 +72,17 @@ func applyMigrations(t *testing.T, c *ClickHouse) []string {
 	sort.Strings(files)
 	sys := New(c.base, "default", c.user, c.pass)
 	for _, f := range files {
+		// 0010 пересоздаёт console_settings. В тестовой БД без журнала
+		// повторно не запускаем её поверх уже обновлённой таблицы.
+		if filepath.Base(f) == "0010_respond_indexes.sql" {
+			col := countRows(t, c, "SELECT type FROM system.columns WHERE database = 'argus' AND table = 'console_settings' AND name = 'updated_at' FORMAT TSVRaw")
+			if col == "DateTime64(3)" {
+				continue
+			}
+			if countRows(t, c, "SELECT count() FROM console_settings") != "0" {
+				t.Fatal("нельзя применять 0010 к непустой console_settings")
+			}
+		}
 		for _, stmt := range migrationStatements(t, f) {
 			cl := c
 			if strings.HasPrefix(strings.ToUpper(stmt), "CREATE DATABASE") {
@@ -116,7 +127,12 @@ func TestLiveMigrationsFromScratchAndRerun(t *testing.T) {
 	if len(files) < 28 {
 		t.Fatalf("ожидалось ≥ 28 миграций, найдено %d", len(files))
 	}
-	applyMigrations(t, c) // повторный прогон — идемпотентность каждого оператора
+	key := "migration_test_" + suffix(t)
+	exec(t, c, "INSERT INTO console_settings (key, value, updated_by) VALUES ('"+key+"', 'sentinel', 'qa')")
+	applyMigrations(t, c)
+	if got := countRows(t, c, "SELECT value FROM console_settings WHERE key = '"+key+"' FORMAT TSVRaw"); got != "sentinel" {
+		t.Fatalf("повторная подготовка схемы потеряла контрольное значение, получено %q", got)
+	}
 	if got := countRows(t, c, "SELECT count() FROM system.tables WHERE database = 'argus' AND name IN ('events','incidents','incidents_current','identity_aliases') FORMAT TSV"); got != "4" {
 		t.Fatalf("таблицы схемы: %s", got)
 	}

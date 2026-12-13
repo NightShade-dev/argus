@@ -52,6 +52,9 @@ jobs:
           ARGUS_TEST_CLICKHOUSE_URL: ${{ matrix.clickhouse && 'http://localhost:8123' || '' }}
           ARGUS_TEST_CLICKHOUSE_PASSWORD: ci-only
         run: cd ${{ matrix.module }} && go vet ./... && go test -race -count=1 ./...
+      - name: повторный запуск мигратора и сохранность настроек
+        if: matrix.module == 'engine'
+        run: bash scripts/migrate_rerun_test.sh
       - name: govulncheck (блокирующий)
         run: cd ${{ matrix.module }} && go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 

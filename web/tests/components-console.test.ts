@@ -474,7 +474,10 @@ test("прочие формы: пользователи, режим реагир
   assert.match(blk, /data-slot="alert-dialog-trigger"/, "блокировка — через подтверждение");
   assert.match(stripTags(blk), /блокир/i);
   assert.match(stripTags(html(h(unblockBtn.UnblockIpButton, { ip: "203.0.113.5", incidentId: "INC-7", action: async () => ({ error: null }) }))), /Снять|разблок/i);
-  assert.match(stripTags(html(h(reopenBtn.TriageReopenButton, { incidentId: "INC-7" }))), /повторн|разбор/i);
+  const reopen = html(h(reopenBtn.TriageReopenButton, { incidentId: "INC-7", sessionId: "s1", epoch: 2 }));
+  assert.match(stripTags(reopen), /повторн|разбор/i);
+  assert.match(reopen, /name="session_id" value="s1"/);
+  assert.match(reopen, /name="epoch" value="2"/);
   assert.match(stripTags(html(h(reanalyzeBtn.ReanalyzeButton, { incidentId: "INC-7" }))), /разбор|разобрать/i);
   assert.match(stripTags(html(h(boundary.IncidentActionBoundary, { id: "INC-7", revision: "r1" }, "внутри"))), /внутри/);
   const pw = html(h(passwordForm.PasswordForm, { force: true }));

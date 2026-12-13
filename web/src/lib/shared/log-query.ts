@@ -102,7 +102,7 @@ export function parseLogParams(sp: URLSearchParams, now = Date.now()): LogParse 
 }
 
 /** Строка запроса поиска из фильтров-сущностей: ею проверяется область сессии
- *  разбора (checkTriageSearch) — те же правила, что у /api/search. */
+ *  разбора (checkTriageFilters) — те же правила, что у /api/search. */
 export function logScopeQuery(p: LogParams): string {
   let q = "";
   if (p.actor) q = appendTerm(q, "actor", p.actor, { literal: true });

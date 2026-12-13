@@ -11,7 +11,7 @@ const initial: FormState = { error: null };
 
 /** Снять отметку «вердикт агента записан»: следующий запуск агента разбора
  *  по инциденту получит сессию. */
-export function TriageReopenButton({ incidentId }: { incidentId: string }) {
+export function TriageReopenButton({ incidentId, sessionId, epoch }: { incidentId: string; sessionId: string; epoch: number }) {
   const [state, action, pending] = useActionState(reopenTriageAction, initial);
   useEffect(() => {
     if (state.ok) toast.success("Повторный разбор разрешён", { description: "следующая сессия агента по инциденту будет выдана" });
@@ -20,6 +20,8 @@ export function TriageReopenButton({ incidentId }: { incidentId: string }) {
   return (
     <form action={action} className="flex flex-wrap items-center gap-3" aria-busy={pending}>
       <input type="hidden" name="incident_id" value={incidentId} />
+      <input type="hidden" name="session_id" value={sessionId} />
+      <input type="hidden" name="epoch" value={epoch} />
       <Button type="submit" variant="secondary" size="sm" disabled={pending}>
         {pending ? <span className="ascii-spin" aria-hidden /> : <RotateCcw strokeWidth={1.5} />}
         {pending ? "Запись…" : "Разрешить повторный разбор"}

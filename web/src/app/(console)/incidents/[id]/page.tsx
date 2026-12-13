@@ -229,7 +229,7 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
                   Вердикт агента — подсказка, статус меняет аналитик. Повторно агент возьмёт этот инцидент только после разрешения ниже.
                 </p>
               )}
-              {canEdit && triageClaim && <div className="mt-3"><TriageReopenButton incidentId={inc.incident_id} /></div>}
+              {canEdit && triageClaim && <div className="mt-3"><TriageReopenButton incidentId={inc.incident_id} sessionId={triageClaim.session_id} epoch={triageClaim.epoch} /></div>}
             </Panel>
           )}
 

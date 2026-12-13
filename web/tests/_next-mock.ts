@@ -40,8 +40,8 @@ export type QueryMocks = {
   incidentsList: (...args: unknown[]) => Promise<unknown>;
   saveTriageRevocation: (sessionId: string, incidentId: string, expiresAt: string) => Promise<void>;
   triageRevocations: () => Promise<Map<string, number>>;
-  saveTriageVerdict: (input: { incidentId: string; state: string; sessionId: string; actor: string }) => Promise<void>;
-  triageVerdictClaim: (incidentId: string) => Promise<{ incident_id: string; session_id: string; claimed_at: string } | null>;
+  saveTriageVerdict: typeof import("../src/lib/argus-queries").saveTriageVerdict;
+  triageVerdictClaim: typeof import("../src/lib/argus-queries").triageVerdictClaim;
   triageVerdictWinner: (incidentId: string) => Promise<string | null>;
   claimTriageVerdict: (input: { incidentId: string; sessionId: string; actor: string }) => Promise<string>;
   saveAgentVerdict: (row: Record<string, unknown>) => Promise<void>;
@@ -157,7 +157,7 @@ export function installNextMocks(): Mocks {
     incidentsList: async () => ({ rows: [], total: 0, page: 1, pageSize: 50 }),
     saveTriageRevocation: async () => undefined,
     triageRevocations: async () => new Map(),
-    saveTriageVerdict: async () => undefined,
+    saveTriageVerdict: async () => false,
     triageVerdictClaim: async () => null,
     triageVerdictWinner: async () => null,
     claimTriageVerdict: async (m) => m.sessionId,

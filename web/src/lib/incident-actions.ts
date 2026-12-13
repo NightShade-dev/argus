@@ -299,11 +299,17 @@ export async function reopenTriageAction(_prev: FormState, formData: FormData): 
   if (!a.ok) return { error: a.error };
   const id = String(formData.get("incident_id") ?? "");
   if (!INCIDENT_ID_RE.test(id)) return { error: "Некорректный идентификатор инцидента" };
+  const sessionId = formData.get("session_id");
+  const rawEpoch = formData.get("epoch");
+  const epoch = Number(rawEpoch);
+  const stale = { error: "Отметка изменилась или уже снята. Обновите карточку инцидента." };
+  if (typeof sessionId !== "string" || !sessionId || !Number.isSafeInteger(epoch) || epoch < 0 || rawEpoch !== String(epoch)) return stale;
   try {
     const claim = await triageVerdictClaim(id);
-    if (!claim) return { error: "Записанного вердикта агента нет" };
-    await saveTriageVerdict({ incidentId: id, state: "reopened", sessionId: claim.session_id, actor: a.session.user });
-    await audit(a.session.user, "triage.reopen", id, `повторный разбор разрешён: отметка сессии ${claim.session_id} снята`);
+    if (!claim || claim.session_id !== sessionId || claim.epoch !== epoch) return stale;
+    const saved = await saveTriageVerdict({ incidentId: id, state: "reopened", sessionId, epoch, actor: a.session.user });
+    if (!saved) return stale;
+    await audit(a.session.user, "triage.reopen", id, "повторный разбор разрешён");
   } catch (err) {
     return { error: shortError("triage.reopen", err) };
   }

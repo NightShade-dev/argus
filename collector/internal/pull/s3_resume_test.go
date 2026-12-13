@@ -85,7 +85,7 @@ func (b *resumeBucket) run(t *testing.T, d time.Duration) (*S3, []string, string
 	var mu sync.Mutex
 	var got []string
 	s := NewS3(S3Config{Name: "bkt", Endpoint: b.srv.URL, Bucket: "bkt", AccessKey: "AK", SecretKey: "SK", Interval: "1ms", StateFile: state},
-		func(e model.Event) { mu.Lock(); got = append(got, e.Action); mu.Unlock() })
+		func(e model.Event) error { mu.Lock(); got = append(got, e.Action); mu.Unlock(); return nil })
 	ctx, cancel := context.WithTimeout(context.Background(), d)
 	defer cancel()
 	s.Run(ctx)

@@ -93,7 +93,7 @@ async function runSetup(t: TestContext, options: Options = {}) {
   // Отдельный JS-контекст нужен, чтобы mock fetch/Date/env не затрагивал
   // соседние тесты. Это не замена ОС-песочницы для запуска недоверенного кода.
   const context = createContext({
-    Date: FixtureDate, URL, Request, Response, AbortSignal, Buffer,
+    Date: FixtureDate, URL, URLSearchParams, Request, Response, AbortSignal, Buffer,
     setTimeout, clearTimeout, fetch: transport,
     console: { error: () => undefined },
     process: { env: {

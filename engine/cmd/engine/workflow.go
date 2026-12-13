@@ -104,6 +104,14 @@ func (e *engine) transitionIncident(ctx context.Context, id string, in workflowR
 		return store.IncidentStateEvent{}, err
 	}
 	event, err := e.ch.AppendIncidentState(ctx, id, in.Actor, in.Kind, status, owner, strings.TrimSpace(in.Reason), storeLabel(inc, in.Label))
+	if err == nil {
+		// В очередь попадают только подтверждённые переходы. Для повторной
+		// классификации новых событий важен last_ts исходного снимка.
+		if e.operatorChanges == nil {
+			e.operatorChanges = make(map[string]incidents.Operator)
+		}
+		e.operatorChanges[id] = incidents.Operator{Status: status, Owner: owner, Note: inc.Note, LastTS: inc.LastTS, UpdatedAt: event.ChangedAt}
+	}
 	if err == nil && status == incidents.StatusEscalated && inc.Status != incidents.StatusEscalated {
 		esc := *inc
 		esc.Status, esc.Owner = status, owner

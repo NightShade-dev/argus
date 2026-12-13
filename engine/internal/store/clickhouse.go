@@ -620,6 +620,8 @@ type OperatorState struct {
 	Owner      string `json:"owner"`
 	Note       string `json:"note"`
 	UpdatedAt  string `json:"updated_max"`
+	LastTS     string `json:"last_ts"`
+	EventCount uint32 `json:"event_count"`
 }
 
 // chArray — литерал Array(String) для параметра запроса {ids:Array(String)}.
@@ -636,7 +638,7 @@ func (c *ClickHouse) OperatorStates(ctx context.Context, ids []string) (map[stri
 	if len(ids) == 0 {
 		return res, nil
 	}
-	out, err := c.do(ctx, `SELECT incident_id, status, owner, note, toString(updated_at) AS updated_max
+	out, err := c.do(ctx, `SELECT incident_id, status, owner, note, last_ts, event_count, toString(updated_at) AS updated_max
 	FROM incidents_current WHERE incident_id IN {ids:Array(String)} FORMAT JSONEachRow`, nil,
 		map[string]string{"ids": chArray(ids)})
 	if err != nil {
@@ -647,8 +649,8 @@ func (c *ClickHouse) OperatorStates(ctx context.Context, ids []string) (map[stri
 			continue
 		}
 		var st OperatorState
-		if err := json.Unmarshal(line, &st); err != nil {
-			continue
+		if err := json.Unmarshal(line, &st); err != nil || st.IncidentID == "" || st.Status == "" {
+			return nil, errors.New("incidents_current: неожиданная строка состояния оператора")
 		}
 		res[st.IncidentID] = st
 	}

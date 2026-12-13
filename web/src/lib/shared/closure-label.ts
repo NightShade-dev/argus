@@ -4,6 +4,12 @@
 // вычисляет severity_correct и сам решает, входит ли инцидент в слепую выборку.
 import { ATTACK_OTHER, ATTACK_TACTICS, isAttackTactic, isAttackTechnique } from "./attack";
 
+/** Как utf8.RuneCountInString в workflow.go. Длина строки JS считает пары UTF-16 дважды. */
+export function closureReasonError(reason: string): string {
+  const size = [...reason.trim()].length;
+  return size >= 10 && size <= 2000 ? "" : "Для завершения укажите причину от 10 до 2000 символов";
+}
+
 export const DISPOSITIONS = {
   malicious: "вредоносная активность",
   benign_authorized: "легитимно, разрешено",

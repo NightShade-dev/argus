@@ -33,3 +33,13 @@ verify_setting
 [ "$rc" -ne 0 ] || { echo "ожидался отказ при неполном журнале" >&2; exit 1; }
 [ "$(query "SELECT count() FROM argus.schema_migrations WHERE name = '0010_respond_indexes.sql'")" = 0 ]
 echo "PASS при неполном журнале отказ до удаления данных"
+
+# Даже если сейчас настроек нет, запись из работающей консоли может
+# произойти между проверкой и DROP. Уже обновлённую таблицу не заменяем.
+query "TRUNCATE TABLE argus.console_settings"
+uuid=$(query "SELECT uuid FROM system.tables WHERE database = 'argus' AND name = 'console_settings'")
+rc=0
+migrate >/dev/null || rc=$?
+[ "$rc" -ne 0 ] || { echo "повторная 0010 на новой схеме без записи в журнале" >&2; exit 1; }
+[ "$uuid" = "$(query "SELECT uuid FROM system.tables WHERE database = 'argus' AND name = 'console_settings'")" ]
+echo "PASS пустая таблица новой схемы не заменена"

@@ -186,7 +186,10 @@ function metaParts(e: JournalEvent, rawAction: boolean, addresses: ReturnType<ty
   const what = e.object || (e.dst_ip && !addresses.some((a) => a.side === "dst")
     ? `${e.dst_ip}${e.dst_port ? `:${e.dst_port}` : ""}` : "");
   const action = rawAction && e.action && e.action !== "x" ? [e.action, e.outcome && e.outcome !== "unknown" ? e.outcome : ""].filter(Boolean).join(" ") : "";
-  return [action, who, e.node, what, e.source].filter((p): p is string => Boolean(p && p.trim()));
+  // The WAF may allow a request that then gets a 4xx from the application.
+  const http = e.action === "http.request" || e.action === "http.attack" || e.action === "proxy.access";
+  const status = http && /^[1-5]\d{2}$/.test(e.attrs.status) ? `HTTP ${e.attrs.status}` : "";
+  return [action, status, who, e.node, what, e.source].filter((p): p is string => Boolean(p && p.trim()));
 }
 
 function EventRow({ e, open, fresh, incidents, filters, engineUp, onToggle }: { e: JournalEvent; open: boolean; fresh: boolean; incidents: IncidentRef[]; filters: JournalFilters; engineUp: boolean; onToggle: () => void }) {

@@ -180,7 +180,7 @@ async function AddressList({ f, rows, readMarks }: { f: NetworkFilters; rows: Tr
               <TableCell>{fmtNum(r.listed)}{Number(r.listed) > 0 && <div className={hint}>Прошли {fmtNum(r.passed)}</div>}</TableCell>
               <TableCell>
                 {formatTs(r.last_ts, "short")}
-                {ip && <div><Link className={link + " inline-flex items-center gap-1 text-xs"} href={serviceLogHref(f, r.service, r.latest_ip)} title={"Как в последней записи · " + r.latest_ip}>В журнал <ArrowUpRight aria-hidden className="size-3" /></Link></div>}
+                {ip && <div><Link className={link + " inline-flex items-center gap-1 text-xs"} href={serviceLogHref(f, r.service, ip)} title={"Адрес в последней записи · " + r.latest_ip}>События с IP <ArrowUpRight aria-hidden className="size-3" /></Link></div>}
               </TableCell>
             </TableRow>
           );

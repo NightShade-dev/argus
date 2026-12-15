@@ -2,12 +2,45 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { appendTerm, parseQuery, termToString } from "../src/lib/shared/search-query";
 import { buildWhere } from "../src/lib/search";
+import { QUERY_FIELDS } from "../src/lib/shared/query-fields";
 
 // Строка ниже — вывод точного фильтра argus-mcp
 // (triage/filter: TestQueryQuotesAttackerValues) для actor_name из события.
 const MCP_ACTOR = 'actor:"svc-backup -action:secret_read"';
 
 const where = (q: string) => buildWhere({ index: "events", q, range: "24h", page: 1 });
+
+test("clientip: канонический параметр только для событий, src сохраняет исходную строку и маски", () => {
+  const example = QUERY_FIELDS.events.find((f) => f.field === "clientip")?.example;
+  assert.ok(example);
+  assert.equal(where(example).error, null);
+  for (const [q, ip] of [
+    ["clientip:2001:0DB8:0::a", "2001:db8::a"],
+    ["clientip:::ffff:192.0.2.1", "192.0.2.1"],
+    ["-clientip:192.0.2.1", "192.0.2.1"],
+    ["clientip!=::ffff:192.0.2.1", "192.0.2.1"],
+  ]) {
+    const b = where(q);
+    assert.equal(b.error, null, q);
+    assert.equal(b.params.p0, ip);
+    assert.ok(!b.where.includes(ip));
+    assert.match(b.where, /toIPv6OrNull\(src_ip\)/);
+    assert.match(b.where, /\{p0:String\}/);
+  }
+  const original = where("src:::ffff:192.0.2.1");
+  assert.match(original.where, /src_ip = \{p0:String\}/);
+  assert.equal(original.params.p0, "::ffff:192.0.2.1");
+  assert.match(where("src:192.0.*").where, /src_ip ILIKE/);
+  assert.ok(buildWhere({ index: "alerts", q: example, range: "1h", page: 1 }).error);
+});
+
+test("clientip: ошибочный адрес, пустой фильтр и любая запись маски отклоняются", () => {
+  for (const value of ["", '""', "192.0.*", '"192.0.*"', '~"192.0.*"', "192.0.2.1/24", "192.0.2.1:42", "fe80::a%en0", "999.1.1.1", "bad", ">192.0.2.1"]) {
+    const b = where("clientip:" + value);
+    assert.match(b.error ?? "", /clientip/, value);
+    assert.doesNotMatch(b.where, /ILIKE/);
+  }
+});
 
 test("точный фильтр MCP: значение с оператором — один литерал, без отрицания", () => {
   assert.deepEqual(parseQuery(MCP_ACTOR), [{ field: "actor", op: "=", value: "svc-backup -action:secret_read", negate: false, quoted: true }]);

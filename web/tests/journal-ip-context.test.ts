@@ -105,3 +105,18 @@ test("для потока без субъекта и объекта адреса
   assert.equal(text.match(/192\.0\.2\.1/g)?.length, 1);
   assert.equal(text.match(/192\.0\.2\.2:443/g)?.length, 1);
 });
+
+test("исход WAF и ответ HTTP видны по отдельности, 404 не равнозначен блокировке", () => {
+  const request = (action: string, outcome: string, status = "404") =>
+    stripTags(render({ action, outcome, attrs: { status }, source_class: action.startsWith("http.") ? "waf" : "proxy" }));
+  const denied = request("proxy.access", "failure");
+  assert.doesNotMatch(denied, /заблокирован/i);
+  assert.match(denied, /HTTP 404/);
+  assert.match(request("http.request", "allow"), /Запрос через WAF.*разрешено.*HTTP 404/);
+  assert.match(request("http.request", "challenge", ""), /дополнительная проверка/);
+  assert.match(request("http.attack", "deny", "403"), /Сработало правило WAF.*запрещено.*HTTP 403/);
+  assert.doesNotMatch(request("auth.login", "failure"), /HTTP 404/);
+  for (const invalid of ["700", "20023", "400 fake", "abc"]) {
+    assert.doesNotMatch(request("proxy.access", "failure", invalid), /HTTP (?:700|20023|400|abc)/);
+  }
+});

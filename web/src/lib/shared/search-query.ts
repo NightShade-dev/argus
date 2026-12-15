@@ -60,6 +60,10 @@ export function parseQuery(input: string): Term[] {
     const m = FIELD_RE.exec(s.slice(i));
     if (m) {
       i += m[0].length;
+      const field = normalizeField(m[1]);
+      // В clientip!=::1 первое двоеточие принадлежит IPv6. Форма с
+      // разделителем clientip!=:::1 тоже допустима.
+      if (field === "clientip" && m[2] === "!=" && s[i] === ":" && s[i + 1] !== ":") i--;
       let op: Op = ((m[2] ?? m[3]) as Op | undefined) ?? "=";
       // оператор после двоеточия: field:>=5, field:=5
       const after = OPS.find((o) => s.startsWith(o, i));
@@ -68,7 +72,8 @@ export function parseQuery(input: string): Term[] {
         i += after.length;
       }
       const { value, ...flags } = readValue();
-      if (value !== "") terms.push({ field: normalizeField(m[1]), op, value, negate, ...flags });
+      // Пустой clientip должен дойти до проверки адреса, иначе выборка расширится.
+      if (value !== "" || field === "clientip") terms.push({ field, op, value, negate, ...flags });
       continue;
     }
     const { value, ...flags } = readValue();

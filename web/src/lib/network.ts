@@ -31,7 +31,8 @@ export function networkHref(filters: NetworkFilters, patch: Partial<NetworkFilte
 // This is a pivot to the whole service log, not an assertion that all of
 // the log entries match the reputation or country filters.
 export function serviceLogHref(f: NetworkFilters, node: string, ip: string) {
-  let q = appendTerm("", "src", ip, { literal: true });
+  const client = profileIp(ip);
+  let q = appendTerm("", client ? "clientip" : "src", client ?? ip, { literal: true });
   if (node) q = appendTerm(q, "node", node, { literal: true });
   return journalHref({ q, range: f.range });
 }
@@ -103,7 +104,6 @@ export async function networkTraffic(f: NetworkFilters) {
         ORDER BY listed DESC, total DESC, service, ip LIMIT ${ADDRESS_LIMIT+1})
       ORDER BY listed DESC, total DESC, service, ip`, params),
   ]);
-  // Group textual IPv6 variants and IPv4-mapped addresses together. The
-  // journal uses exact string comparison, so preserve the last raw spelling.
+  // Use one identity for IPv6 variants and IPv4-mapped addresses in both views.
   return { counts: counts[0], services, addresses: addresses.map((r) => ({ ...r, ip: profileIp(r.ip) ?? "" })) };
 }

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowUpRight, Search } from "lucide-react";
 import { IpEditor, IpCommentForm } from "@/components/console/ip-forms";
+import { IpText } from "@/components/console/ip-text";
 import { IpMarker } from "@/components/console/ip-marker";
 import { PageHeader, Panel, StatTile, Empty } from "@/components/console/panel";
 import { RangePicker } from "@/components/console/range-picker";
@@ -76,7 +77,7 @@ async function Profile({ ip, admin, range }: { ip: string; admin: boolean; range
           <ol className="mt-3 max-h-80 space-y-3 overflow-auto">
             {history.data.map((c) => <li key={c.comment_id} className="border-t border-border pt-3">
               <div className={hint}><bdi>{c.author}</bdi> · {formatTs(c.created_at)}</div>
-              <p className="mt-1 whitespace-pre-wrap break-words text-sm">{c.body}</p>
+              <p className="mt-1 whitespace-pre-wrap break-words text-sm"><IpText>{c.body}</IpText></p>
             </li>)}
             {history.data.length === 50 && <li className={hint}>Показаны последние 50 комментариев.</li>}
           </ol>

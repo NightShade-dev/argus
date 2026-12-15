@@ -42,6 +42,52 @@ test("выбранные поля входят в запрос закрытия,
   assert.deepEqual(audit.map((x) => x.action), ["incident.status", "rule.exception", "rule.exception"]);
 });
 
+test("HTTP: workflow и аудит получают канонический src.ip вместо логина и сохраняют узел", async () => {
+  const requests: Parameters<typeof queries.incidentTransition>[0][] = [];
+  queries.incidentTransition = async (input) => { requests.push(input); return ["src.ip", "node"]; };
+  for (const suffix of ["078", "079", "080", "081", "082"]) {
+    queries.incidentGet = async () => ({ ...incident, rule_id: `a41c-net-${suffix}`, actor_name: "::ffff:192.0.2.1" });
+    const result = await setIncidentStatusAction({ error: null }, formData({
+      ...fields, reason: "Плановая проверка", "exc_actor.name": "", "exc_src.ip": "1", "excv_src.ip": "::ffff:c000:201",
+    }));
+    assert.equal(result.ok, true, suffix);
+    assert.equal(result.warning, undefined);
+    assert.deepEqual(requests.at(-1)?.exceptions, [
+      { field: "src.ip", value: "192.0.2.1" }, { field: "node", value: "fixture" },
+    ]);
+    assert.match(audit.at(-2)?.detail ?? "", /^src\.ip = 192\.0\.2\.1 /);
+  }
+});
+
+test("HTTP: устаревшие поля субъекта или чужой адрес не закрывают инцидент", async () => {
+  for (const actor_name of ["-", "", "0.0.0.0", "::", "192.0.2.1"]) {
+    queries.incidentGet = async () => ({ ...incident, rule_id: "a41c-net-082", actor_name });
+    const stale = await setIncidentStatusAction({ error: null }, formData({
+      ...fields, reason: "Плановая проверка", "excv_actor.name": actor_name,
+    }));
+    assert.match(stale.error ?? "", /обновите карточку/i);
+    const invalid = await setIncidentStatusAction({ error: null }, formData({
+      ...fields, reason: "Плановая проверка", "exc_actor.name": "", "exc_src.ip": "1", "excv_src.ip": "192.0.2.55",
+    }));
+    assert.match(invalid.error ?? "", /обновите карточку/i);
+  }
+  assert.deepEqual(calls, []);
+  assert.deepEqual(audit, []);
+});
+
+test("HTTP без клиента: исключение узла можно подтвердить отдельно", async () => {
+  queries.incidentGet = async () => ({ ...incident, rule_id: "a41c-net-082", actor_name: "-" });
+  queries.incidentTransition = async (input) => {
+    assert.deepEqual(input.exceptions, [{ field: "node", value: incident.node }]);
+    return ["node"];
+  };
+  const result = await setIncidentStatusAction({ error: null }, formData({
+    ...fields, reason: "Плановая проверка", "exc_actor.name": "", "excv_actor.name": "-",
+  }));
+  assert.equal(result.ok, true);
+  assert.deepEqual(audit.map((x) => x.action), ["incident.status", "rule.exception"]);
+});
+
 test("пустой выбор и статус без ложного срабатывания не передают исключения", async () => {
   const requests: Parameters<typeof queries.incidentTransition>[0][] = [];
   queries.incidentTransition = async (input) => { requests.push(input); };

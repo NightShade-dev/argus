@@ -103,11 +103,11 @@ func TechniqueQuestion(tags []string, tactic string) systemone.Question {
 // собственной тактике (cmd/engine: askModel), чтобы ответ человека не попадал
 // в вопрос.
 func Questions(scenario string, tags []string, tactic string) map[string]systemone.Question {
+	qid, question := analyst.ActionQuestion(scenario == Ops)
 	if scenario == Ops {
 		return map[string]systemone.Question{
-			"ops_cause": {Type: systemone.Choice, Instructions: "What caused this operations alert", Criteria: OpsCauses},
-			"ops_act_now": {Type: systemone.Noul, Instructions: "Someone has to act on this alert right now",
-				Criteria: map[string]string{"true": "Act now", "false": "Can wait or needs no action"}},
+			"ops_cause":   {Type: systemone.Choice, Instructions: "What caused this operations alert", Criteria: OpsCauses},
+			qid:           question,
 			"ops_urgency": {Type: systemone.Score, Instructions: "How urgent is this operations alert", Criteria: OpsUrgency},
 		}
 	}
@@ -115,9 +115,8 @@ func Questions(scenario string, tags []string, tactic string) map[string]systemo
 		tactic = attack.DefaultTactic(tags)
 	}
 	return map[string]systemone.Question{
-		"disposition": {Type: systemone.Choice, Instructions: "What is the nature of this security incident", Criteria: Dispositions},
-		"escalate": {Type: systemone.Noul, Instructions: "This incident needs escalation to a senior analyst or the system owner",
-			Criteria: map[string]string{"true": "Needs escalation", "false": "The on-call analyst can close it alone"}},
+		"disposition":      {Type: systemone.Choice, Instructions: "What is the nature of this security incident", Criteria: Dispositions},
+		qid:                question,
 		"severity_level":   {Type: systemone.Score, Instructions: "Which severity level is right for this incident", Criteria: SeverityLevels},
 		"attack_tactic":    TacticQuestion(),
 		"attack_technique": TechniqueQuestion(tags, tactic),
@@ -126,7 +125,7 @@ func Questions(scenario string, tags []string, tactic string) map[string]systemo
 
 // Scenario — эксплуатационное правило (теги ops.*) или ИБ.
 func Scenario(inc *incidents.Incident) string {
-	if slices.ContainsFunc(inc.Tags, func(t string) bool { return strings.HasPrefix(t, "ops.") }) {
+	if analyst.IsOps(inc) {
 		return Ops
 	}
 	return Security

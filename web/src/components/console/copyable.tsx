@@ -13,6 +13,7 @@ export function Copyable({
   value,
   href,
   label,
+  wrap = false,
   className,
   children,
 }: {
@@ -20,6 +21,8 @@ export function Copyable({
   href?: string;
   /** Что сказать в тосте: «IP скопирован» */
   label?: string;
+  /** Для карточек и таблиц, где важен полный идентификатор даже без наведения. */
+  wrap?: boolean;
   className?: string;
   children?: React.ReactNode;
 }) {
@@ -32,14 +35,15 @@ export function Copyable({
     }
   };
   const text = children ?? value;
+  const overflow = wrap ? "min-w-0 whitespace-normal [overflow-wrap:anywhere]" : "truncate";
   return (
-    <span className={cn("group/copy inline-flex max-w-full items-center gap-1 font-mono", className)}>
+    <span translate="no" className={cn("group/copy inline-flex max-w-full items-center gap-1 font-mono", className)}>
       {href ? (
-        <Link href={href} className="truncate text-[var(--ring)] hover:underline" title={value}>
+        <Link href={href} className={cn(overflow, "text-[var(--ring)] hover:underline")} title={value}>
           {text}
         </Link>
       ) : (
-        <button type="button" onClick={copy} className="truncate text-left hover:underline" title={`Скопировать ${value}`}>
+        <button type="button" onClick={copy} className={cn(overflow, "text-left hover:underline")} title={`Скопировать ${value}`}>
           {text}
         </button>
       )}
@@ -47,9 +51,10 @@ export function Copyable({
         type="button"
         onClick={copy}
         aria-label={`Скопировать ${label ? label.toLowerCase() + " " : ""}${value}`}
-        className="shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/copy:opacity-100 hover:text-foreground focus-visible:opacity-100"
+        className={cn("inline-flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground transition-opacity hover:bg-accent hover:text-foreground",
+          href && "opacity-0 group-hover/copy:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100")}
       >
-        <Copy strokeWidth={1.5} className="h-3 w-3" />
+        <Copy aria-hidden strokeWidth={1.5} className="size-3.5" />
       </button>
     </span>
   );

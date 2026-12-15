@@ -172,7 +172,10 @@ paths:
             enum: [alerts, events]
         - name: q
           in: query
-          description: Строка запроса на языке поиска, до 2000 символов (лишнее обрезается).
+          description: |
+            Строка запроса на языке поиска, до 2000 символов (лишнее обрезается).
+            Для events фильтр `clientip:192.0.2.1` сравнивает IP клиента с src_ip с учётом
+            эквивалентной записи IPv6 и IPv4-mapped. Допускается один адрес без маски.
           schema:
             type: string
             maxLength: 2000
@@ -274,7 +277,9 @@ paths:
           example: "2026-10-24 12:00:00|0"
         - name: q
           in: query
-          description: Строка запроса языка поиска, до 2000 символов.
+          description: |
+            Строка запроса языка поиска, до 2000 символов. Фильтр `clientip:192.0.2.1`
+            включает эквивалентные представления IP клиента, включая IPv4-mapped.
           schema:
             type: string
             maxLength: 2000
@@ -1590,6 +1595,16 @@ components:
           items: { $ref: "#/components/schemas/SearchRow" }
         exported_at: { type: string, format: date-time }
 
+    IpMark:
+      type: object
+      required: [ip, display, icon, tags]
+      properties:
+        ip: { type: string }
+        display: { type: string }
+        icon: { type: string }
+        tags:
+          type: array
+          items: { type: string }
     JournalEvent:
       type: object
       description: Событие ленты журнала (`/events`) с идентификатором строки для tail.
@@ -1614,6 +1629,12 @@ components:
         object: { type: string }
         node: { type: string }
         session_id: { type: string }
+        ip_marks:
+          type: object
+          description: Отметки IP без текста заметок. Только для сессии аналитика или администратора консоли.
+          properties:
+            src: { $ref: "#/components/schemas/IpMark" }
+            dst: { $ref: "#/components/schemas/IpMark" }
         src_ip: { type: string }
         src_port: { type: integer }
         dst_ip: { type: string }

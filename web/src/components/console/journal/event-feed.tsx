@@ -20,6 +20,7 @@ import { queryFieldLabel } from "@/lib/shared/query-fields";
 import { toDtParam } from "@/lib/shared/journal";
 import { FeedDay } from "@/components/console/feed";
 import { RawBlock } from "./raw-block";
+import { AddressDetails, AddressSummary, eventAddresses } from "./ip-context";
 
 type Props = {
   initial: JournalEvent[];
@@ -34,9 +35,9 @@ type Props = {
 };
 
 /**
- * Лента журнала: двухстрочные строки (человеческий заголовок, сырые значения
- * второй строкой), группировка по дням UTC, подсветка важного, раскрытие
- * по клику на всю строку, слежение за новыми по курсору (received_at, id).
+ * Лента журнала: заголовок, сырые значения и адреса события, группировка
+ * по дням UTC, подсветка важного, раскрытие по клику на всю строку,
+ * слежение за новыми по курсору (received_at, id).
  */
 export function EventFeed({ initial, incidents: initialIncidents, filters, cursor: initialCursor, liveAllowed, engineUp }: Props) {
   const [rows, setRows] = useState(initial);
@@ -178,18 +179,25 @@ const KIND_ICON: Record<EventKind, LucideIcon> = {
 };
 
 /** Вторая строка: сырые значения «действие · кто · где · что · источник», пустые части не выводятся. */
-function metaParts(e: JournalEvent, rawAction: boolean): string[] {
-  const what = e.object || (e.dst_ip ? `${e.dst_ip}${e.dst_port ? `:${e.dst_port}` : ""}` : "");
-  const who = e.actor_name || e.src_ip;
+function metaParts(e: JournalEvent, rawAction: boolean, addresses: ReturnType<typeof eventAddresses> = []): string[] {
+  // Адрес уже виден в сводке сети. В доступном имени и при неразобранном
+  // адресе оставляем исходное значение, как в прежних строках журнала.
+  const who = e.actor_name || (!addresses.some((a) => a.side === "src") ? e.src_ip : "");
+  const what = e.object || (e.dst_ip && !addresses.some((a) => a.side === "dst")
+    ? `${e.dst_ip}${e.dst_port ? `:${e.dst_port}` : ""}` : "");
   const action = rawAction && e.action && e.action !== "x" ? [e.action, e.outcome && e.outcome !== "unknown" ? e.outcome : ""].filter(Boolean).join(" ") : "";
-  return [action, who, e.node, what, e.source].filter((p): p is string => Boolean(p && p.trim()));
+  // The WAF may allow a request that then gets a 4xx from the application.
+  const http = e.action === "http.request" || e.action === "http.attack" || e.action === "proxy.access";
+  const status = http && /^[1-5]\d{2}$/.test(e.attrs.status) ? `HTTP ${e.attrs.status}` : "";
+  return [action, status, who, e.node, what, e.source].filter((p): p is string => Boolean(p && p.trim()));
 }
 
 function EventRow({ e, open, fresh, incidents, filters, engineUp, onToggle }: { e: JournalEvent; open: boolean; fresh: boolean; incidents: IncidentRef[]; filters: JournalFilters; engineUp: boolean; onToggle: () => void }) {
   const { title, known } = actionTitle(e.action, e.outcome);
   const Icon = KIND_ICON[eventKind(e.action, e.source_class)];
   const imp = eventImportance(e.severity);
-  const parts = metaParts(e, known);
+  const addresses = eventAddresses(e);
+  const parts = metaParts(e, known, addresses);
   const outcome = outcomeWord(e.outcome);
   const bad = isBadOutcome(e.outcome);
   const time = formatTs(e.time, "time");
@@ -214,23 +222,21 @@ function EventRow({ e, open, fresh, incidents, filters, engineUp, onToggle }: { 
       )}
       style={toneVar ? ({ "--row-tone": toneVar } as React.CSSProperties) : undefined}
     >
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={`ev-${e.id}`}
-        aria-label={label}
-        onClick={onToggle}
-        className={cn(
-          "flex w-full min-w-0 items-center gap-3 rounded-md px-3 py-2 text-left transition-colors focus-visible:outline-offset-[-2px]",
-          imp ? "hover:bg-[color-mix(in_oklab,var(--row-tone)_14%,transparent)]" : "hover:bg-[var(--surface-elevated)]",
-          open && !imp && "bg-[var(--surface-elevated)]",
-        )}
-      >
+      <div className={cn(
+        "relative flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-md p-2 transition-colors sm:flex-nowrap sm:gap-3 sm:px-3",
+        imp ? "hover:bg-[color-mix(in_oklab,var(--row-tone)_14%,transparent)]" : "hover:bg-[var(--surface-elevated)]",
+        open && !imp && "bg-[var(--surface-elevated)]",
+      )}>
         <ChevronRight strokeWidth={1.5} className={cn("size-4 shrink-0 text-[var(--text-tertiary)] transition-transform duration-150", open && "rotate-90 text-[var(--ring)]")} aria-hidden />
-        <Icon strokeWidth={1.5} className="size-4 shrink-0" style={{ color: toneVar ?? "var(--text-tertiary)" }} aria-hidden />
-        <span className="min-w-0 flex-1">
-          <span className="flex min-w-0 items-center gap-2">
-            <span className={cn("min-w-0 truncate text-[14px] text-foreground", !known && "font-mono text-[13px]")} title={title}>{title}</span>
+        <Icon strokeWidth={1.5} className="hidden size-4 shrink-0 sm:block" style={{ color: toneVar ?? "var(--text-tertiary)" }} aria-hidden />
+        <span className="min-w-0 flex-1 max-sm:contents">
+          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+            {/* На всю строку растягивается область нажатия кнопки, а не её текст. */}
+            <button type="button" aria-expanded={open} aria-controls={`ev-${e.id}`} aria-label={label}
+              aria-describedby={addresses.length ? `net-${e.id}` : undefined} onClick={onToggle}
+              className={cn("min-w-0 cursor-pointer text-left text-sm text-foreground [overflow-wrap:anywhere] after:absolute after:inset-0 after:rounded-md focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring", !known && "font-mono text-[13px]")}>
+              {title}
+            </button>
             {outcome && <span className={cn("shrink-0 text-[12px]", bad ? "text-err" : "text-[var(--text-tertiary)]")}>{outcome}</span>}
             {incidents.length > 0 && (
               <span className={cn("shrink-0 rounded-[6px] border px-1.5 font-mono text-[11px]", TONE_CLASS[toneFor(LEVEL_TONE, incidents[0].level)])} title={`Инцидент: ${incidents[0].rule_title}`}>
@@ -239,19 +245,20 @@ function EventRow({ e, open, fresh, incidents, filters, engineUp, onToggle }: { 
             )}
           </span>
           {parts.length > 0 && (
-            <span className="mt-0.5 block truncate font-mono text-[12px] text-muted-foreground" title={parts.join(" · ")}>
+            <span className="mt-0.5 block min-w-0 font-mono text-xs text-muted-foreground [overflow-wrap:anywhere] max-sm:order-last max-sm:line-clamp-2 max-sm:basis-full sm:truncate" title={parts.join(" · ")}>
               {parts.join(" · ")}
             </span>
           )}
+          <AddressSummary addresses={addresses} id={`net-${e.id}`} />
         </span>
         <SevChip v={e.severity} />
         <time dateTime={formatTs(e.time, "iso")} title={`${formatTs(e.time)} UTC`} className="w-[4.5rem] shrink-0 text-right font-mono text-[12px] text-muted-foreground tabular-nums">
           {time}
         </time>
-      </button>
+      </div>
       {open && (
         <div id={`ev-${e.id}`} className="border-t border-[var(--border)] px-4 pt-3 pb-5">
-          <EventDetail e={e} incidents={incidents} filters={filters} engineUp={engineUp} />
+          <EventDetail e={e} addresses={addresses} incidents={incidents} filters={filters} engineUp={engineUp} />
         </div>
       )}
     </li>
@@ -260,7 +267,7 @@ function EventRow({ e, open, fresh, incidents, filters, engineUp, onToggle }: { 
 
 /** Уровень ≥ 1 — чип тоном шкалы событий; нулевой не показывается (это 80% ленты и шум). */
 function SevChip({ v }: { v: number }) {
-  if (!(v > 0)) return <span className="w-7 shrink-0" aria-hidden />;
+  if (!(v > 0)) return <span className="hidden w-7 shrink-0 sm:inline" aria-hidden />;
   return (
     <span className={cn("inline-flex h-5 min-w-7 shrink-0 items-center justify-center rounded-[6px] border px-1.5 font-mono text-[11px] tabular-nums", TONE_CLASS[severityTone(SEVERITY.events, v)])} title={`Серьёзность ${v} из 10`}>
       <span className="sr-only">серьёзность </span>{v}
@@ -307,7 +314,7 @@ function isEmpty(v: unknown): boolean {
 
 const AROUND_MS = 15 * 60_000;
 
-function EventDetail({ e, incidents, filters, engineUp }: { e: JournalEvent; incidents: IncidentRef[]; filters: JournalFilters; engineUp: boolean }) {
+function EventDetail({ e, addresses, incidents, filters, engineUp }: { e: JournalEvent; addresses: ReturnType<typeof eventAddresses>; incidents: IncidentRef[]; filters: JournalFilters; engineUp: boolean }) {
   const fields = FIELDS.filter((f) => f.key === "severity" || !isEmpty(e[f.key]));
   const attrs = Object.entries(e.attrs).filter(([, v]) => v !== "");
   const filterHref = (field: string, value: string, negate: boolean): string => {
@@ -320,8 +327,9 @@ function EventDetail({ e, incidents, filters, engineUp }: { e: JournalEvent; inc
   return (
     <div className="flex flex-col gap-4">
       <IncidentStrip incidents={incidents} engineUp={engineUp} />
+      <AddressDetails addresses={addresses} />
       {(e.actor_name || around) && (
-        <div className="flex flex-wrap gap-x-5 gap-y-1 text-[13px]">
+        <div className="flex flex-wrap gap-x-5 gap-y-1 text-[13px] [overflow-wrap:anywhere] [&>a]:min-h-6 [&>a]:max-w-full [&>a]:flex-wrap">
           {e.actor_name && (
             <Link href={`/actors/by-alias?v=${encodeURIComponent(e.actor_name)}`} className="inline-flex items-center gap-1 text-[var(--ring)] hover:underline">
               Паспорт субъекта <span className="font-mono">{e.actor_name}</span> <ArrowRight strokeWidth={1.5} className="size-3.5" aria-hidden />
@@ -337,7 +345,7 @@ function EventDetail({ e, incidents, filters, engineUp }: { e: JournalEvent; inc
       <div className="grid min-w-0 gap-5 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         <section aria-label="Поля события" className="min-w-0">
           <h3 className="mb-2 text-[13px] font-semibold">Поля события <span className="font-normal text-[var(--text-tertiary)]">· приведены к единой схеме</span></h3>
-          <dl className="grid grid-cols-[10rem_minmax(0,1fr)] border-t border-[var(--border)] text-[13px]">
+          <dl className="grid grid-cols-1 border-t border-border text-[13px] sm:grid-cols-[10rem_minmax(0,1fr)]">
             {fields.map((f) => (
               <FieldRow key={f.key} label={fieldLabel(f)} value={fmtField(f.key, e[f.key])} raw={String(e[f.key])} field={f.field} href={filterHref} />
             ))}
@@ -364,12 +372,12 @@ function fmtField(key: keyof JournalEvent, v: unknown): string {
 function FieldRow({ label, prefix, value, raw, field, href, mono }: { label: string; prefix?: string; value: string; raw: string; field?: string; href: (field: string, value: string, negate: boolean) => string; mono?: boolean }) {
   return (
     <>
-      <dt className={cn("border-b border-[var(--border)] py-1.5 pr-3 text-[12px] text-muted-foreground", mono && "truncate font-mono")} title={prefix ? `${prefix}${label}` : label}>
+      <dt className={cn("pt-1.5 pr-3 text-xs text-muted-foreground [overflow-wrap:anywhere] sm:border-b sm:border-border sm:pb-1.5", mono && "font-mono")} title={prefix ? `${prefix}${label}` : label}>
         {prefix && <span className="text-[var(--text-tertiary)]">{prefix}</span>}
         {label}
       </dt>
-      <dd className="group/f flex min-w-0 items-center gap-2 border-b border-[var(--border)] py-1.5">
-        <span className="min-w-0 flex-1 font-mono text-[12.5px] break-all text-foreground">{value}</span>
+      <dd className="group/f flex min-w-0 items-center gap-2 border-b border-border pb-1.5 sm:pt-1.5">
+        <span className="min-w-0 flex-1 font-mono text-[12.5px] text-foreground [overflow-wrap:anywhere]">{value}</span>
         {field && (
           <span className="flex shrink-0 gap-0.5 opacity-50 transition-opacity group-hover/f:opacity-100 group-focus-within/f:opacity-100">
             <Link href={href(field, raw, false)} aria-label={`Только ${label} = ${raw}`} title="Оставить только такие" className="inline-flex size-6 items-center justify-center rounded-md text-[var(--text-tertiary)] hover:bg-[var(--surface-elevated)] hover:text-foreground">
@@ -402,8 +410,8 @@ function IncidentStrip({ incidents, engineUp }: { incidents: IncidentRef[]; engi
             <span className="font-mono text-[13px] text-[var(--ring)]">{i.incident_id}</span>
             <span className={cn("rounded-[6px] border px-1.5 text-[11px]", TONE_CLASS[toneFor(LEVEL_TONE, i.level)])}>{INCIDENT_LEVEL_LABELS[i.level] ?? i.level}</span>
             <span className={cn("rounded-[6px] border px-1.5 text-[11px]", TONE_CLASS[toneFor(STATUS_TONE, i.status)])}>{isIncidentStatus(i.status) ? INCIDENT_STATUSES[i.status] : i.status}</span>
-            <span className="min-w-0 flex-1 truncate text-[13px] text-foreground">{i.rule_title}</span>
-            <span className="font-mono text-[12px] text-[var(--text-tertiary)]">{i.rule_id}</span>
+            <span className="min-w-0 flex-1 text-[13px] text-foreground [overflow-wrap:anywhere] max-sm:basis-full">{i.rule_title}</span>
+            <span className="font-mono text-xs text-[var(--text-tertiary)] [overflow-wrap:anywhere]">{i.rule_id}</span>
             <span className="text-[12px] text-[var(--ring)]" aria-hidden>Открыть →</span>
           </Link>
         </li>

@@ -137,8 +137,12 @@ func (e *engine) scheduleAnalyze(inc *incidents.Incident, r *rules.Rule) (bool, 
 		e.m.analystRejected.Add(1)
 		return false, why
 	}
+	// Следующий Apply заменяет цепочку и сводку сети. Задание получает
+	// их согласованный снимок, исходные события аналитику не нужны.
+	snapshot := *inc
+	snapshot.Events = nil
 	select {
-	case e.sched.queue <- analyzeJob{inc: inc, profile: profile, redact: redact}:
+	case e.sched.queue <- analyzeJob{inc: &snapshot, profile: profile, redact: redact}:
 		return true, ""
 	default:
 		e.sched.release(inc.IncidentID, cloud)
@@ -167,7 +171,9 @@ func (e *engine) analyze(ctx context.Context, inc *incidents.Incident, profile s
 	if v.Actions == nil {
 		v.Actions = []string{}
 	}
-	if res.Model == "mock" {
+	if res.ConfidenceKind != "" {
+		v.ConfidenceKind = res.ConfidenceKind
+	} else if res.Model == "mock" {
 		v.ConfidenceKind = "mock"
 	}
 	if res.Shown {

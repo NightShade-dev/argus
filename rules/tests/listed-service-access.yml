@@ -1,0 +1,3 @@
+rule: a41c-net-078
+fixture: fixtures/events/listed-service-access.ndjson
+expect_incidents: 3

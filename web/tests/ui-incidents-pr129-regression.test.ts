@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- load pages after Next mocks */
-import { after, before, beforeEach, test } from "node:test";
+import { after, before, beforeEach, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -31,17 +31,64 @@ const renderCard = () => card({ params: Promise.resolve({ id: incident.incident_
 const unescapeHref = (s: string) => s.replace(/&amp;/g, "&");
 
 before(async () => {
+  mock.method(globalThis, "fetch", async () => new Response("")); // нет пометок IP
   await auth.getAuthState();
   const password = fs.readFileSync(auth.ADMIN_PASSWORD_FILE, "utf8").trim();
   assert.equal(await auth.changePassword("admin", password, "AdminPassw0rd."), null);
   assert.ok("password" in await auth.createUser("reviewer", "analyst"));
 });
-after(() => fs.rmSync(path.dirname(mocks.authFile), { recursive: true, force: true }));
+after(() => {
+  mock.restoreAll();
+  fs.rmSync(path.dirname(mocks.authFile), { recursive: true, force: true });
+});
 beforeEach(async () => {
   Object.assign(mocks.queries, defaults);
   mocks.jar.clear();
   mocks.queries.incidentGet = async () => ({ ...incident });
   await auth.createSession("reviewer", "analyst");
+});
+
+test("HTTP: журнал по IP клиента дополняет общую ссылку с исходным окном времени", async () => {
+  const ip = "2001:db8::5";
+  for (const suffix of ["078", "079", "080", "081", "082"]) {
+    mocks.queries.incidentGet = async () => ({ ...incident, rule_id: `a41c-net-${suffix}`, actor_name: ip, sources: ["proxy"] });
+    const markup = html(await renderCard(), "/incidents/INC-7");
+    const link = /href="(\/events\?[^"]+)"[^>]*>События с IP/.exec(markup);
+    assert.ok(link, suffix);
+    const filters = parseJournalParams(new URL(unescapeHref(link[1]), "http://argus.test").searchParams);
+    assert.equal(filters.source, "proxy");
+    assert.equal(filters.from, "2026-10-29T09:55");
+    assert.equal(filters.to, "2026-10-29T10:05");
+    assert.equal(filters.q, `clientip:${ip}`);
+    const broad = /href="(\/events\?[^"]+)"[^>]*>Открыть в журнале/.exec(markup);
+    assert.ok(broad);
+    assert.equal(new URL(unescapeHref(broad[1]), "http://argus.test").searchParams.get("q"), null);
+    assert.match(markup, /href="\/network\?ip=2001%3Adb8%3A%3A5"/);
+  }
+});
+
+test("ложное срабатывание HTTP: исключаем адрес клиента, при неизвестном адресе остаётся узел", async (t) => {
+  const React = require("react") as typeof import("react");
+  const useState = React.useState;
+  t.mock.method(React, "useState", (value: unknown) => useState(value === "in_progress" ? "false_positive" : value));
+  const form = async (rule_id: string, actor_name: string) => {
+    mocks.queries.incidentGet = async () => ({ ...incident, rule_id, actor_name, owner: "reviewer", status: "in_progress" });
+    const markup = html(await renderCard(), "/incidents/INC-7");
+    assert.match(markup, /name="exc_node"/);
+    return markup;
+  };
+  for (const suffix of ["078", "079", "080", "081", "082"]) {
+    const markup = await form(`a41c-net-${suffix}`, "::ffff:192.0.2.1");
+    assert.match(markup, /name="exc_src\.ip"/);
+    assert.match(markup, /name="excv_src\.ip" value="192\.0\.2\.1"/);
+    assert.doesNotMatch(markup, /name="exc_actor\.name"/);
+  }
+  for (const missing of ["-", "", "bad", "0.0.0.0", "::", "::ffff:0.0.0.0"]) {
+    assert.doesNotMatch(await form("a41c-net-082", missing), /name="exc_(actor\.name|src\.ip)"/);
+  }
+  const other = await form("a41c-auth-031", "192.0.2.1");
+  assert.match(other, /name="exc_actor\.name"/);
+  assert.doesNotMatch(other, /name="exc_src\.ip"/);
 });
 
 test("PR129: journal link must retain events of an incident grouped by src.ip", async () => {

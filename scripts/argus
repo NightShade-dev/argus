@@ -2,7 +2,7 @@
 # argus — обёртка над стеком, как на лендинге:
 #   argus init [--analyst PROFILE] [--with-wazuh|--without-wazuh] [--no-up]
 #                                              → .env (600) со всеми секретами + make up
-#   argus rules test [--replay FILE]           → тесты правил / replay
+#   argus rules test [--replay FILE [--decisions|--summary]] → тесты правил / replay
 #   argus rules list
 #   argus replay FILE.ndjson                   → залить события в коллектор
 #   argus status                               → здоровье сервисов
@@ -60,11 +60,11 @@ profiles_without() {
 
 engine() {
   if command -v go >/dev/null 2>&1; then
-    (cd engine && RULES_DIR="$ROOT/rules" go run ./cmd/engine "$@")
+    (cd engine && RULES_DIR="$ROOT/rules" ARGUS_SHIPPED_DIR="${ARGUS_SHIPPED_DIR:-$ROOT}" go run ./cmd/engine "$@")
   else
     if [ "${1:-} ${2:-}" = "rules test" ]; then
       # тесты правил — по checkout (правила и фикстуры этой рабочей копии)
-      docker compose run --rm -e RULES_DIR=/rules -e RULES_USER_DIR= -v "$ROOT/rules:/rules:ro" -v "$ROOT/fixtures:/fixtures:ro" engine "$@"
+      docker compose run --rm -T -e RULES_DIR=/rules -e RULES_USER_DIR= -e ARGUS_SHIPPED_DIR=/ -v "$ROOT/rules:/rules:ro" -v "$ROOT/fixtures:/fixtures:ro" engine "$@"
     else
       # rules list и прочее — тот же набор, что у работающего движка: образ + RULES_USER_DIR
       docker compose run --rm engine "$@"
@@ -166,7 +166,26 @@ case "${1:-}" in
   rules)
     shift
     case "${1:-}" in
-      test) shift; args=(); for a in "$@"; do case "$a" in --replay) args+=("$a"); replay_next=1 ;; *) if [ "${replay_next:-0}" = 1 ] && [ "${a#/}" = "$a" ]; then args+=("$ROOT/$a"); replay_next=0; else args+=("$a"); fi ;; esac; done; engine rules test ${args[@]+"${args[@]}"} ;;  # bash 3.2: пустой массив под set -u
+      test)
+        shift
+        args=()
+        input=""
+        # Pass NDJSON via stdin. A host path is not a path in the non-root
+        # engine container, and an export outside the checkout may be private.
+        while [ "$#" -gt 0 ]; do
+          case "$1" in
+            --replay) shift; input=${1:?--replay FILE}; args+=(--replay -) ;;
+            --replay=?*) input=${1#--replay=}; args+=(--replay -) ;;
+            *) args+=("$1") ;;
+          esac
+          shift
+        done
+        if [ -n "$input" ] && [ "$input" != - ]; then
+          engine rules test "${args[@]}" < "$input"
+        else
+          engine rules test ${args[@]+"${args[@]}"}  # bash 3.2 and set -u
+        fi
+        ;;
       list) engine rules list ;;
       *) usage ;;
     esac

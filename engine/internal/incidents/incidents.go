@@ -55,7 +55,7 @@ type Incident struct {
 	LastTS     string   `json:"last_ts"`
 	PII        uint8    `json:"pii"`
 	Chain      []string `json:"chain"`
-	Enrichment []string `json:"enrichment"` // строки обогащения (EDR, NGFW, CMDB)
+	Enrichment []string `json:"enrichment"` // строки обогащения (сеть, EDR, NGFW, CMDB)
 	Similar    []string `json:"similar"`    // похожие закрытые инциденты: «INC-12 · closed · заметка»
 
 	Events []*model.Event `json:"-"`
@@ -288,6 +288,7 @@ func (r *Registry) Apply(dets []eval.Detection, now time.Time) (created, updated
 				continue // ничего нового
 			}
 			ex.EventCount, ex.LastTS, ex.Chain, ex.Sources, ex.Events = inc.EventCount, inc.LastTS, inc.Chain, inc.Sources, inc.Events
+			ex.refreshContext()
 			pending := d
 			ex.pendingDetection = &pending
 			ex.noteSecrets(d)
@@ -302,6 +303,7 @@ func (r *Registry) Apply(dets []eval.Detection, now time.Time) (created, updated
 			dropped[d.Rule.ID]++
 			continue
 		}
+		inc.refreshContext()
 		inc.noteSecrets(d)
 		inc.IncidentID = fmt.Sprintf("INC-%d", r.next)
 		r.next++
@@ -764,6 +766,16 @@ func build(d eval.Detection, now time.Time) *Incident {
 	// называла атакующим перебираемую учётку). Перебранные логины остаются в цепочке.
 	if gb := d.Rule.GroupBy(); (gb == "src.ip" || gb == "dst.ip") && d.Key != "" && d.Key != "-" {
 		inc.ActorName = d.Key
+	}
+	// A proxy can log several accounts in one IP/service window. Picking
+	// whichever account came first would split a single recurring incident.
+	if d.Rule.GroupsByHTTPClient() {
+		if len(d.Events) > 0 {
+			inc.ActorName = rules.Getter("http.client_ip")(d.Events[0])
+		}
+		if inc.ActorName == "" {
+			inc.ActorName = "-"
+		}
 	}
 	srcSet := map[string]bool{}
 	for _, e := range d.Events {

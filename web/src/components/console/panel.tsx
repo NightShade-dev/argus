@@ -135,7 +135,7 @@ export function StatTile({
       {note && <div className="mt-1 text-xs" style={{ color: TONE_COLOR[noteTone] }}>{note}</div>}
     </>
   );
-  const className = cn("win p-5", href && "block transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-elevated)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]");
+  const className = cn("win min-w-0 p-3 [overflow-wrap:anywhere] sm:p-5", href && "block transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-elevated)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]");
   return href ? <Link href={href} className={className} title={hint}>{content}</Link> : <div className={className} title={hint}>{content}</div>;
 }
 

@@ -1,3 +1,4 @@
+import type { IpMark } from "./ip-profile";
 // Журнал событий: фильтры ⇄ URL ⇄ строка запроса поиска, корзины гистограммы,
 // связь события с инцидентом. Чистые функции — общие для сервера, клиента и тестов.
 import { RANGES, parseRange, type RangeKey } from "./ranges";
@@ -190,6 +191,7 @@ export function fillBars(series: SeriesPoint[], bucketMinutes: number, startMs: 
 /* ===== Событие ↔ инцидент ===== */
 
 export type JournalEvent = {
+  ip_marks?: { src?: IpMark; dst?: IpMark };
   id: string;
   time: string;
   received: string;

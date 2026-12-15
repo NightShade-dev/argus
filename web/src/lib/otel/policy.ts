@@ -42,7 +42,7 @@ export const ROUTES = [
   "/api/search", "/api/sources", "/api/triage/context", "/api/triage/schema", "/api/triage/sessions", "/api/triage/verdicts",
   "/api/v1/actors", "/api/v1/actors/[id]", "/api/v1/actors/[id]/report", "/api/v1/identities", "/api/v1/identities/[person]/aliases",
   "/api/v1/log", "/api/version",
-  "/dashboards", "/dashboards/[id]", "/dashboards/[id]/edit", "/events", "/incidents", "/incidents/[id]", "/login",
+  "/dashboards", "/dashboards/[id]", "/dashboards/[id]/edit", "/events", "/incidents", "/incidents/[id]", "/login", "/network",
   "/rules", "/rules/agreement", "/search", "/settings", "/sources",
   "/wazuh/agents", "/wazuh/alerts", "/wazuh/manage", "/wazuh/manage/groups", "/wazuh/manage/groups/[group]",
   "/wazuh/manage/rules", "/wazuh/manage/rules/[file]", "/wazuh/mitre", "/wazuh/policies", "/wazuh/vulnerabilities",

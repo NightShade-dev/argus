@@ -188,6 +188,7 @@ jobs:
       - run: |
           go test -count=1 ./scripts/changelog_release_test.go
           go test -count=1 ./scripts/asn_update_test.go
+          python3 -B scripts/test_recorded_replay.py
           go test -count=1 ./scripts/backup_test.go ./scripts/backup_snapshot_test.go ./scripts/restore_test.go
           go test -count=1 ./scripts/telemetry_sync_test.go
           bash ./scripts/health_check_test.sh

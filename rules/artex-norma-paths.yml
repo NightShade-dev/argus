@@ -1,0 +1,25 @@
+# Общая библиотека Norma встречается и вне ARTEX. Считаем разные пути
+# по ответам сервиса. Варианты параметров и метода остаются одним путём.
+title: "Четыре пути с отказами для клиента Norma, возможная активность ARTEX"
+id: a41c-net-080
+level: medium
+tags: [attack.reconnaissance, attack.t1595.003, argus.artex]
+
+detection:
+  selection:
+    "action, source.class": ["http.request|waf", "http.attack|waf", "proxy.access|proxy"]
+    attrs.status: ["401", "403", "404"]
+    http.client_family: norma
+    http.client_ip|regex: '^.+$'
+    http.path|regex: '^/'
+    node|regex: '\S'
+  threshold:
+    kind: distinct
+    field: http.path
+    distinct: 4
+    window: 2m
+    group_by: http.client_ip, node
+  condition: selection and threshold
+
+analyst:
+  profile: on-prem-strict

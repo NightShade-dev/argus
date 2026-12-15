@@ -155,7 +155,7 @@ func TestRepoAnalystConfigWebhooks(t *testing.T) {
 		t.Fatalf("с адресом и секретом цель включена: routes=%d problems=%v", len(routes), problems)
 	}
 	for name, p := range acfg.Profiles {
-		if p.Backend != "openai-compatible" && p.Backend != "mock" {
+		if p.Backend != "openai-compatible" && p.Backend != "mock" && p.Backend != analyst.BackendLaya {
 			t.Fatalf("профиль %s: бэкенд %q", name, p.Backend)
 		}
 	}

@@ -14,7 +14,7 @@ export async function ServiceLeds() {
     { key: "engine", label: "движок", short: "движок", down: "движок недоступен", state: engine },
   ];
   return (
-    <ul className="flex flex-wrap items-center gap-x-3 gap-y-1" aria-label="Состояние служб">
+    <ul className="col-span-full row-start-2 flex flex-wrap items-center gap-x-3 gap-y-1" aria-label="Состояние служб">
       {items.map((it) =>
         it.state.ok ? (
           <li key={it.key} className="flex items-center gap-1.5 text-[12px] text-muted-foreground" title={it.state.detail}>

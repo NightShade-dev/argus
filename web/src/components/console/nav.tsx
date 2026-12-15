@@ -10,6 +10,7 @@ import {
   Crosshair,
   LayoutDashboard,
   Menu,
+  Network,
   Radio,
   ScrollText,
   Siren,
@@ -28,6 +29,8 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuGroup,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
@@ -38,6 +41,7 @@ export const NAV_ITEMS = [
   { href: "/", label: "Обзор", icon: Activity },
   { href: "/incidents", label: "Инциденты", icon: Siren },
   { href: "/events", label: "Журнал", icon: ListTree },
+  { href: "/network", label: "IP и сервисы", icon: Network },
   { href: "/actors", label: "Субъекты", icon: Users },
   { href: "/search", label: "Поиск", icon: Search },
   { href: "/dashboards", label: "Дашборды", icon: LayoutDashboard },
@@ -68,7 +72,7 @@ function isActive(href: string, pathname: string): boolean {
   return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(href + "/");
 }
 
-export function ConsoleNav({ wazuh = false }: { wazuh?: boolean }) {
+export function ConsoleNav({ wazuh = false, identity }: { wazuh?: boolean; identity?: string }) {
   const pathname = usePathname();
   const items = navItems(wazuh);
   const current = items.find((i) => isActive(i.href, pathname));
@@ -97,28 +101,33 @@ export function ConsoleNav({ wazuh = false }: { wazuh?: boolean }) {
       </nav>
 
       {/* Узкий экран: компактное меню с текущим разделом в кнопке */}
-      <nav className="order-last w-full lg:hidden" aria-label="Разделы консоли">
+      <nav className="col-start-2 row-start-1 min-w-0 w-full sm:order-last lg:hidden" aria-label="Разделы консоли">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="secondary" size="lg" className="min-h-12 w-full justify-between gap-2" aria-label="Открыть меню разделов">
+            <Button variant="secondary" size="lg" className="min-h-11 w-full justify-between gap-2 sm:min-h-12"
+              aria-label={`${current?.label ?? "Разделы"} · открыть меню разделов`}>
               <Menu data-icon="inline-start" strokeWidth={1.5} aria-hidden />
-              {current?.label ?? "Разделы"}
-              <ChevronDown data-icon="inline-end" strokeWidth={1.5} aria-hidden />
+              <span className="truncate">{current?.label ?? "Разделы"}</span>
+              <ChevronDown data-icon="inline-end" strokeWidth={1.5} aria-hidden className="max-[360px]:hidden" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-[var(--radix-dropdown-menu-trigger-width)]">
+          <DropdownMenuContent align="start" className="w-[var(--radix-dropdown-menu-trigger-width)] min-w-56">
             <DropdownMenuGroup>
-            {items.map(({ href, label, icon: Icon }) => {
-              const active = isActive(href, pathname);
-              return (
-                <DropdownMenuItem key={href} asChild className={active ? "text-[var(--ring)]" : undefined}>
-                  <Link href={href} aria-current={active ? "page" : undefined} className="flex min-h-10 items-center gap-2 text-[13px]">
-                    <Icon strokeWidth={1.5} className="h-3.5 w-3.5" aria-hidden />
-                    {label}
-                  </Link>
-                </DropdownMenuItem>
-              );
-            })}
+              {identity && <>
+                <DropdownMenuLabel className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{identity}</DropdownMenuLabel>
+                <DropdownMenuSeparator />
+              </>}
+              {items.map(({ href, label, icon: Icon }) => {
+                const active = isActive(href, pathname);
+                return (
+                  <DropdownMenuItem key={href} asChild className={active ? "text-[var(--ring)]" : undefined}>
+                    <Link href={href} aria-current={active ? "page" : undefined} className="flex min-h-10 items-center gap-2 text-[13px]">
+                      <Icon strokeWidth={1.5} className="h-3.5 w-3.5" aria-hidden />
+                      {label}
+                    </Link>
+                  </DropdownMenuItem>
+                );
+              })}
             </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>

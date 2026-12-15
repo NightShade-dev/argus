@@ -77,7 +77,7 @@ func TestPR56ParseDoesNotRetainTruncatedOrgBackingStorage(t *testing.T) {
 	}
 	w := gzip.NewWriter(f)
 	for i := 0; i < rows; i++ {
-		_, err := fmt.Fprintf(w, "8.8.8.%d\t8.8.8.%d\t64500\tZZ\tAS-%03d-%s\n",
+		_, err := fmt.Fprintf(w, "8.8.8.%d\t8.8.8.%d\t64500\tUS\tAS-%03d-%s\n",
 			i, i, i, strings.Repeat("x", 256<<10))
 		if err != nil {
 			_ = w.Close()
@@ -109,8 +109,8 @@ func TestPR56ParseDoesNotRetainTruncatedOrgBackingStorage(t *testing.T) {
 		t.Fatalf("fixture lost distinct ranges/organizations: %d/%d", table.Rows(), len(table.orgs))
 	}
 	for _, org := range table.orgs {
-		if len(org) != MaxOrgLen {
-			t.Fatalf("fixture name was not truncated: %d bytes", len(org))
+		if len(org.name) != MaxOrgLen {
+			t.Fatalf("fixture name was not truncated: %d bytes", len(org.name))
 		}
 	}
 	runtime.GC()

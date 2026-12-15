@@ -26,6 +26,7 @@ import (
 
 	"github.com/devitex-soft/argus/engine/internal/eval"
 	"github.com/devitex-soft/argus/engine/internal/model"
+	"github.com/devitex-soft/argus/engine/internal/registry"
 	"github.com/devitex-soft/argus/engine/internal/rules"
 )
 
@@ -63,7 +64,7 @@ func main() {
 		run(dirs)
 	case "rules":
 		if len(args) < 2 {
-			fmt.Fprintln(os.Stderr, "engine rules list | test [--replay file] [--dir rules]")
+			fmt.Fprintln(os.Stderr, "engine rules list | test [--replay file [--decisions|--summary]] [--dir rules]")
 			os.Exit(2)
 		}
 		switch args[1] {
@@ -110,11 +111,15 @@ func mustLoad(dir string) []*rules.Rule {
 }
 
 func readNDJSON(path string) ([]*model.Event, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
+	f := os.Stdin
+	if path != "-" {
+		var err error
+		f, err = os.Open(path)
+		if err != nil {
+			return nil, err
+		}
+		defer f.Close()
 	}
-	defer f.Close()
 	var out []*model.Event
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 1<<20), 16<<20)
@@ -147,9 +152,25 @@ type ruleTest struct {
 
 func rulesTest(defaultDir string, argv []string) int {
 	fs := flag.NewFlagSet("rules test", flag.ExitOnError)
-	replay := fs.String("replay", "", "NDJSON с событиями единой схемы: показать сработки всех правил")
+	decisions := fs.Bool("decisions", false, "только с --replay: обезличенные входы модели в JSONL вместо текста")
+	summary := fs.Bool("summary", false, "только с --replay: число сработок и событий каждого правила в JSON")
+	replay := fs.String("replay", "", "NDJSON с событиями единой схемы (файл или - для stdin): показать сработки всех правил")
 	dir := fs.String("dir", defaultDir, "каталог правил (явно — только он, без RULES_USER_DIR)")
 	_ = fs.Parse(argv)
+	if *decisions && *summary {
+		fmt.Fprintln(os.Stderr, "выберите один формат вывода")
+		return 2
+	}
+	if *decisions || *summary {
+		if *replay == "" {
+			fmt.Fprintln(os.Stderr, "--decisions и --summary требуют --replay")
+			return 2
+		}
+		if err := registry.LoadEnv(); err != nil {
+			slog.Error("replay registry", "err", err)
+			return 1
+		}
+	}
 	explicit := false
 	fs.Visit(func(f *flag.Flag) { explicit = explicit || f.Name == "dir" })
 	// Без --dir — тот же набор, что у движка и rules list: поставляемые и
@@ -164,6 +185,10 @@ func rulesTest(defaultDir string, argv []string) int {
 		rs, rejected = mustLoadSet(ruleSet{shipped: *dir, user: env("RULES_USER_DIR", "")})
 	}
 	pass := 0
+	if (*decisions || *summary) && len(rejected) > 0 {
+		fmt.Fprintln(os.Stderr, "не все правила загружены")
+		return 1
+	}
 	if len(rejected) > 0 {
 		pass = 1
 		for _, re := range rejected {
@@ -178,6 +203,20 @@ func rulesTest(defaultDir string, argv []string) int {
 			return 1
 		}
 		dets := eval.Run(rs, events)
+		if *summary {
+			if err := replaySummary(os.Stdout, dets); err != nil {
+				slog.Error("replay summary", "err", err)
+				return 1
+			}
+			return 0
+		}
+		if *decisions {
+			if err := replayDecisions(os.Stdout, dets); err != nil {
+				slog.Error("replay decisions", "err", err)
+				return 1
+			}
+			return 0
+		}
 		byRule := map[string][]eval.Detection{}
 		for _, d := range dets {
 			byRule[d.Rule.ID] = append(byRule[d.Rule.ID], d)

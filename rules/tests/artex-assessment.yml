@@ -1,0 +1,5 @@
+rule: a41c-net-082
+fixture: fixtures/events/artex.ndjson
+expect_incidents: 1
+expect_actor: "portal.example|2001:db8::11"
+min_events: 2

@@ -1,0 +1,22 @@
+# BaaRai/ARTEX, docs/scanner-user-agent.md. Метка согласования — заявление
+# клиента. Не заменяет сверку с планом работ, в том числе при блокировке.
+# Защитный журнал из docs/examples не содержит адресов клиентов.
+title: "Метка проверки ARTEX в журнале веб-сервиса"
+id: a41c-net-082
+level: medium
+tags: [argus.artex]
+
+detection:
+  selection:
+    "action, source.class": ["http.request|waf", "http.attack|waf", "proxy.access|proxy"]
+    attrs.user_agent|regex: '(?i)^[\t ]*ARTEX-Assessment/[0-9]+(\.[0-9]+){1,3}([ \t].*)?$'
+    node|regex: '\S'
+  threshold:
+    kind: count
+    count: 1
+    window: 15m
+    group_by: node, http.client_ip
+  condition: selection and threshold
+
+analyst:
+  profile: on-prem-strict

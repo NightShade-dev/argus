@@ -288,6 +288,9 @@ services:
       ASN_DB_FILE: ${ASN_DB_FILE:-}                         # таблица IP→ASN (iptoasn TSV/.gz в /asn): attrs.src_asn/dst_asn; пусто — без ASN
       ASN_DB_MIN_ROWS: ${ASN_DB_MIN_ROWS:-10000}            # меньше диапазонов — таблица отклоняется
       ASN_DB_RELOAD: ${ASN_DB_RELOAD:-1m}                   # как часто проверять mtime файла
+      IP_REPUTATION_FILE: ${IP_REPUTATION_FILE:-}          # локальный список IP/CIDR или снимок DROP, монтируется в /asn
+      IP_REPUTATION_RELOAD: ${IP_REPUTATION_RELOAD:-1m}
+      IP_REPUTATION_MAX_AGE: ${IP_REPUTATION_MAX_AGE:-72h}
       SINK_PENDING_ROWS: ${SINK_PENDING_ROWS:-200000}       # оперативный буфер перед дисковой очередью; при заполнении — обратное давление
       SINK_PENDING_BYTES: ${SINK_PENDING_BYTES:-536870912} # оценка байтов канала и батча до записи в spool
       SINK_SPOOL_DIR: /state/spool
@@ -439,6 +442,11 @@ services:
       ARGUS_LLM_LOCAL_PLAIN_HTTP: ${ARGUS_LLM_LOCAL_PLAIN_HTTP:-true}   # false — локальный эндпоинт только по https
       ARGUS_LLM_LOCAL_MODEL: ${ARGUS_LLM_LOCAL_MODEL:-}
       ARGUS_LLM_LOCAL_API_KEY: ${ARGUS_LLM_LOCAL_API_KEY:-}             # если локальный сервер требует ключ
+      ARGUS_LAYA_ENDPOINT: ${ARGUS_LAYA_ENDPOINT:-}
+      ARGUS_LAYA_MODEL: ${ARGUS_LAYA_MODEL:-laya-multilingual}
+      ARGUS_LAYA_TOKEN: ${ARGUS_LAYA_TOKEN:-}
+      ARGUS_LAYA_PLAIN_HTTP: ${ARGUS_LAYA_PLAIN_HTTP:-false}
+      ARGUS_LAYA_SHOW_HINTS: ${ARGUS_LAYA_SHOW_HINTS:-false}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
       # Исходящие вебхуки (notify.webhooks в argus.analyst.yml); пустой адрес — цель выключена.

@@ -3,9 +3,9 @@
 // AS_description; допускается .gz). Внешних запросов нет: файл кладёт и
 // обновляет роль развёртывания, коллектор перечитывает его по mtime.
 //
-// Поля событий attrs.src_asn / src_as_org / dst_asn / dst_as_org ставит только
-// коллектор (Enrich): значения из тела события удаляются всегда, у частных и
-// зарезервированных адресов полей нет. По src_asn движок склеивает сканы, и
+// ASN, название и страну AS у src и dst ставит только коллектор (Enrich).
+// Он удаляет значения из тела события и пропускает частные и зарезервированные
+// адреса. По src_asn движок склеивает сканы, и
 // подставленный отправителем ASN увёл бы адрес в чужую группу.
 package asn
 
@@ -30,10 +30,12 @@ import (
 
 // Ключи attrs, которые ставит Enrich.
 const (
-	SrcASN   = "src_asn"
-	SrcASOrg = "src_as_org"
-	DstASN   = "dst_asn"
-	DstASOrg = "dst_as_org"
+	SrcASN       = "src_asn"
+	SrcASOrg     = "src_as_org"
+	SrcASCountry = "src_as_country"
+	DstASN       = "dst_asn"
+	DstASOrg     = "dst_as_org"
+	DstASCountry = "dst_as_country"
 )
 
 // MaxOrgLen — предел длины названия AS в attrs (байт, по границе руны).
@@ -51,21 +53,32 @@ type range6 struct {
 	org        uint32
 }
 
+// Название и код страны храним одной парой, чтобы в каждом диапазоне
+// по-прежнему хватало одного индекса. Страна AS не определяет геолокацию IP.
+type organization struct {
+	name, country string
+}
+
 // Table — неизменяемая таблица диапазонов, отсортированная по началу.
 type Table struct {
 	v4   []range4
 	v6   []range6
-	orgs []string
+	orgs []organization
 }
 
 // Rows — число диапазонов (v4 + v6).
 func (t *Table) Rows() int { return len(t.v4) + len(t.v6) }
 
-// Lookup — ASN и название для адреса; AS 0 («Not routed») и адрес вне
-// таблицы — ok = false.
+// Lookup возвращает ASN и название для адреса. Для AS 0 («Not routed»)
+// и адреса вне таблицы ok = false.
 func (t *Table) Lookup(a netip.Addr) (asn uint32, org string, ok bool) {
+	n, info, ok := t.lookup(a)
+	return n, info.name, ok
+}
+
+func (t *Table) lookup(a netip.Addr) (uint32, organization, bool) {
 	if t == nil {
-		return 0, "", false
+		return 0, organization{}, false
 	}
 	a = a.Unmap()
 	if a.Is4() {
@@ -75,14 +88,14 @@ func (t *Table) Lookup(a netip.Addr) (asn uint32, org string, ok bool) {
 		if i < len(t.v4) && t.v4[i].start <= x && t.v4[i].asn != 0 {
 			return t.v4[i].asn, t.orgs[t.v4[i].org], true
 		}
-		return 0, "", false
+		return 0, organization{}, false
 	}
 	x := a.As16()
 	i := sort.Search(len(t.v6), func(i int) bool { return bytes.Compare(t.v6[i].end[:], x[:]) >= 0 })
 	if i < len(t.v6) && bytes.Compare(t.v6[i].start[:], x[:]) <= 0 && t.v6[i].asn != 0 {
 		return t.v6[i].asn, t.orgs[t.v6[i].org], true
 	}
-	return 0, "", false
+	return 0, organization{}, false
 }
 
 // Parse читает TSV iptoasn (или его gzip) и проверяет: пять полей в строке,
@@ -100,8 +113,8 @@ func Parse(r io.Reader, minRows int) (*Table, error) {
 		br = bufio.NewReaderSize(gz, 1<<16)
 	}
 	t := &Table{}
-	orgIdx := map[string]uint32{}
-	intern := func(s string) uint32 {
+	orgIdx := map[organization]uint32{}
+	intern := func(s organization) uint32 {
 		if i, ok := orgIdx[s]; ok {
 			return i
 		}
@@ -136,7 +149,7 @@ func Parse(r io.Reader, minRows int) (*Table, error) {
 		if err != nil {
 			return nil, fmt.Errorf("строка %d: ASN не число", line)
 		}
-		org := intern(cleanOrg(f[4]))
+		org := intern(organization{name: cleanOrg(f[4]), country: countryCode(f[3])})
 		if start.Is4() {
 			s4, e4 := start.As4(), end.As4()
 			r := range4{start: binary.BigEndian.Uint32(s4[:]), end: binary.BigEndian.Uint32(e4[:]), asn: uint32(n), org: org}
@@ -210,10 +223,11 @@ var reachable = prefixes(
 
 // Public — адрес вне частных и зарезервированных диапазонов.
 func Public(a netip.Addr) bool {
-	a = a.Unmap()
+	// У IPv4-mapped IPv6 после Unmap зона уже не видна.
 	if !a.IsValid() || a.Zone() != "" {
 		return false
 	}
+	a = a.Unmap()
 	for _, p := range reachable {
 		if p.Contains(a) {
 			return true
@@ -303,23 +317,28 @@ func (db *DB) Table() *Table {
 func Enrich(attrs map[string]string, src, dst string, t *Table) {
 	delete(attrs, SrcASN)
 	delete(attrs, SrcASOrg)
+	delete(attrs, SrcASCountry)
 	delete(attrs, DstASN)
 	delete(attrs, DstASOrg)
+	delete(attrs, DstASCountry)
 	if t == nil {
 		return
 	}
-	set := func(ip, kASN, kOrg string) {
+	set := func(ip, kASN, kOrg, kCountry string) {
 		a, err := netip.ParseAddr(ip)
 		if err != nil || !Public(a) {
 			return
 		}
-		if n, org, ok := t.Lookup(a); ok {
+		if n, org, ok := t.lookup(a); ok {
 			attrs[kASN] = strconv.FormatUint(uint64(n), 10)
-			if org != "" {
-				attrs[kOrg] = org
+			if org.name != "" {
+				attrs[kOrg] = org.name
+			}
+			if org.country != "" {
+				attrs[kCountry] = org.country
 			}
 		}
 	}
-	set(src, SrcASN, SrcASOrg)
-	set(dst, DstASN, DstASOrg)
+	set(src, SrcASN, SrcASOrg, SrcASCountry)
+	set(dst, DstASN, DstASOrg, DstASCountry)
 }

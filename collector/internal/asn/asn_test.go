@@ -111,7 +111,7 @@ func TestEnrichNeverTrustsEventValues(t *testing.T) {
 	tb := mustParse(t, fixture)
 	attrs := map[string]string{SrcASN: "1", SrcASOrg: "spoof", DstASN: "2", DstASOrg: "spoof", "keep": "x"}
 	Enrich(attrs, "45.33.32.156", "10.0.0.7", tb)
-	want := map[string]string{SrcASN: "63949", SrcASOrg: "AKAMAI-LINODE-AP Akamai Connected Cloud", "keep": "x"}
+	want := map[string]string{SrcASN: "63949", SrcASOrg: "AKAMAI-LINODE-AP Akamai Connected Cloud", SrcASCountry: "US", "keep": "x"}
 	if len(attrs) != len(want) {
 		t.Fatalf("attrs: %v", attrs)
 	}

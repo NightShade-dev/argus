@@ -137,14 +137,7 @@ func ParseWAFAudit(b []byte) (WAF, bool) {
 		t.Producer.RuleEngine != "" || (t.Time == "" && (t.Timestamp != "" || t.UnixTS != "")) || corazaMessages(a) {
 		w.Product = "coraza"
 	}
-	for k, v := range auditHeaders(t.Request.Headers) {
-		switch strings.ToLower(k) {
-		case "host":
-			w.Host = v
-		case "user-agent":
-			w.UserAgent = v
-		}
-	}
+	w.Host, w.UserAgent = auditHeaders(t.Request.Headers)
 	msgs := a.Messages
 	if len(msgs) == 0 {
 		msgs = t.Messages
@@ -347,25 +340,34 @@ func scanRuleMeta(meta string, w *WAF) WAFRule {
 	return r
 }
 
-// auditHeaders — заголовки запроса из аудита: объект строк (ModSecurity) или массивов (Coraza 3.8).
-func auditHeaders(raw json.RawMessage) map[string]string {
-	out := map[string]string{}
+// Разбираем только два заголовка запроса. encoding/json сопоставляет имена
+// без учёта регистра. Формат соседнего заголовка на результат не влияет.
+func auditHeaders(raw json.RawMessage) (host, agent string) {
+	var h struct {
+		Host      json.RawMessage `json:"host"`
+		UserAgent json.RawMessage `json:"user-agent"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &h) != nil {
+		return "", ""
+	}
+	return auditHeaderValue(h.Host), auditHeaderValue(h.UserAgent)
+}
+
+// ModSecurity пишет строку, Coraza 3.8 — массив. Берём первое значение.
+func auditHeaderValue(raw json.RawMessage) string {
 	if len(raw) == 0 {
-		return out
+		return ""
 	}
-	var flat map[string]string
-	if json.Unmarshal(raw, &flat) == nil {
-		return flat
-	}
-	var multi map[string][]string
-	if json.Unmarshal(raw, &multi) == nil {
-		for k, v := range multi {
-			if len(v) > 0 {
-				out[k] = v[0]
-			}
+	switch raw[0] {
+	case '"':
+		return rawString(raw)
+	case '[':
+		var values []string
+		if json.Unmarshal(raw, &values) == nil && len(values) > 0 {
+			return values[0]
 		}
 	}
-	return out
+	return ""
 }
 
 func (w *WAF) addRule(r WAFRule) {

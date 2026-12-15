@@ -262,7 +262,7 @@ function RecentIncidents({ rows, total, now }: { rows: IncidentRow[]; total: num
       {rows.length === 0 ? (
         <Empty icon={ShieldCheck} title="Инцидентов пока нет" hint="Появятся, когда правила корреляции найдут подозрительную активность." />
       ) : (
-        <FeedList label="Последние инциденты">
+        <FeedList>
           {groupFeedByDay(rows, (i) => i.created_at, now).map((g) => (
             <FeedDay key={g.key} heading={g.heading}>
               {g.items.map((i) => {

@@ -62,6 +62,11 @@ test("теги правил: техника относится к одной и�
   // закрытия подбирает кандидатов только по тактике.
   // Сигналы без техники — поимённо, с причиной: новое правило ИБ без техники тест не пропустит.
   const signalOnly: Record<string, string> = {
+    "rules/artex-assessment.yml": "метка учений в заголовке без проверки фактической активности",
+    "rules/artex-http-marker.yml": "название HTTP-клиента само по себе не подтверждает технику",
+    "rules/artex-file-marker.yml": "маркер имени файла не определяет, как получено право на запись",
+    "rules/http-client-mix.yml": "смена семейств клиентов может быть вызвана общим NAT или мониторингом",
+    "rules/listed-service-access.yml": "совпадение сети с локальным списком без признаков конкретной техники",
     "rules/proxy-foreign-access.yml": "география без скана и без учётной записи; вход пользователя — proxy-foreign-account (T1078)",
   };
   const noTechnique = rules.filter((r) => !signalOnly[r.file] && !(r.tags ?? []).some((t) => t.startsWith("ops.")) && !ruleTechniques(r.tags ?? []).length).map((r) => r.file);

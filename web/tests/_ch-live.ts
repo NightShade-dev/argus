@@ -116,9 +116,17 @@ export async function acquireLiveLock(timeoutMs = 600_000): Promise<() => void> 
   }
 }
 
-/** before/after для файла с живым ClickHouse: весь файл — под блокировкой. */
-export function serializeLiveFile(hooks: { before: (fn: () => Promise<void>) => void; after: (fn: () => void) => void }): void {
+/** На Node 22 отдельный корневой before с миграциями может стартовать
+ *  одновременно с ожиданием блокировки. Подготовка идёт в том же before. */
+export function serializeLiveFile(hooks: {
+  before: (fn: () => Promise<void>) => void;
+  after: (fn: () => void) => void;
+  setup?: () => Promise<unknown>;
+}): void {
   let release: () => void = () => undefined;
-  hooks.before(async () => { release = await acquireLiveLock(); });
+  hooks.before(async () => {
+    release = await acquireLiveLock();
+    if (liveUrl) await hooks.setup?.();
+  });
   hooks.after(() => release());
 }

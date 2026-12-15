@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { profileIp, type IpMark } from "@/lib/shared/ip-profile";
+import { ipMarks } from "@/lib/ip-profiles";
+import { IpMarker } from "@/components/console/ip-marker";
 import { notFound } from "next/navigation";
 import { ChevronRight } from "lucide-react";
 import { Copyable } from "@/components/console/copyable";
@@ -78,6 +81,9 @@ export default async function ActorPage({ params, searchParams }: PageProps<"/ac
   ]);
   if (rr.ok && tr.ok) attachIncidents(tr.data.sessions, rr.data.incidents, tr.data.gapMs);
   const isAdmin = session.role === "admin";
+  const ips = rr.ok ? rr.data.summary.src_ips.map((item) => item.src_ip) : [];
+  const labels = await safeQuery(() => ipMarks(ips));
+  const marks = new Map(labels.data?.map((mark) => [mark.ip, mark]));
 
   const aliasesBlock = (
     <AliasesFold
@@ -109,7 +115,7 @@ export default async function ActorPage({ params, searchParams }: PageProps<"/ac
           {aliasesBlock}
         </>
       ) : (
-        <ReportBody r={rr.data} range={range} trace={tr.ok ? tr.data : null} traceError={tr.ok ? null : tr.error} feed={feed} base={base} raw={raw} aliasesBlock={aliasesBlock} />
+        <ReportBody marks={marks} r={rr.data} range={range} trace={tr.ok ? tr.data : null} traceError={tr.ok ? null : tr.error} feed={feed} base={base} raw={raw} aliasesBlock={aliasesBlock} />
       )}
     </>
   );
@@ -198,7 +204,7 @@ function AliasesFold({ aliases, ambiguous, range, isAdmin, personId }: { aliases
   );
 }
 
-function ReportBody({ r, range, trace, traceError, feed, base, raw, aliasesBlock }: { r: ActorReport; range: string; trace: ActorTrace | null; traceError: string | null; feed: FeedFilter; base: string; raw: boolean; aliasesBlock: React.ReactNode }) {
+function ReportBody({ r, range, trace, traceError, feed, base, raw, aliasesBlock, marks }: { marks: Map<string, IpMark>; r: ActorReport; range: string; trace: ActorTrace | null; traceError: string | null; feed: FeedFilter; base: string; raw: boolean; aliasesBlock: React.ReactNode }) {
   // «Сейчас» — момент сборки отчёта: чистый рендер, и время ленты сходится с окном.
   const now = tsMs(r.generated_at) ?? 0;
   const primary = primaryAlias(r.aliases);
@@ -325,7 +331,17 @@ function ReportBody({ r, range, trace, traceError, feed, base, raw, aliasesBlock
             <dt className="text-[var(--text-tertiary)]">Узлы</dt>
             <dd className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-xs">{nodesN ? r.summary.nodes.map((n) => <span key={n.node}><Copyable value={n.node} href={searchHref.node(n.node)} label="Узел" /> <span className="text-muted-foreground">{fmtNum(n.count)}</span></span>) : "—"}</dd>
             <dt className="text-[var(--text-tertiary)]">Адреса</dt>
-            <dd className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-xs">{ipsN ? r.summary.src_ips.map((n) => <span key={n.src_ip}><Copyable value={n.src_ip} href={searchHref.eventSrc(n.src_ip)} label="IP" /> <span className="text-muted-foreground">{fmtNum(n.count)}</span></span>) : "—"}</dd>
+            <dd className="flex flex-wrap gap-x-3 gap-y-1 text-xs">{ipsN ? r.summary.src_ips.map((n) => {
+              const ip = profileIp(n.src_ip);
+              const mark = ip && marks.get(ip);
+              return <span key={n.src_ip} className="inline-flex flex-wrap items-center gap-1">
+                <Copyable value={n.src_ip} href={searchHref.eventSrc(n.src_ip)} label="IP" />
+                {ip && <Link className="text-[var(--ring)] hover:underline" href={`/network?ip=${encodeURIComponent(ip)}&range=${range}`}>
+                  {mark ? <IpMarker mark={mark} /> : "Карточка IP"}
+                </Link>}
+                <span className="font-mono text-muted-foreground">{fmtNum(n.count)}</span>
+              </span>;
+            }) : "—"}</dd>
             <dt className="text-[var(--text-tertiary)]">По классам</dt>
             <dd className="font-mono text-xs">{Object.keys(r.summary.by_source_class).length ? Object.entries(r.summary.by_source_class).map(([c, n]) => `${c} ${fmtNum(n)}`).join(" · ") : "—"}</dd>
           </dl>

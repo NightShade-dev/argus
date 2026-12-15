@@ -728,8 +728,11 @@ func LoadFile(path string) (*Rule, error) {
 		t := r.Detection.Threshold
 		switch t.KindResolved() {
 		case "distinct":
-			if t.Field == "" || t.Distinct == 0 {
+			if t.Field == "" || t.Distinct <= 0 {
 				return nil, fmt.Errorf("threshold.distinct требует field и distinct > 0")
+			}
+			if Getter(t.Field) == nil {
+				return nil, fmt.Errorf("threshold.field: неизвестное поле %q", t.Field)
 			}
 		case "count":
 			if t.Count == 0 {
@@ -1031,6 +1034,12 @@ func Getter(field string) func(*model.Event) string {
 		return func(e *model.Event) string { return e.ActorKind }
 	case "object", "target.object":
 		return func(e *model.Event) string { return e.Object }
+	case "http.path":
+		return httpPath
+	case "http.client_family":
+		return httpClientFamily
+	case "http.client_ip":
+		return httpClientIP
 	case "node", "target.host", "host":
 		return func(e *model.Event) string { return e.Node }
 	case "session", "session.id":

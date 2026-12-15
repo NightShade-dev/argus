@@ -12,6 +12,7 @@ import { assembleAgreement, type AgreementSqlRow, type AgreementWindow } from ".
 
 serializeLiveFile({
   before,
+  setup: applyAllMigrations,
   // Уборка должна завершиться ДО снятия общей межпроцессной блокировки.
   after: (release) => after(async () => {
     try { await cleanupFixtures(); } finally { release(); }
@@ -30,7 +31,6 @@ const ids: string[] = [];
 let serial = randomInt(100_000_000, 800_000_000);
 const rule = (name: string) => `agreement-review-${run}-${name}`;
 
-before(async () => { if (!skip) await applyAllMigrations(); });
 async function cleanupFixtures(): Promise<void> {
   if (skip || ids.length === 0) return;
   for (const table of ["agent_verdicts", "incident_state_events", "incidents"]) {

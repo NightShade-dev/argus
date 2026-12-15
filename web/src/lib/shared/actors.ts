@@ -410,7 +410,10 @@ const chStringLiteral = (v: string): string => `'${v.replace(/\\/g, "\\\\").repl
 /** Отрезок [start, start + n) одним UInt64: start в старших 32 битах. */
 const SPAN = 4294967296;
 const span = (start: number, n: number): string => String(start * SPAN + n);
-const spanRange = (x: string): string => `range(toUInt32(intDiv(${x}, ${SPAN})), toUInt32(intDiv(${x}, ${SPAN}) + modulo(${x}, ${SPAN})))`;
+// Ссылаемся на x один раз. В нём могут быть массивы из десятков тысяч
+// алиасов, и ClickHouse раскрывает параметры при каждом вхождении в SQL.
+const spanRange = (x: string): string =>
+  `arrayFlatten(arrayMap(s -> range(toUInt32(intDiv(s, ${SPAN})), toUInt32(intDiv(s, ${SPAN}) + modulo(s, ${SPAN}))), [${x}]))`;
 
 /**
  * Активность многих персон за один проход по окну — без OR по алиасам. Алиасы с
@@ -474,12 +477,26 @@ export function activityPlan(byPerson: { id: string; aliases: Alias[] }[], windo
     lookups.push(spanRange(`transform(${expr}, ${k}, ${r}, toUInt64(0))`));
   });
   if (!lookups.length) return { persons, owners, hits: "[]", who: "[]", params };
-  const vf = arrayParam(params, `${prefix}vf`, "Array(Int64)", from);
-  const vt = arrayParam(params, `${prefix}vt`, "Array(Int64)", to);
-  const os = arrayParam(params, `${prefix}os`, "Array(UInt64)", ownerSpan);
+  // У постоянных алиасов границы совпадают с окном. Не разворачиваем
+  // десятки тысяч копий одной метки времени в парсере ClickHouse.
+  const bound = (name: string, values: string[]) => {
+    if (values.every((v) => v === values[0])) {
+      params[name] = values[0];
+      return `{${name}:Int64}`;
+    }
+    return `${arrayParam(params, name, "Array(Int64)", values)}[c]`;
+  };
+  const vf = bound(`${prefix}vf`, from);
+  const vt = bound(`${prefix}vt`, to);
   const ow = arrayParam(params, `${prefix}ow`, "Array(UInt32)", ownerFlat);
   const ms = "toUnixTimestamp64Milli(ts)";
-  const hits = `arraySort(arrayFilter(c -> ${ms} >= ${vf}[c] AND ${ms} < ${vt}[c], arrayConcat(${lookups.join(", ")})))`;
+  const hits = `arraySort(arrayFilter(c -> ${ms} >= ${vf} AND ${ms} < ${vt}, arrayConcat(${lookups.join(", ")})))`;
+  // Если у каждого класса ровно один владелец, номер класса уже
+  // совпадает с позицией в плоском массиве владельцев.
+  if (ownerFlat.length === owners.length) {
+    return { persons, owners, hits, who: `arrayDistinct(arrayMap(c -> ${ow}[c], hits))`, params };
+  }
+  const os = arrayParam(params, `${prefix}os`, "Array(UInt64)", ownerSpan);
   const who = `arrayDistinct(arrayFlatten(arrayMap(c -> arrayMap(i -> ${ow}[i], ${spanRange(`${os}[c]`)}), hits)))`;
   return { persons, owners, hits, who, params };
 }

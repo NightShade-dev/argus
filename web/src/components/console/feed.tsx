@@ -72,6 +72,7 @@ export function FeedRow({
 }) {
   const t: Tone = tone ?? (flagged ? "err" : "muted");
   const color = TONE_COLOR[t];
+  const overflow = flagged || tone === "warn" ? "[overflow-wrap:anywhere]" : "truncate";
   const badgeNode = isFeedBadge(badge)
     ? <span className="shrink-0 text-[12px] font-medium" style={{ color: TONE_COLOR[badge.tone ?? "err"] }}>{badge.label}</span>
     : badge;
@@ -80,13 +81,13 @@ export function FeedRow({
     <>
       {Icon && <Icon className="size-[18px] shrink-0" style={{ color: flagged || tone ? color : undefined }} strokeWidth={1.5} aria-hidden />}
       <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-baseline gap-2">
-          <span className="min-w-0 truncate text-sm font-medium text-foreground">{title}</span>
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <span className={cn("min-w-0 text-sm font-medium text-foreground", overflow)}>{title}</span>
           {badgeNode}
         </div>
         {parts.length > 0 && (
           <div className="mt-0.5 flex min-w-0 flex-wrap gap-x-4 text-[12px] leading-5 text-muted-foreground">
-            {parts.map((m, i) => <span key={i} className={cn("min-w-0 max-w-full truncate", i === 0 && "text-[var(--fg-2)]")}>{m}</span>)}
+            {parts.map((m, i) => <span key={i} className={cn("min-w-0 max-w-full", overflow, i === 0 && "text-[var(--fg-2)]")}>{m}</span>)}
           </div>
         )}
       </div>

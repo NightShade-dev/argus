@@ -1,0 +1,25 @@
+# Общее поведение автоматизированных клиентов. Совпадение не доказывает
+# применение конкретного фреймворка. Пороги локальные, подробности в docs/artex.md.
+title: "С одного адреса за минуту получены отказы для трёх семейств HTTP-клиентов"
+id: a41c-net-081
+level: low
+tags: [argus.http_clients]
+
+detection:
+  selection:
+    "action, source.class": ["http.request|waf", "http.attack|waf", "proxy.access|proxy"]
+    attrs.status: ["401", "403", "404"]
+    http.client_family|regex: '^.+$'
+    http.client_ip|regex: '^.+$'
+    node|regex: '\S'
+  threshold:
+    kind: distinct
+    field: http.client_family
+    distinct: 3
+    count: 8
+    window: 1m
+    group_by: http.client_ip, node
+  condition: selection and threshold
+
+analyst:
+  profile: on-prem-strict

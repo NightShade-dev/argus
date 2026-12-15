@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Pager } from "@/components/console/pager";
 import { RangePicker } from "@/components/console/range-picker";
 import { StorageUnavailable } from "@/components/console/storage-error";
+import { markJournal } from "@/lib/ip-profiles";
 import { requirePageSession } from "@/lib/auth";
 import { engineState, safeQuery } from "@/lib/clickhouse";
 import { JOURNAL_MAX_PAGE, journalSearch } from "@/lib/journal";
@@ -24,7 +25,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Журнал событий" };
 
 export default async function JournalPage({ searchParams }: PageProps<"/events">) {
-  await requirePageSession();
+  const session = await requirePageSession();
   const f = parseJournalParams(await searchParams);
   const [r, engine] = await Promise.all([safeQuery(() => journalSearch(f)), engineState()]);
   const period = f.from ? "за выбранный интервал" : `за ${RANGES[f.range].label}`;
@@ -129,7 +130,7 @@ export default async function JournalPage({ searchParams }: PageProps<"/events">
             )}
             <EventFeed
               key={`${journalHref(f, { page: f.page })}|${r.data.cursor}`}
-              initial={r.data.rows}
+              initial={await markJournal(r.data.rows, session)}
               incidents={r.data.incidents}
               filters={f}
               cursor={r.data.cursor}

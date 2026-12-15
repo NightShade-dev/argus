@@ -7,8 +7,7 @@ import { randomBytes } from "node:crypto";
 import { applyAllMigrations, ch, liveSkip as skip, serializeLiveFile } from "./_ch-live";
 import { chTs } from "../src/lib/shared/log-query";
 
-serializeLiveFile({ before, after });
-before(async () => { if (skip === false) await applyAllMigrations(); });
+serializeLiveFile({ before, after, setup: applyAllMigrations });
 
 /* eslint-disable @typescript-eslint/no-require-imports -- ClickHouse env установлен _ch-live до загрузки actors */
 const actors = () => require("../src/lib/actors") as typeof import("../src/lib/actors");

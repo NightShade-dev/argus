@@ -7,8 +7,7 @@ import { randomUUID } from "node:crypto";
 import { applyAllMigrations, ch, liveSkip as skip, serializeLiveFile } from "./_ch-live";
 import { subnetSQL } from "../src/lib/shared/scan-groups";
 
-serializeLiveFile({ before, after });
-before(async () => { if (!skip) await applyAllMigrations(); });
+serializeLiveFile({ before, after, setup: applyAllMigrations });
 
 /* eslint-disable @typescript-eslint/no-require-imports -- env живого CH задаётся до загрузки запросов */
 const queries = () => require("../src/lib/argus-queries") as typeof import("../src/lib/argus-queries");

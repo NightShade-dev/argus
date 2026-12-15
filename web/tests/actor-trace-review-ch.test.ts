@@ -7,8 +7,7 @@ import type { Alias } from "../src/lib/shared/actors";
 import { chTs } from "../src/lib/shared/log-query";
 import { journalQuery, parseJournalParams } from "../src/lib/shared/journal";
 
-serializeLiveFile({ before, after });
-before(async () => { if (skip === false) await applyAllMigrations(); });
+serializeLiveFile({ before, after, setup: applyAllMigrations });
 
 /* eslint-disable @typescript-eslint/no-require-imports -- env установлен _ch-live */
 const actors = () => require("../src/lib/actors") as typeof import("../src/lib/actors");

@@ -769,8 +769,7 @@ func build(d eval.Detection, now time.Time) *Incident {
 	}
 	// A proxy can log several accounts in one IP/service window. Picking
 	// whichever account came first would split a single recurring incident.
-	switch rules.NormGroupBy(d.Rule.GroupBy()) {
-	case "http.client_ip", "http.client_ip,node", "node,http.client_ip":
+	if d.Rule.GroupsByHTTPClient() {
 		if len(d.Events) > 0 {
 			inc.ActorName = rules.Getter("http.client_ip")(d.Events[0])
 		}

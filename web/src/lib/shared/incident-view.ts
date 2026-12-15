@@ -3,9 +3,30 @@
 // главное действие по состоянию. Чистые функции, без React и запросов.
 import { reactionDeadline } from "./incident-sla";
 import { toDate } from "./time";
+import { profileIp } from "./ip-profile";
 
 const FINAL = new Set(["closed", "false_positive"]);
 export const isFinalStatus = (status: string): boolean => FINAL.has(status);
+
+// В правилах с группировкой по http.client_ip «Кто» — клиент, хотя
+// actor.name исходных событий может содержать разные логины.
+const HTTP_CLIENT_RULES = new Set(["a41c-net-078", "a41c-net-079", "a41c-net-080", "a41c-net-081", "a41c-net-082"]);
+
+export function incidentTargets(inc: { rule_id: string; actor_name: string; node: string }) {
+  const http = HTTP_CLIENT_RULES.has(inc.rule_id);
+  const actor = http && inc.actor_name === "-" ? "" : inc.actor_name;
+  const ip = profileIp(actor);
+  // Как httpClientIP в движке, исключаем также неопределённые IPv4 и IPv6.
+  const actorIp = http && (ip === "0.0.0.0" || ip === "::") ? null : ip;
+  const options = [];
+  if (http) {
+    if (actorIp) options.push({ field: "src.ip", value: actorIp, label: "IP клиента" });
+  } else if (actor) {
+    options.push({ field: "actor.name", value: actor, label: "субъект" });
+  }
+  if (inc.node) options.push({ field: "node", value: inc.node, label: "узел" });
+  return { actor, actorIp, http, options };
+}
 
 /**
  * Техники ATT&CK из тегов правила. Правила пишут их по-разному: `attack.t1003`,

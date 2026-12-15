@@ -70,9 +70,10 @@ func Evaluate(in Input) ([]Detection, []Closer) {
 		exc := in.Exceptions[r.ID]
 		filtered := events
 		if len(exc) > 0 {
+			httpClient := r.GroupsByHTTPClient()
 			filtered = filtered[:0:0]
 			for _, e := range events {
-				if !excluded(e, exc) {
+				if !excluded(e, exc, httpClient) {
 					filtered = append(filtered, e)
 				}
 			}
@@ -128,13 +129,26 @@ func SanitizeExceptions(exc map[string][]Exception, warn func(ruleID, field, val
 	return out
 }
 
-func excluded(e *model.Event, exc []Exception) bool {
+func excluded(e *model.Event, exc []Exception, httpClient bool) bool {
+	var clientIP string
+	var clientResolved bool
 	for _, x := range exc {
 		if !exceptionFields[x.Field] || x.Value == "" {
 			continue
 		}
 		if g := rules.Getter(x.Field); g != nil && g(e) == x.Value {
 			return true
+		}
+		// В карточке HTTP-правила src.ip записан в том же виде, что и
+		// ключ группировки. В журнале он может быть IPv4-mapped или полным IPv6.
+		if httpClient && x.Field == "src.ip" {
+			if !clientResolved {
+				clientIP = rules.Getter("http.client_ip")(e)
+				clientResolved = true
+			}
+			if clientIP == x.Value {
+				return true
+			}
 		}
 	}
 	return false
@@ -314,8 +328,9 @@ func runRule(r *rules.Rule, events []*model.Event, now time.Time, absence map[st
 				lastOf[k] = g.all[len(g.all)-1]
 			}
 		}
+		httpClient := len(exc) > 0 && r.GroupsByHTTPClient()
 		for k, e := range absence {
-			if len(exc) > 0 && excluded(e, exc) {
+			if len(exc) > 0 && excluded(e, exc, httpClient) {
 				continue
 			}
 			if cur, ok := lastOf[k]; !ok || e.Time().After(cur.Time()) {

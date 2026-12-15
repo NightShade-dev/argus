@@ -12,6 +12,16 @@ func httpAction(action string) bool {
 	return action == "proxy.access" || action == "http.request" || action == "http.attack"
 }
 
+// GroupsByHTTPClient identifies rules whose incident subject is the canonical
+// client address, even when the event's actor is a login.
+func (r *Rule) GroupsByHTTPClient() bool {
+	switch NormGroupBy(r.GroupBy()) {
+	case "http.client_ip", "http.client_ip,node", "node,http.client_ip":
+		return true
+	}
+	return false
+}
+
 // Missing or invalid clients must not collapse into one source. Use the same
 // key for IPv4-mapped addresses and their IPv4 spelling.
 func httpClientIP(e *model.Event) string {

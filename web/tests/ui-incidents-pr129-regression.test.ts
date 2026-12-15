@@ -67,6 +67,30 @@ test("HTTP: журнал по IP клиента дополняет общую с
   }
 });
 
+test("ложное срабатывание HTTP: исключаем адрес клиента, при неизвестном адресе остаётся узел", async (t) => {
+  const React = require("react") as typeof import("react");
+  const useState = React.useState;
+  t.mock.method(React, "useState", (value: unknown) => useState(value === "in_progress" ? "false_positive" : value));
+  const form = async (rule_id: string, actor_name: string) => {
+    mocks.queries.incidentGet = async () => ({ ...incident, rule_id, actor_name, owner: "reviewer", status: "in_progress" });
+    const markup = html(await renderCard(), "/incidents/INC-7");
+    assert.match(markup, /name="exc_node"/);
+    return markup;
+  };
+  for (const suffix of ["078", "079", "080", "081", "082"]) {
+    const markup = await form(`a41c-net-${suffix}`, "::ffff:192.0.2.1");
+    assert.match(markup, /name="exc_src\.ip"/);
+    assert.match(markup, /name="excv_src\.ip" value="192\.0\.2\.1"/);
+    assert.doesNotMatch(markup, /name="exc_actor\.name"/);
+  }
+  for (const missing of ["-", "", "bad", "0.0.0.0", "::", "::ffff:0.0.0.0"]) {
+    assert.doesNotMatch(await form("a41c-net-082", missing), /name="exc_(actor\.name|src\.ip)"/);
+  }
+  const other = await form("a41c-auth-031", "192.0.2.1");
+  assert.match(other, /name="exc_actor\.name"/);
+  assert.doesNotMatch(other, /name="exc_src\.ip"/);
+});
+
 test("PR129: journal link must retain events of an incident grouped by src.ip", async () => {
   // host-ssh-bruteforce.yml groups by src.ip; build() stores that IP as
   // incident.actor_name, while the source event's actor_name is the login.

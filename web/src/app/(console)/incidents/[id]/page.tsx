@@ -8,7 +8,6 @@ import { IncidentContext } from "@/components/console/incident-context";
 import { Copyable } from "@/components/console/copyable";
 import { IpMarker } from "@/components/console/ip-marker";
 import { ipMarks } from "@/lib/ip-profiles";
-import { profileIp } from "@/lib/shared/ip-profile";
 import { searchHref } from "@/lib/shared/search-href";
 import { Ago } from "@/components/console/ago";
 import { Empty, Led, PageHeader, Panel } from "@/components/console/panel";
@@ -30,7 +29,7 @@ import { safeQuery } from "@/lib/clickhouse";
 import { unblockIpAction } from "@/lib/incident-actions";
 import { ROLE_RANK, verdictState } from "@/lib/shared/incidents";
 import { closingEvent, incidentMarkdown } from "@/lib/shared/incident-wiki";
-import { attackHref, changeVerb, formatWhen, respondModeLabel, incidentTechniques, nextAction, plainTags, plural, reactionView } from "@/lib/shared/incident-view";
+import { attackHref, changeVerb, formatWhen, respondModeLabel, incidentTargets, incidentTechniques, nextAction, plainTags, plural, reactionView } from "@/lib/shared/incident-view";
 import { parseSimilarLine } from "@/lib/shared/incident-lines";
 import { toDtParam } from "@/lib/shared/filters";
 import { fmtNum, formatTs, toDate } from "@/lib/shared/time";
@@ -44,7 +43,6 @@ import { blindComments, hideVerdicts } from "@/lib/blind";
 export const dynamic = "force-dynamic";
 
 const ID_RE = /^INC-\d{1,9}$/;
-const HTTP_CLIENT_RULES = new Set(["a41c-net-078", "a41c-net-079", "a41c-net-080", "a41c-net-081", "a41c-net-082"]);
 
 export async function generateMetadata({ params }: PageProps<"/incidents/[id]">): Promise<Metadata> {
   const { id } = await params;
@@ -68,8 +66,7 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
   }
   const inc = r.data;
   if (!inc) notFound();
-  const actor = inc.rule_id === "a41c-net-082" && inc.actor_name === "-" ? "" : inc.actor_name;
-  const actorIp = profileIp(actor);
+  const { actor, actorIp, http, options } = incidentTargets(inc);
   const profileAddress = session.kind === "console" && canEdit ? actorIp : null;
 
   // Слепая выборка: до завершения консоль не показывает вердикт агента и анализ
@@ -132,8 +129,7 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
   }
   const journalHref = `/events?${journal}`;
   // Для HTTP субъект инцидента — адрес клиента, но actor.name исходного события может быть логином.
-  const clientEvents = actorIp && HTTP_CLIENT_RULES.has(inc.rule_id)
-    ? new URLSearchParams(journal) : null;
+  const clientEvents = actorIp && http ? new URLSearchParams(journal) : null;
   clientEvents?.set("q", `clientip:${actorIp}`);
   const sameDay = formatTs(inc.first_ts, "date") === formatTs(inc.last_ts, "date");
   const span = formatTs(inc.first_ts) === formatTs(inc.last_ts) ? `${formatTs(inc.first_ts, "time")} UTC, ${formatWhen(inc.first_ts, now).split(",")[0]}`
@@ -285,10 +281,7 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
               users={users.map((u) => ({ name: u.name, role: u.role }))}
               blind={blind}
               takeInHeader={action === "take"}
-              exceptions={[
-                inc.actor_name ? { field: "actor.name", value: inc.actor_name, label: "субъект" } : null,
-                inc.node ? { field: "node", value: inc.node, label: "узел" } : null,
-              ].filter((x): x is { field: string; value: string; label: string } => x !== null)}
+              exceptions={options}
             /> : <p className="text-sm text-muted-foreground">Менять статус и ответственного может аналитик.</p>}
           </Panel>
 

@@ -24,6 +24,8 @@ import {
 } from "./argus-queries";
 import { GROUP_ACTION_MAX, isSubnetKey, parseIncidentIds } from "./shared/scan-groups";
 import { isIncidentStatus } from "./shared/incidents";
+import { incidentTargets } from "./shared/incident-view";
+import { profileIp } from "./shared/ip-profile";
 import { parseIncidentRanges } from "./shared/page-filters";
 import { closureLabelText, closureReasonError, isOpsIncident, parseClosureLabel, type ClosureLabel } from "./shared/closure-label";
 
@@ -75,7 +77,11 @@ export async function setIncidentStatusAction(
       label = parsed;
     }
     // Движок применяет исключения вместе с закрытием до следующей корреляции.
-    if (status === "false_positive") exceptions = requestedExceptions(formData, inc);
+    if (status === "false_positive") {
+      const requested = requestedExceptions(formData, inc);
+      if (typeof requested === "string") return { error: requested };
+      exceptions = requested;
+    }
     confirmed = await incidentTransition({
       id, kind: "status", status, reason, actor: s.user, role: s.role, label,
       ...(exceptions.length ? { exceptions } : {}),
@@ -102,12 +108,21 @@ export async function setIncidentStatusAction(
   return { error: null, ok: true };
 }
 
-function requestedExceptions(formData: FormData, inc: IncidentRow): WorkflowException[] {
-  const values: Record<string, string> = { "actor.name": inc.actor_name, node: inc.node };
+function requestedExceptions(formData: FormData, inc: IncidentRow): WorkflowException[] | string {
+  const { http, options } = incidentTargets(inc);
   const exceptions: WorkflowException[] = [];
   for (const field of EXCEPTION_FIELDS) {
     if (formData.get(`exc_${field}`) !== "1") continue;
-    const value = String(formData.get(`excv_${field}`) ?? values[field] ?? "").trim();
+    const option = options.find((x) => x.field === field);
+    const submitted = formData.get(`excv_${field}`);
+    if (http && (field === "actor.name" || field === "src.ip")) {
+      if (!option || (submitted !== null && profileIp(submitted) !== option.value)) {
+        return "Выбранное исключение не соответствует IP клиента. Обновите карточку и выберите поля заново.";
+      }
+      exceptions.push({ field, value: option.value });
+      continue;
+    }
+    const value = String(submitted ?? option?.value ?? "").trim();
     if (value) exceptions.push({ field, value });
   }
   return exceptions;

@@ -53,3 +53,46 @@ func TestTailRotationDrainsOldDescriptor(t *testing.T) {
 		}
 	})
 }
+
+// Пока обработчик ждёт подтверждения для A, обнаруженный файл B уже
+// успевает смениться файлом C. Дескриптор B должен остаться у читателя.
+func TestTailRotationWhileDraining(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "audit.log")
+	synctest.Test(t, func(t *testing.T) {
+		must := func(err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		must(os.WriteFile(path, []byte("A\n"), 0600))
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var lines []string
+		ack := make(chan struct{})
+		f := TailFile{Path: path, FromStart: true, Handle: func(s string) {
+			lines = append(lines, s)
+			if s == "A" {
+				select {
+				case <-ack:
+				case <-ctx.Done():
+				}
+			}
+		}}
+		go f.Run(ctx)
+		synctest.Wait()
+		must(os.Rename(path, path+".1"))
+		must(os.WriteFile(path, []byte("B\n"), 0600))
+		time.Sleep(time.Second)
+		synctest.Wait()
+		must(os.Rename(path, path+".2"))
+		must(os.WriteFile(path, []byte("C\n"), 0600))
+		close(ack)
+		synctest.Wait()
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if !slices.Equal(lines, []string{"A", "B", "C"}) {
+			t.Fatalf("две ротации за время обработки: %v", lines)
+		}
+	})
+}

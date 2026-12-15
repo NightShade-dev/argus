@@ -42,7 +42,7 @@ type S3 struct {
 	http *http.Client
 	Emit func(model.Event) error // nil только после подтверждения записи в spool
 	// Объект, чтение которого оборвалось: сколько строк уже выдано и сколько было
-	// попыток. Повтор пропускает выданные строки — событие не дублируется.
+	// попыток. Пропускаем выданные строки только при том же сильном ETag.
 	progress   s3Progress
 	retryCount int
 	// Skipped — объектов, брошенных из-за битого содержимого (gzip, CRC, строка
@@ -127,7 +127,12 @@ func (s *S3) get(ctx context.Context, path string, query url.Values) (*http.Resp
 	u.RawPath = strings.ReplaceAll(strings.ReplaceAll(url.QueryEscape(u.Path), "+", "%20"), "%2F", "/")
 	u.RawQuery = strings.ReplaceAll(query.Encode(), "+", "%20")
 	s.sign(req, hexSHA(""))
-	resp, err := s.http.Do(req)
+	var resp *http.Response
+	if path == "" || s.http.Timeout <= 0 {
+		resp, err = s.http.Do(req) // для короткого листинга остаётся общий таймаут
+	} else {
+		resp, err = s.getObject(req)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -137,6 +142,42 @@ func (s *S3) get(ctx context.Context, path string, query url.Values) (*http.Resp
 		return nil, &s3StatusError{code: resp.StatusCode, msg: fmt.Sprintf("s3 %s: %s", resp.Status, strings.TrimSpace(string(body)))}
 	}
 	return resp, nil
+}
+
+// Для большого объекта ограничиваем ожидание заголовков и каждого чтения.
+// Общий Client.Timeout оборвал бы исправный GET, пока Emit ждёт записи на диск.
+func (s *S3) getObject(req *http.Request) (*http.Response, error) {
+	client := *s.http
+	timeout := client.Timeout
+	client.Timeout = 0
+	ctx, cancel := context.WithCancelCause(req.Context())
+	timer := time.AfterFunc(timeout, func() { cancel(context.DeadlineExceeded) })
+	resp, err := client.Do(req.WithContext(ctx))
+	timer.Stop()
+	if err != nil {
+		cancel(nil)
+		return nil, err
+	}
+	resp.Body = &s3Body{ReadCloser: resp.Body, timeout: timeout, timer: timer, cancel: cancel}
+	return resp, nil
+}
+
+type s3Body struct {
+	io.ReadCloser
+	timeout time.Duration
+	timer   *time.Timer
+	cancel  context.CancelCauseFunc
+}
+
+func (b *s3Body) Read(p []byte) (int, error) {
+	b.timer.Reset(b.timeout)
+	defer b.timer.Stop()
+	return b.ReadCloser.Read(p)
+}
+
+func (b *s3Body) Close() error {
+	b.cancel(nil)
+	return b.ReadCloser.Close()
 }
 
 // s3StatusError — GET объекта не дал тела: ответ хранилища не 200 (нет прав, сбой,
@@ -207,6 +248,11 @@ func (s *S3) Run(ctx context.Context) {
 				}
 				if err != nil && !st.isNotFound() {
 					s.progress.Done = done
+					// Без надёжного ETag при любом обрыве повторяем объект с начала.
+					// Счётчик попыток сохраняем, чтобы битый объект не задержал бакет.
+					if !s.progress.strongETag() {
+						s.progress.Done = 0
+					}
 					if ctx.Err() != nil {
 						s.saveProgress()
 						return
@@ -214,11 +260,6 @@ func (s *S3) Run(ctx context.Context) {
 					// Неподтверждённая строка не означает, что объект испорчен.
 					// Повторяем её без лимита, ключ и счётчик попыток не двигаем.
 					if errors.Is(err, errS3Unconfirmed) {
-						// Между попытками объект могут заменить. Без версии
-						// безопаснее повторить префикс, чем пропустить данные.
-						if !s.progress.strongETag() {
-							s.progress.Done = 0
-						}
 						s.saveProgress()
 						slog.Warn("s3: очередь не подтвердила приём", "key", obj.Key, "err", err)
 						break
@@ -272,9 +313,13 @@ func (s *S3) fetchFrom(ctx context.Context, key string) (done, n int, err error)
 	}
 	defer resp.Body.Close()
 	// Сверяем версию с самим GET: объект мог смениться после листинга.
-	tag := resp.Header.Get("ETag")
-	if s.progress.Key != key || s.progress.ETag != tag {
-		s.progress = s3Progress{Key: key, ETag: tag}
+	version := s3Progress{Key: key, ETag: resp.Header.Get("ETag")}
+	if !version.strongETag() {
+		// Меняющийся слабый ETag не даёт ни пропускать строки, ни обнулять попытки.
+		version.ETag = ""
+	}
+	if s.progress.Key != key || s.progress.ETag != version.ETag {
+		s.progress = version
 		s.retryCount = 0
 	}
 	skip := s.progress.Done
@@ -282,7 +327,11 @@ func (s *S3) fetchFrom(ctx context.Context, key string) (done, n int, err error)
 	// а не по имени ключа — иначе такой объект молча давал бы 0 событий.
 	br := bufio.NewReader(resp.Body)
 	var body io.Reader = br
-	if magic, err := br.Peek(2); err == nil && magic[0] == 0x1f && magic[1] == 0x8b {
+	magic, err := br.Peek(2)
+	if err != nil && err != io.EOF {
+		return skip, 0, err
+	}
+	if len(magic) == 2 && magic[0] == 0x1f && magic[1] == 0x8b {
 		gz, err := gzip.NewReader(br)
 		if err != nil {
 			return skip, 0, fmt.Errorf("gzip %s: %w", key, err)

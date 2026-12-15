@@ -128,7 +128,7 @@ func (c Config) Validate() []string {
 	}
 	sort.Strings(names)
 	for _, n := range names {
-		if err := c.Profiles[n].checkLaya(); err != nil {
+		if err := c.Profiles[n].checkLaya(false); err != nil {
 			problems = append(problems, fmt.Sprintf("profiles.%s: %v", n, err))
 		}
 		if _, err := backendFor(c.Profiles[n]); err != nil {
@@ -192,7 +192,7 @@ func New(cfg Config) *Analyst {
 // endpoint — не «локальный сервер по умолчанию», а незаполненная настройка:
 // ARGUS_LLM_LOCAL_ENDPOINT для on-prem-strict.
 func (p Profile) endpointOK() error {
-	if err := p.checkLaya(); err != nil {
+	if err := p.checkLaya(true); err != nil {
 		return err
 	}
 	if backendName(p) == BackendLaya && p.Endpoint == "" {

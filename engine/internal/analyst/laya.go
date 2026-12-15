@@ -35,7 +35,7 @@ func IsOps(inc *incidents.Incident) bool {
 	return slices.ContainsFunc(inc.Tags, func(t string) bool { return strings.HasPrefix(t, "ops.") })
 }
 
-func (p Profile) checkLaya() error {
+func (p Profile) checkLaya(selected bool) error {
 	if backendName(p) != BackendLaya {
 		return nil
 	}
@@ -47,8 +47,13 @@ func (p Profile) checkLaya() error {
 		return nil
 	}
 	u, err := url.Parse(p.Endpoint)
-	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || !(u.Scheme == "https" || (p.AllowPlainHTTP && u.Scheme == "http")) {
+	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || (u.Scheme != "https" && u.Scheme != "http") {
 		return errors.New("laya: требуется локальный URL System One без данных авторизации, query и fragment")
+	}
+	// Dataset export also reads ARGUS_LAYA_ENDPOINT. An unused HTTP URL
+	// must not prevent startup. Check opt-in when selecting a live profile.
+	if selected && u.Scheme == "http" && !p.AllowPlainHTTP {
+		return errors.New("laya: требуется HTTPS или явное разрешение allow_plain_http")
 	}
 	return nil
 }

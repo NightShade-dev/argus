@@ -192,3 +192,56 @@ func TestLayaTriageIsAdvisoryAndLimitedToShippedRules(t *testing.T) {
 		}
 	}
 }
+
+// ARGUS_LAYA_ENDPOINT также используется старым dataset export. Наличие
+// его HTTP-адреса само по себе не включает Laya для живых разборов.
+func TestUnusedLayaDatasetEndpoint(t *testing.T) {
+	t.Setenv("ARGUS_ANALYST_PROFILE", "mock")
+	t.Setenv("ARGUS_ANALYST_FORCE_PROFILE", "mock")
+	t.Setenv("ARGUS_ANALYST_PII_PROFILE", "mock")
+	t.Setenv("ARGUS_LAYA_ENDPOINT", "http://laya:8080/v1/systemone")
+	t.Setenv("ARGUS_LAYA_PLAIN_HTTP", "")
+	cfg, err := LoadConfig("../../argus.analyst.yml")
+	if err != nil {
+		t.Fatalf("unused dataset endpoint prevented startup: %v", err)
+	}
+	if name, _, err := New(cfg).Route(&incidents.Incident{}, "laya"); err != nil || name != "mock" {
+		t.Fatalf("forced mock: %q, %v", name, err)
+	}
+	cfg.ForceProfile = ""
+	for _, field := range []string{"default", "force", "pii", "rule"} {
+		t.Run(field, func(t *testing.T) {
+			c := cfg
+			inc := &incidents.Incident{}
+			var rule string
+			switch field {
+			case "default":
+				c.DefaultProfile = "laya"
+			case "force":
+				c.ForceProfile = "laya"
+			case "pii":
+				c.PIIProfile, inc.PII = "laya", 1
+			case "rule":
+				rule = "laya"
+			}
+			if field != "rule" && len(c.Validate()) == 0 {
+				t.Fatal("selected HTTP endpoint accepted at startup without opt-in")
+			}
+			if _, _, err := New(c).Route(inc, rule); err == nil {
+				t.Fatal("HTTP endpoint accepted at routing without opt-in")
+			}
+		})
+	}
+	for _, p := range []Profile{
+		{Egress: "allow"},
+		{Egress: "deny", Allow: []string{"example"}},
+		{Egress: "deny", Endpoint: "http://127.0.0.1?key=test"},
+		{Egress: "deny", Endpoint: "ftp://127.0.0.1"},
+	} {
+		p.Backend = BackendLaya
+		cfg.Profiles["laya"] = p
+		if len(cfg.Validate()) == 0 {
+			t.Errorf("unsafe unused profile accepted: %+v", p)
+		}
+	}
+}

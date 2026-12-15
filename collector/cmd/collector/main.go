@@ -527,6 +527,8 @@ func main() {
 			os.Exit(replayPcap(os.Args[2:]))
 		case "healthcheck":
 			os.Exit(healthcheck(healthURL(env("COLLECTOR_CONFIG", "")), 3*time.Second))
+		case "reputation-check":
+			os.Exit(reputationCheck(os.Args[2:]))
 		case "asn-check":
 			os.Exit(asnCheck(os.Args[2:]))
 		}
@@ -623,6 +625,11 @@ func main() {
 		slog.Error("ASN_DB", "err", err)
 		os.Exit(1)
 	}
+	repDB, err := openReputation(ctx)
+	if err != nil {
+		slog.Error("IP_REPUTATION", "err", err)
+		os.Exit(1)
+	}
 	queue := make(chan queuedEvent, cfg.Batch.PendingRows)
 	// emit всегда сам проставляет attrs.transport: значение из тела события
 	// (например, /ingest/events с "transport":"tls") доверять нельзя — по нему
@@ -634,6 +641,7 @@ func main() {
 		e.Attrs["transport"] = transport
 		// ASN — тоже только свой: по src_asn движок склеивает сканы.
 		asn.Enrich(e.Attrs, e.SrcIP, e.DstIP, asnDB.Table())
+		repDB.Table().Enrich(e.Attrs, e.SrcIP, e.DstIP, time.Now())
 		// Часы источника впереди — ts = время приёма, исходное в attrs.ts_original.
 		skew.apply(&e, model.Now())
 		// Направление для любого события с двумя адресами (NGFW, firewall, syslog), не только
@@ -822,12 +830,14 @@ func main() {
 			return nil
 		}
 		rows := make([]any, len(events))
+		snapshot, received := repDB.Table(), time.Now()
 		for i := range events {
 			if events[i].Attrs == nil {
 				events[i].Attrs = map[string]string{}
 			}
 			events[i].Attrs["transport"] = "http"
 			asn.Enrich(events[i].Attrs, events[i].SrcIP, events[i].DstIP, asnDB.Table())
+			snapshot.Enrich(events[i].Attrs, events[i].SrcIP, events[i].DstIP, received)
 			skew.apply(&events[i], model.Now())
 			// Направление — и для готовых событий NDJSON (агенты Vector, журналы фаерволов).
 			setScope(events[i].Attrs, events[i].SrcIP, events[i].DstIP, norm.FlowScope)
@@ -851,11 +861,12 @@ func main() {
 			return wafAuditEvent(norm, obj, peer)
 		},
 		Health: func() any {
-			return map[string]any{"status": "ok", "events_total": st.total.Load(), "dropped": st.dropped.Load(),
+			network := networkHealth(asnDB, repDB, time.Now())
+			return map[string]any{"status": "ok", "asn_status": network.asn, "ip_reputation_status": network.reputation, "events_total": st.total.Load(), "dropped": st.dropped.Load(),
 				"queue": len(queue), "pending_rows": pq.Rows(), "pending_bytes": pq.Bytes(), "spool_bytes": pq.SpoolBytes(), "spool_capacity_bytes": pq.SpoolCapacityBytes(), "dead_letter": ws.DeadLetter.Load(), "panics": listen.Metrics.Panics.Load()}
 		},
 		Metrics: func(full bool) string {
-			return st.prometheus(len(queue), pq.Rows(), pq.Bytes(), ws, full) + fmt.Sprintf("argus_collector_spool_bytes %d\nargus_collector_spool_capacity_bytes %d\nargus_collector_spool_head_stuck_seconds %d\nargus_collector_sink_stalled_passes_total %d\nargus_collector_undeclared_format_total %d\nargus_collector_unrecognized_record_total %d\nargus_collector_clock_skew_total %d\n",
+			return st.prometheus(len(queue), pq.Rows(), pq.Bytes(), ws, full) + networkHealth(asnDB, repDB, time.Now()).prometheus() + fmt.Sprintf("argus_collector_spool_bytes %d\nargus_collector_spool_capacity_bytes %d\nargus_collector_spool_head_stuck_seconds %d\nargus_collector_sink_stalled_passes_total %d\nargus_collector_undeclared_format_total %d\nargus_collector_unrecognized_record_total %d\nargus_collector_clock_skew_total %d\n",
 				pq.SpoolBytes(), pq.SpoolCapacityBytes(), int64(pq.StuckFor(time.Now()).Seconds()), ws.StalledPasses.Load(), undeclaredFormatTotal.Load(), unrecognizedRecordTotal.Load(), skew.total.Load())
 		},
 	}

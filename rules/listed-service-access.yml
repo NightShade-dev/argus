@@ -1,0 +1,23 @@
+# Сигнал для проверки. Успешный ответ прокси или пропуск запроса WAF с
+# адреса из списка сам по себе не доказывает компрометацию или технику ATT&CK.
+# Просроченный список, отсутствие базы и отказы здесь не учитываются.
+title: "Published service received traffic from a listed IP"
+id: a41c-net-078
+level: medium
+tags: [argus.ip_reputation]
+
+detection:
+  selection:
+    "action, outcome": ["proxy.access|success", "http.attack|allow", "http.request|allow"]
+    src.ip|regex: '^.+$'
+    attrs.src_ip_reputation: listed
+    attrs.src_ip_rep_source: [local, drop]
+  threshold:
+    kind: count
+    count: 1
+    window: 15m
+    group_by: src.ip, node
+  condition: selection and threshold
+
+analyst:
+  profile: on-prem-strict

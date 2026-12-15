@@ -3,7 +3,8 @@ import { test, before } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { Session } from "../src/lib/auth";
-import type { JournalEvent } from "../src/lib/shared/journal";
+import { parseJournalParams, type JournalEvent } from "../src/lib/shared/journal";
+import { parseQuery } from "../src/lib/shared/search-query";
 import { parseIpComment, parseIpEdit, profileIp } from "../src/lib/shared/ip-profile";
 import { installNextMocks, formData, loadAuth } from "./_next-mock";
 
@@ -11,7 +12,7 @@ const mocks = installNextMocks();
 const auth = loadAuth();
 const { saveIpAction, commentIpAction } = require("../src/lib/ip-actions") as typeof import("../src/lib/ip-actions");
 const { markJournal } = require("../src/lib/ip-profiles") as typeof import("../src/lib/ip-profiles");
-const { networkHref, parseNetworkParams } = require("../src/lib/network") as typeof import("../src/lib/network");
+const { networkHref, parseNetworkParams, serviceLogHref } = require("../src/lib/network") as typeof import("../src/lib/network");
 const revision = "5bb4797a-75ff-4475-ac7b-8cf565e2538a";
 const ip = "192.0.2.65";
 const raw = { ip: "::ffff:" + ip, icon: "office", display: "Москва", tags: "Офис, VPN, Офис, ", note: "Строка\r\n2" };
@@ -46,6 +47,19 @@ test("one IP identity across aliases, profiles, comments and network filters", (
     assert.ok(parseNetworkParams({ ip: bad }).error);
     assert.equal(parseIpComment(formData({ ip: bad, body: "ok" })).ok, false);
   }
+});
+
+test("/network → события: канонический клиент, точный сервис и исходный период", () => {
+  const service = "edge *& +.test";
+  const f = parseNetworkParams({ range: "1h", service, country: "GB", listed: "1" });
+  const url = new URL(serviceLogHref(f, service, raw.ip), "http://argus.test");
+  assert.equal(url.pathname, "/events");
+  const filters = parseJournalParams(url.searchParams);
+  assert.equal(filters.range, "1h");
+  assert.deepEqual(parseQuery(filters.q), [
+    { field: "clientip", op: "=", value: ip, negate: false },
+    { field: "node", op: "=", value: service, negate: false, quoted: true },
+  ]);
 });
 
 test("reject ambiguous icons, overlong fields and invisible controls, strip metadata on deletion", () => {

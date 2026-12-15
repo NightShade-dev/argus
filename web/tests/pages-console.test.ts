@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { installNextMocks, isRedirect, loadAuth } from "./_next-mock";
 import { html, pageText, stripTags } from "./_render";
+import { isBlindIncident } from "../src/lib/blind";
 
 // RO-пользователь панелей читается при загрузке lib/dashboards — окружение до require страниц.
 process.env.CLICKHOUSE_RO_USER = "argus_ro";
@@ -232,6 +233,57 @@ test("инциденты: пусто с фильтрами и без; верди
 
 /* ===== Карточка инцидента ===== */
 
+test("карточка: пометка IP видна лишь команде разбора и остаётся вне досье и контекста", async (t) => {
+  const id = Array.from({ length: 100 }, (_, i) => `INC-${i + 1}`).find(isBlindIncident)!;
+  const summary = "Репутация IP · проверено событий 1 из 1";
+  const row = incidentRow({ incident_id: id, actor_name: "::ffff:192.0.2.1", enrichment: [summary] });
+  t.mock.method(mocks.queries, "incidentGet", async () => row);
+  const agent = t.mock.method(mocks.queries, "agentVerdictsFor", async () => []);
+  const analysis = t.mock.method(mocks.queries, "verdictGet", async () => null);
+  t.mock.method(mocks.queries, "incidentComments", async () => [{ author: "agent:test", body: "Скрытый вердикт", created_at: NOW }]);
+  const lookedUp: (string | null)[] = [];
+  routes.push({ when: (sql) => sql.includes("console_ip_profiles"), rows: (params) => {
+    lookedUp.push(params.get("param_i0"));
+    return [{ ip: "192.0.2.1", icon: "office", display: "Офис Севера", tags: ["Филиал"] }];
+  } });
+  for (const [user, role] of [["analyst1", "analyst"], ["admin", "admin"], ["viewer1", "viewer"]] as const) {
+    mocks.jar.clear();
+    await auth.createSession(user, role);
+    const markup = html(await incident.default(props({ id })) as React.ReactNode);
+    const who = /<section aria-label="Кто, где, когда"[^>]*>[\s\S]*?<\/section>/.exec(markup)?.[0];
+    assert.ok(who);
+    assert.match(who, /href="\/actors\/by-alias\?v=%3A%3Affff%3A192\.0\.2\.1"/);
+    assert.doesNotMatch(who, /События с IP/);
+    assert.ok(markup.includes(summary));
+    assert.doesNotMatch(markup.replace(who, ""), /Офис Севера|Филиал|Скрытый вердикт/);
+    if (role === "viewer") {
+      assert.doesNotMatch(who, /Карточка IP|Пометка оператора|Офис Севера|Филиал/);
+    } else {
+      assert.match(who, /href="\/network\?ip=192\.0\.2\.1"/);
+      assert.match(who, /title="Пометка оператора"/);
+      assert.match(stripTags(who), /Офис Севера Филиал/);
+    }
+  }
+  assert.deepEqual(lookedUp, ["192.0.2.1", "192.0.2.1"]);
+  for (const query of fetched.filter((sql) => sql.includes("console_ip_"))) {
+    assert.match(query, /SELECT ip, display, icon, tags FROM console_ip_profiles/);
+  }
+  assert.equal(analysis.mock.callCount() + agent.mock.callCount(), 0);
+});
+
+test("карточка: логин и неизвестный клиент HTTP не требуют запроса профиля IP", async (t) => {
+  await auth.createSession("analyst1", "analyst");
+  let actor = "operator";
+  t.mock.method(mocks.queries, "incidentGet", async () => incidentRow({ rule_id: "a41c-net-082", actor_name: actor }));
+  const who = async () => /<section aria-label="Кто, где, когда"[^>]*>[\s\S]*?<\/section>/.exec(
+    html(await incident.default(props({ id: "INC-7" })) as React.ReactNode),
+  )![0];
+  assert.match(await who(), /href="\/actors\/by-alias\?v=operator"/);
+  actor = "-";
+  assert.doesNotMatch(await who(), /by-alias|Карточка IP|События с IP/);
+  assert.ok(!fetched.some((sql) => sql.includes("console_ip_")));
+});
+
 test("карточка: аналитик видит цепочку, похожие, кандидата на блокировку и отработку; наблюдатель — только чтение", async () => {
   mocks.queries.incidentGet = async (id) => (id === "INC-7" ? incidentRow() : null);
   mocks.queries.incidentStateHistory = async () => [{ event_id: "e1", revision: 1, changed_at: NOW, actor: "analyst1", kind: "take", status: "in_progress", owner: "analyst1", reason: "" }];
@@ -252,7 +304,7 @@ test("карточка: аналитик видит цепочку, похожи
   assert.match(text, /Реагирование/);
   assert.match(text, /Блокировка адреса/);
   assert.match(text, /автоблокировка включена/);
-  assert.match(text, /Кто 203\.0\.113\.5 Где bastion Когда/, "блок «кто / где / когда» под заголовком");
+  assert.match(text, /Кто 203\.0\.113\.5 Карточка IP Где bastion Когда/, "блок «кто / где / когда» под заголовком");
   assert.match(text, /198\.51\.100\.9/, "активная блокировка движка");
   assert.match(text, /Разбор агентом/);
   assert.match(text, /нужен человек/);

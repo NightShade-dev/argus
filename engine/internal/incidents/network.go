@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/devitex-soft/argus/engine/internal/model"
+	"github.com/devitex-soft/argus/engine/internal/registry"
 )
 
 // Считаем события, а не разные адреса: запросы с одного IP могут иметь
@@ -85,15 +86,71 @@ func networkSummary(events []*model.Event) string {
 	return n.line()
 }
 
+// Keep a human-readable basis after the events have left memory. No
+// attacker-controlled input (including User-Agent, path, request ID or
+// engagement reference) is copied into these persistent lines.
+const signalPrefix = "Основание правила · "
+
+func (inc *Incident) ruleSignal() string {
+	var reason string
+	switch inc.RuleID {
+	case "a41c-net-079":
+		reason = "В начале User-Agent указан продукт artex-enrich с версией. Заголовок задаёт клиент, принадлежность запроса к ARTEX не подтверждена."
+	case "a41c-net-080":
+		reason = "Клиент Norma получил ответы 401, 403 или 404 на разных путях. Библиотека используется и вне ARTEX."
+	case "a41c-net-081":
+		reason = "Один адрес получил ответы 401, 403 или 404 с несколькими семействами HTTP-клиентов. Учитывайте общий выход через NAT."
+	case "a41c-net-082":
+		reason = "User-Agent содержит метку ARTEX-Assessment. Сверьте ID запроса, источник, сервис, время UTC, метод и путь с независимой записью работ. Заголовок не подтверждает разрешение."
+	case "a41c-file-091":
+		reason = "Успешная запись или создание файла с префиксом artex-probe- и пятизначным номером. Проверьте владельца операции и согласованные работы."
+	default:
+		return ""
+	}
+	if shipped, ok := registry.LookupRule(inc.RuleID); !ok || shipped.Title != inc.RuleTitle {
+		return ""
+	}
+	if inc.RuleID == "a41c-file-091" {
+		return signalPrefix + reason
+	}
+	var allow, deny, challenge, success, failure, other int
+	for _, ev := range inc.Events {
+		if ev == nil {
+			continue
+		}
+		waf := ev.Action == "http.request" || ev.Action == "http.attack"
+		switch {
+		case waf && ev.Outcome == "allow":
+			allow++
+		case waf && ev.Outcome == "deny":
+			deny++
+		case waf && ev.Outcome == "challenge":
+			challenge++
+		case ev.Action == "proxy.access" && ev.Outcome == "success":
+			success++
+		case ev.Action == "proxy.access" && ev.Outcome == "failure":
+			failure++
+		default:
+			other++
+		}
+	}
+	return fmt.Sprintf("%s%s В текущем окне WAF пропустил %d, отклонил %d, запросил проверку %d. Прокси сообщил об успехе %d, об отказе %d. Прочие исходы %d.",
+		signalPrefix, reason, allow, deny, challenge, success, failure, other)
+}
+
 // При склейке меняется окно событий. Заменяем только свою сводку, сохраняя
 // снимки обогащения правила и не меняя срез ранее запланированного разбора.
-func (inc *Incident) refreshNetwork() {
+func (inc *Incident) refreshContext() {
 	var lines []string
+	if signal := inc.ruleSignal(); signal != "" {
+		lines = append(lines, signal)
+	}
 	if summary := networkSummary(inc.Events); summary != "" {
 		lines = append(lines, summary)
 	}
+	lines = append(lines, eventMeasurements(inc.Events)...)
 	for _, line := range inc.Enrichment {
-		if !strings.HasPrefix(line, NetworkPrefix) {
+		if !strings.HasPrefix(line, NetworkPrefix) && !strings.HasPrefix(line, signalPrefix) && !strings.HasPrefix(line, measurementPrefix) {
 			lines = append(lines, line)
 		}
 	}

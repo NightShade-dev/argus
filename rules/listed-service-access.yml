@@ -9,14 +9,14 @@ tags: [argus.ip_reputation]
 detection:
   selection:
     "action, outcome": ["proxy.access|success", "http.attack|allow", "http.request|allow"]
-    src.ip|regex: '^.+$'
+    http.client_ip|regex: '^.+$'
     attrs.src_ip_reputation: listed
     attrs.src_ip_rep_source: [local, drop]
   threshold:
     kind: count
     count: 1
     window: 15m
-    group_by: src.ip, node
+    group_by: http.client_ip, node
   condition: selection and threshold
 
 analyst:

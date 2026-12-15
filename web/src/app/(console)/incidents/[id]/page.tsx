@@ -5,6 +5,9 @@ import { CheckCheck, EyeOff, ListTree } from "lucide-react";
 import { ResponseLog } from "@/components/console/response-log";
 import { ChainTable } from "@/components/console/chain-table";
 import { Copyable } from "@/components/console/copyable";
+import { IpMarker } from "@/components/console/ip-marker";
+import { ipMarks } from "@/lib/ip-profiles";
+import { profileIp } from "@/lib/shared/ip-profile";
 import { searchHref } from "@/lib/shared/search-href";
 import { Ago } from "@/components/console/ago";
 import { Empty, Led, PageHeader, Panel } from "@/components/console/panel";
@@ -40,6 +43,7 @@ import { blindComments, hideVerdicts } from "@/lib/blind";
 export const dynamic = "force-dynamic";
 
 const ID_RE = /^INC-\d{1,9}$/;
+const HTTP_CLIENT_RULES = new Set(["a41c-net-078", "a41c-net-079", "a41c-net-080", "a41c-net-081", "a41c-net-082"]);
 
 export async function generateMetadata({ params }: PageProps<"/incidents/[id]">): Promise<Metadata> {
   const { id } = await params;
@@ -63,12 +67,15 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
   }
   const inc = r.data;
   if (!inc) notFound();
+  const actor = inc.rule_id === "a41c-net-082" && inc.actor_name === "-" ? "" : inc.actor_name;
+  const actorIp = profileIp(actor);
+  const profileAddress = session.kind === "console" && canEdit ? actorIp : null;
 
   // Слепая выборка: до завершения консоль не показывает вердикт агента и анализ
   // модели — ответ человека должен быть независим от них. Не запрашиваем вовсе,
   // чтобы ничего не утекло в разметку страницы.
   const blind = hideVerdicts(inc);
-  const [vr, ur, rr, cr, hr, fr, tr, ar] = await Promise.all([
+  const [vr, ur, rr, cr, hr, fr, tr, ar, mr] = await Promise.all([
     safeQuery(() => blind ? Promise.resolve(null) : verdictGet(id)),
     safeQuery(() => session.role === "admin" ? listUsers() : Promise.resolve([])),
     safeQuery(() => responseLog({ incidentId: id, limit: 20 })),
@@ -77,7 +84,9 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
     safeQuery(() => incidentFirstResponse(id)),
     safeQuery(() => triageVerdictClaim(id)),
     safeQuery(() => blind ? Promise.resolve([]) : agentVerdictsFor(id)),
+    safeQuery(() => profileAddress ? ipMarks([profileAddress]) : Promise.resolve([])),
   ]);
+  const actorMark = mr.ok ? mr.data.find((mark) => mark.ip === profileAddress) : undefined;
   const triageClaim = tr.ok ? tr.data : null;
   const agentVerdicts = ar.ok ? ar.data : [];
   const verdict = vr.ok ? vr.data : null;
@@ -87,7 +96,7 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
   const comments = cr.ok ? (blind ? blindComments(cr.data) : cr.data) : [];
   const changes = hr.ok ? hr.data : [];
   const firstResponse = fr.ok ? fr.data : null;
-  const missing = [!vr.ok && "анализ модели", !ur.ok && "список сотрудников", !rr.ok && "журнал реагирования", !cr.ok && "записи команды", !hr.ok && "история изменений", !fr.ok && "время первой реакции", !ar.ok && "вердикты агента"].filter(Boolean);
+  const missing = [!vr.ok && "анализ модели", !ur.ok && "список сотрудников", !rr.ok && "журнал реагирования", !cr.ok && "записи команды", !hr.ok && "история изменений", !fr.ok && "время первой реакции", !ar.ok && "вердикты агента", !mr.ok && "пометку IP"].filter(Boolean);
 
   const techniques = incidentTechniques(inc.tags);
   const tags = plainTags(inc.tags);
@@ -120,6 +129,10 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
     journal.set("to", toDtParam(lastMs + 5 * 60_000));
   }
   const journalHref = `/events?${journal}`;
+  // Для HTTP субъект инцидента — адрес клиента, но actor.name исходного события может быть логином.
+  const clientEvents = actorIp && HTTP_CLIENT_RULES.has(inc.rule_id)
+    ? new URLSearchParams(journal) : null;
+  clientEvents?.set("q", `clientip:${actorIp}`);
   const sameDay = formatTs(inc.first_ts, "date") === formatTs(inc.last_ts, "date");
   const span = formatTs(inc.first_ts) === formatTs(inc.last_ts) ? `${formatTs(inc.first_ts, "time")} UTC, ${formatWhen(inc.first_ts, now).split(",")[0]}`
     : sameDay ? `${formatTs(inc.first_ts, "time")} – ${formatTs(inc.last_ts, "time")} UTC, ${formatWhen(inc.first_ts, now).split(",")[0]}`
@@ -154,7 +167,16 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
 
       <section aria-label="Кто, где, когда" className="win p-4">
         <dl className="grid gap-x-8 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Fact label="Кто">{inc.actor_name ? <Copyable value={inc.actor_name} href={searchHref.actor(inc.actor_name)} label="Субъект" /> : <span className="text-muted-foreground">не определён</span>}</Fact>
+          <Fact label="Кто">
+            {actor ? <Copyable value={actor} href={searchHref.actor(actor)} label="Субъект" /> : <span className="text-muted-foreground">не определён</span>}
+            {actorMark && <div className="mt-1"><IpMarker mark={actorMark} /></div>}
+            {(profileAddress || clientEvents) && (
+              <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[13px] text-[var(--ring)]">
+                {profileAddress && <Link prefetch={false} href={`/network?ip=${encodeURIComponent(profileAddress)}`} className="hover:underline">Карточка IP</Link>}
+                {clientEvents && <Link prefetch={false} href={`/events?${clientEvents}`} className="hover:underline">События с IP</Link>}
+              </div>
+            )}
+          </Fact>
           <Fact label="Где">{inc.node ? <Copyable value={inc.node} href={searchHref.node(inc.node)} label="Узел" /> : <span className="text-muted-foreground">не определено</span>}</Fact>
           <Fact label="Когда"><span title={formatTs(inc.first_ts)}>{formatWhen(inc.first_ts, now)} UTC</span> <span className="text-muted-foreground">· <Ago ts={inc.first_ts} now={now} /></span></Fact>
           <Fact label="Источник">{inc.sources.length ? inc.sources.join(", ") : <span className="text-muted-foreground">—</span>}</Fact>

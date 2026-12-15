@@ -1,0 +1,24 @@
+# GTIG наблюдала имена файлов с пятизначным номером. На QNAP mkdir
+# нормализуется в file.create, но к файлам в данном правиле не относится.
+title: "Записан файл с именем, характерным для проверок ARTEX"
+id: a41c-file-091
+level: high
+tags: [argus.artex]
+
+detection:
+  selection:
+    action: [file.create, file.write]
+    outcome: success
+    node|regex: '\S'
+    object|regex: '(?i)(^|[/\\])artex-probe-[0-9]{5}(\.[a-z0-9_-]{1,16}){0,3}$'
+  filter:
+    attrs.qnap_action: mkdir
+  threshold:
+    kind: count
+    count: 1
+    window: 15m
+    group_by: node, actor.name
+  condition: selection and not filter and threshold
+
+analyst:
+  profile: on-prem-strict

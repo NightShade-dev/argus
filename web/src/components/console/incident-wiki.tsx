@@ -17,7 +17,7 @@ export function IncidentWiki({ id, markdown, canEdit, blind = false }: { id: str
     {canEdit && <div className="mb-5"><CommentForm incidentId={id} /></div>}
     {empty
       ? <Empty icon={NotebookPen} title="Записей пока нет" hint="Здесь появятся выводы модели и записи команды по этому инциденту." />
-      : <MarkdownBody className="c-well max-h-[75vh] space-y-3 overflow-auto p-4 text-sm leading-relaxed break-words" label="Досье в Markdown">{markdown}</MarkdownBody>}
+      : <MarkdownBody linkIps className="c-well max-h-[75vh] space-y-3 overflow-auto p-4 text-sm leading-relaxed break-words" label="Досье в Markdown">{markdown}</MarkdownBody>}
     {canEdit && !blind && <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-4"><ReanalyzeButton incidentId={id} /></div>}
   </Panel>;
 }

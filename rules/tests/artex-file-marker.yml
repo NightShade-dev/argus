@@ -1,0 +1,5 @@
+rule: a41c-file-091
+fixture: fixtures/events/artex.ndjson
+expect_incidents: 1
+expect_actor: "files.example|lab-user"
+min_events: 2

@@ -5,6 +5,41 @@ import { applyAllMigrations, ch, liveSkip as skip, serializeLiveFile } from "./_
 
 serializeLiveFile({ before, after });
 
+test("Network → журнал: все записи одного IP, отрицание сохраняет пустые и некорректные адреса", { skip }, async () => {
+  await applyAllMigrations();
+  const { parseNetworkParams, serviceLogHref } = await import("../src/lib/network");
+  const { journalQuery, parseJournalParams } = await import("../src/lib/shared/journal");
+  const { buildWhere } = await import("../src/lib/search");
+  const service = "svc-" + randomBytes(6).toString("hex") + " *& +.test";
+  const f = parseNetworkParams({ range: "1h", service });
+  const v4 = ["192.0.2.1", "::ffff:192.0.2.1", "::FFFF:c000:201"];
+  const v6 = ["2001:db8::1", "2001:0DB8:0000:0000:0000:0000:0000:0001"];
+  const missing = ["", "not-an-address"];
+  for (const ip of [...v4, ...v6, ...missing]) {
+    await ch().chCommand(`INSERT INTO events (ts, node, source, action, src_ip)
+      SELECT now() - INTERVAL 1 MINUTE, {node:String}, 'unit', 'proxy.access', {ip:String}`, { node: service, ip });
+  }
+  const check = async (q: string, expected: string[]) => {
+    const b = buildWhere({ index: "events", q, range: "1h", page: 1 });
+    assert.equal(b.error, null, q);
+    const rows = await ch().chQuery<{ src_ip: string }>(`SELECT src_ip FROM events WHERE ${b.where}`, b.params);
+    assert.deepEqual(rows.map((r) => r.src_ip).sort(), [...expected].sort(), q);
+  };
+  for (const ips of [v4, v6]) {
+    const url = new URL(serviceLogHref(f, service, ips[1]), "http://argus.test");
+    const filters = parseJournalParams(url.searchParams);
+    assert.equal(url.pathname, "/events");
+    assert.equal(filters.range, "1h");
+    const q = journalQuery(filters);
+    assert.ok(q.startsWith("clientip:" + ips[0] + " "), q);
+    await check(q, ips);
+    await check(q.replace("clientip:", "src:"), [ips[0]]);
+    const others = [...(ips === v4 ? v6 : v4), ...missing];
+    await check("-" + q, others);
+    await check(q.replace("clientip:", "clientip!="), others);
+  }
+});
+
 test("IP profiles: latest row, notes, discussion and soft deletion are independent", { skip }, async () => {
   await applyAllMigrations();
   const profiles = await import("../src/lib/ip-profiles");

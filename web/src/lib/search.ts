@@ -5,6 +5,7 @@ import "server-only";
 import { ClickHouseError, chQuery } from "./clickhouse";
 import { RANGES, type RangeKey } from "./shared/ranges";
 import { parseQuery, type Op, type Term } from "./shared/search-query";
+import { profileIp } from "./shared/ip-profile";
 import type { SeriesPoint } from "./queries";
 import { SEVERITY, type SeverityThresholds } from "./shared/severity";
 import { clampInt } from "./shared/limits";
@@ -13,7 +14,7 @@ import { wazuhEnabled } from "./integrations";
 import { queryFieldLabel as ql } from "./shared/query-fields";
 
 export type IndexKey = "alerts" | "events";
-type Kind = "text" | "exact" | "number" | "array" | "map" | "rule";
+type Kind = "text" | "exact" | "number" | "array" | "map" | "rule" | "clientip";
 type FieldDef = { col: string; kind: Kind; label: string; facet?: boolean };
 
 type IndexDef = {
@@ -89,6 +90,7 @@ export const INDEXES: Record<IndexKey, IndexDef> = {
       object: { col: "object", kind: "text", label: ql("events", "object") },
       node: { col: "node", kind: "exact", label: ql("events", "node"), facet: true },
       src: { col: "src_ip", kind: "exact", label: ql("events", "src"), facet: true },
+      clientip: { col: "src_ip", kind: "clientip", label: ql("events", "clientip") },
       dst: { col: "dst_ip", kind: "exact", label: ql("events", "dst") },
       sport: { col: "src_port", kind: "number", label: ql("events", "sport") },
       dport: { col: "dst_port", kind: "number", label: ql("events", "dport") },
@@ -311,7 +313,7 @@ function termCondition(def: IndexDef, t: Term, p: (v: string | number, type: str
   }
   // Маска — у значения без кавычек и у ~"…"; в обычных кавычках «*» буквальная
   // (точные фильтры MCP, фасеты). Старая маска в кавычках — подсказка, а не пустая выдача.
-  if (t.starInQuotes) {
+  if (t.starInQuotes && f.kind !== "clientip") {
     errors.push(`«${t.field}»: маска «*» в кавычках больше не работает — для маски уберите кавычки или напишите ${t.field}:~"${t.value}", для буквальной звёздочки — \\*`);
     return null;
   }
@@ -322,6 +324,16 @@ function termCondition(def: IndexDef, t: Term, p: (v: string | number, type: str
     return null;
   }
   switch (f.kind) {
+    case "clientip": {
+      const ip = profileIp(t.value);
+      if (!ip || t.mask) {
+        errors.push("Для clientip укажите один IPv4 или IPv6 без маски, порта и зоны");
+        return null;
+      }
+      // Без ifNull оба вида отрицания отбросили бы и записи без валидного IP.
+      const c = `ifNull(toIPv6OrNull(${f.col}) = toIPv6(${p(ip, "String")}), 0)`;
+      return t.op === "!=" ? `NOT (${c})` : c;
+    }
     case "number": {
       const num = Number(t.value);
       if (!Number.isFinite(num)) {

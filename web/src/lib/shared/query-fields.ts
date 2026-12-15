@@ -20,6 +20,7 @@ export const QUERY_FIELDS: Record<"events" | "alerts", QueryField[]> = {
     { field: "object", label: "объект", example: 'object:"/etc/passwd"' },
     { field: "node", label: "хост", example: "node:web-01" },
     { field: "src", label: "IP источника", example: "src:10.20.*" },
+    { field: "clientip", label: "IP клиента во всех формах записи, без маски", example: "clientip:192.0.2.1" },
     { field: "dst", label: "IP назначения", example: "dst:203.0.113.9" },
     { field: "sport", label: "порт источника", example: "sport:51515" },
     { field: "dport", label: "порт назначения", example: "dport:22" },

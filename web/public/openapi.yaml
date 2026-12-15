@@ -172,7 +172,10 @@ paths:
             enum: [alerts, events]
         - name: q
           in: query
-          description: Строка запроса на языке поиска, до 2000 символов (лишнее обрезается).
+          description: |
+            Строка запроса на языке поиска, до 2000 символов (лишнее обрезается).
+            Для events фильтр `clientip:192.0.2.1` сравнивает IP клиента с src_ip с учётом
+            эквивалентной записи IPv6 и IPv4-mapped. Допускается один адрес без маски.
           schema:
             type: string
             maxLength: 2000
@@ -274,7 +277,9 @@ paths:
           example: "2026-10-24 12:00:00|0"
         - name: q
           in: query
-          description: Строка запроса языка поиска, до 2000 символов.
+          description: |
+            Строка запроса языка поиска, до 2000 символов. Фильтр `clientip:192.0.2.1`
+            включает эквивалентные представления IP клиента, включая IPv4-mapped.
           schema:
             type: string
             maxLength: 2000

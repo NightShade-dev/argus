@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Replay recorded Sysmon telemetry through ARGUS offline. No attack runner.
+"""Replay recorded Sysmon telemetry or the ARTEX WAF exercise through ARGUS offline.
 
-Only the four pinned captures are accepted. Nothing from a capture is executed.
+Only pinned captures are accepted. Nothing from a capture is executed.
 The only files retained are a reduced, allowlisted event stream, the model
 inputs for rule hits (no labels) and aggregate counts with provenance.
 """
@@ -140,21 +140,29 @@ def prepare(directory, local):
     return summary
 
 
+def summary(directory, engine):
+    command = [engine, "rules", "test", "--dir", ROOT / "rules", "--replay",
+               directory / "events.ndjson", "--summary"]
+    return json.loads(subprocess.check_output(command, env={**os.environ, "ARGUS_SHIPPED_DIR": str(ROOT)}))
+
+
 def replay(directory, engine):
     decisions = directory / "decisions.jsonl"
     with decisions.open("xb") as output:
         subprocess.run([engine, "rules", "test", "--dir", ROOT / "rules", "--replay",
                         directory / "events.ndjson", "--decisions"], check=True, stdout=output,
                        env={**os.environ, "ARGUS_SHIPPED_DIR": str(ROOT)})
-    hits = {}
+    hits = summary(directory, engine)
+    for stats in hits.values():
+        stats.update(incidents=0, latest_snapshot_events=0)
     with decisions.open() as stream:
         for line in stream:
             row = json.loads(line)
             if row["origin"] != "replay":
                 raise ValueError("unexpected replay output")
-            stats = hits.setdefault(row["rule"], {"incidents": 0, "events": 0})
+            stats = hits[row["rule"]]
             stats["incidents"] += 1
-            stats["events"] += row["events"]
+            stats["latest_snapshot_events"] += row["events"]
     return hits
 
 
@@ -162,7 +170,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--input", type=Path, help="directory with the pinned files")
-    source.add_argument("--download", action="store_true", help="read the four public captures over HTTPS")
+    source.add_argument("--download", action="store_true", help="read pinned public data over HTTPS")
+    parser.add_argument("--artex", action="store_true", help="use two synthetic WAF exercise files instead of Sysmon")
     parser.add_argument("--engine", type=Path, required=True, help="local ARGUS engine binary")
     parser.add_argument("--output", type=Path, required=True, help="new directory outside the checkout")
     args = parser.parse_args()
@@ -174,7 +183,11 @@ def main():
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:
         dest = Path(temp) / "replay"
         dest.mkdir()
-        sources = prepare(dest, args.input)
+        if args.artex:
+            import artex_replay
+            sources = artex_replay.prepare(dest, args.input, args.engine.resolve(), summary)
+        else:
+            sources = prepare(dest, args.input)
         hits = replay(dest, args.engine.resolve())
         result = dict(origin="replay", human_labels=0, sources=sources, hits=hits)
         (dest / "manifest.json").write_text(json.dumps(result, indent=2) + "\n")

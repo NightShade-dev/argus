@@ -2,7 +2,7 @@
 # argus — обёртка над стеком, как на лендинге:
 #   argus init [--analyst PROFILE] [--with-wazuh|--without-wazuh] [--no-up]
 #                                              → .env (600) со всеми секретами + make up
-#   argus rules test [--replay FILE [--decisions]]           → тесты правил / replay
+#   argus rules test [--replay FILE [--decisions|--summary]] → тесты правил / replay
 #   argus rules list
 #   argus replay FILE.ndjson                   → залить события в коллектор
 #   argus status                               → здоровье сервисов

@@ -1,0 +1,22 @@
+# Маркер из отчёта WorkOS. Самодекларация клиента, даже если запрос отклонили.
+# Наличие строки в URL или тексте сообщения к этому признаку не относится.
+title: "Веб-сервис получил запрос с маркером ARTEX в User-Agent"
+id: a41c-net-079
+level: medium
+tags: [argus.artex]
+
+detection:
+  selection:
+    "action, source.class": ["http.request|waf", "http.attack|waf", "proxy.access|proxy"]
+    attrs.user_agent|regex: '(?i)^[\t ]*artex-enrich/[0-9]+(\.[0-9]+){1,3}([ \t].*)?$'
+    http.client_ip|regex: '^.+$'
+    node|regex: '\S'
+  threshold:
+    kind: count
+    count: 1
+    window: 15m
+    group_by: http.client_ip, node
+  condition: selection and threshold
+
+analyst:
+  profile: on-prem-strict

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowUpRight, Search } from "lucide-react";
 import { IpEditor, IpCommentForm } from "@/components/console/ip-forms";
+import { IpText } from "@/components/console/ip-text";
 import { IpMarker } from "@/components/console/ip-marker";
 import { PageHeader, Panel, StatTile, Empty } from "@/components/console/panel";
 import { RangePicker } from "@/components/console/range-picker";
@@ -76,7 +77,7 @@ async function Profile({ ip, admin, range }: { ip: string; admin: boolean; range
           <ol className="mt-3 max-h-80 space-y-3 overflow-auto">
             {history.data.map((c) => <li key={c.comment_id} className="border-t border-border pt-3">
               <div className={hint}><bdi>{c.author}</bdi> · {formatTs(c.created_at)}</div>
-              <p className="mt-1 whitespace-pre-wrap break-words text-sm">{c.body}</p>
+              <p className="mt-1 whitespace-pre-wrap break-words text-sm"><IpText>{c.body}</IpText></p>
             </li>)}
             {history.data.length === 50 && <li className={hint}>Показаны последние 50 комментариев.</li>}
           </ol>
@@ -179,7 +180,7 @@ async function AddressList({ f, rows, readMarks }: { f: NetworkFilters; rows: Tr
               <TableCell>{fmtNum(r.listed)}{Number(r.listed) > 0 && <div className={hint}>Прошли {fmtNum(r.passed)}</div>}</TableCell>
               <TableCell>
                 {formatTs(r.last_ts, "short")}
-                {ip && <div><Link className={link + " inline-flex items-center gap-1 text-xs"} href={serviceLogHref(f, r.service, r.latest_ip)} title={"Как в последней записи · " + r.latest_ip}>В журнал <ArrowUpRight aria-hidden className="size-3" /></Link></div>}
+                {ip && <div><Link className={link + " inline-flex items-center gap-1 text-xs"} href={serviceLogHref(f, r.service, ip)} title={"Адрес в последней записи · " + r.latest_ip}>События с IP <ArrowUpRight aria-hidden className="size-3" /></Link></div>}
               </TableCell>
             </TableRow>
           );

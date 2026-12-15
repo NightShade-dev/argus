@@ -1,12 +1,13 @@
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { rehypeIpLinks } from "./ip-text";
 
 /** Markdown из хранилища (досье, комментарии, вердикты агента): HTML не
  *  рендерится, картинки не грузятся, ссылки — в новой вкладке без referrer. */
-export function MarkdownBody({ children, className, label }: { children: string; className?: string; label?: string }) {
+export function MarkdownBody({ children, className, label, linkIps = false }: { children: string; className?: string; label?: string; linkIps?: boolean }) {
   return (
     <article className={className} aria-label={label}>
-      <Markdown remarkPlugins={[remarkGfm]} skipHtml components={{
+      <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={linkIps ? [rehypeIpLinks] : []} skipHtml components={{
         h1: ({ children }) => <h2 className="text-xl font-semibold text-foreground">{children}</h2>,
         h2: ({ children }) => <h3 className="mt-5 border-t border-border pt-3 text-base font-semibold text-foreground">{children}</h3>,
         h3: ({ children }) => <h4 className="mt-3 font-semibold text-foreground">{children}</h4>,

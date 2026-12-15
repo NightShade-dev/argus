@@ -3,11 +3,14 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/devitex-soft/argus/engine/internal/incidents"
 	"github.com/devitex-soft/argus/engine/internal/model"
@@ -28,6 +31,57 @@ dedupe: 30m
 
 func retryEvents() []*model.Event {
 	return []*model.Event{{TS: "2026-09-10 10:00:00.000", SourceClass: "storage", Action: "disk.failure", Node: "nas"}}
+}
+
+// SELECT остаётся доступен, а INSERT инцидентов не проходит. Новые порции
+// не должны бесконечно накапливаться за пределами буфера кандидатов.
+func TestPendingWritesPausePollAndResumeAtSameCursor(t *testing.T) {
+	f := newFakeCH(t)
+	e := testEngine(t, f, rulesDirWith(t, map[string]string{"disk.yml": retryRule}), respond.Config{}, "s", "s")
+	e.bufferMax = 1
+	f.fail["incidents"] = true
+	e.cycle(t.Context(), e.current(), retryEvents())
+	cursor := store.StartCursor(time.Now().Add(-time.Minute))
+	cursor.Seen[7] = struct{}{}
+	var pages int
+	count := func([]*model.Event) { pages++ }
+	for range 3 {
+		got, err := e.pollEvents(t.Context(), cursor, count)
+		if err == nil || !reflect.DeepEqual(got, cursor) || pages != 0 || len(e.pendingWrites) != 1 || len(e.sched.queue) != 0 {
+			t.Fatalf("poll advanced during write outage: %v, %v, pages %d, pending %d", got, err, pages, len(e.pendingWrites))
+		}
+	}
+	_, metrics := do(t, e.handler(), http.MethodGet, "/metrics", e.mtoken, "")
+	if !strings.Contains(metrics, "argus_engine_pending_incident_writes 1\n") {
+		t.Fatal("pending incident missing from metrics")
+	}
+	f.mu.Lock()
+	f.fail["incidents"] = false
+	f.mu.Unlock()
+	if _, err := e.pollEvents(t.Context(), cursor, count); err != nil || pages == 0 {
+		t.Fatalf("poll did not resume: %v, pages %d", err, pages)
+	}
+	if len(f.rows("incidents")) != 1 || len(e.pendingWrites) != 0 || len(e.sched.queue) != 1 {
+		t.Fatal("expected one confirmed incident and one analysis after recovery")
+	}
+	_, metrics = do(t, e.handler(), http.MethodGet, "/metrics", e.mtoken, "")
+	if !strings.Contains(metrics, "argus_engine_pending_incident_writes 0\n") {
+		t.Fatal("pending incident metric did not recover")
+	}
+}
+
+func TestPendingSnapshotsBoundedEvenWhenBufferUnlimited(t *testing.T) {
+	e := &engine{pendingWrites: make(map[string]incidentWrite)}
+	for id := range pendingIncidentHighWater {
+		e.pendingWrites[fmt.Sprint(id)] = incidentWrite{inc: &incidents.Incident{}}
+	}
+	if !e.incidentBacklogFull() {
+		t.Fatal("queue of distinct incidents can grow without limit")
+	}
+	delete(e.pendingWrites, "0")
+	if e.incidentBacklogFull() {
+		t.Fatal("poll still paused below the high-water mark")
+	}
 }
 
 func TestIncidentRetryAfterWriteFailure(t *testing.T) {

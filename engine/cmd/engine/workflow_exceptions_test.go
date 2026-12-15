@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/devitex-soft/argus/engine/internal/model"
 	"github.com/devitex-soft/argus/engine/internal/respond"
@@ -106,8 +107,103 @@ func TestWorkflowCloseDuringExceptionRead(t *testing.T) {
 	f.mu.Unlock()
 	unblock()
 	<-done
+	// Завершившийся поздно пустой SELECT не должен стереть подтверждение
+	// исключения, даже если следующий SELECT завершится ошибкой.
+	f.mu.Lock()
+	f.selects["FROM rule_exceptions"] = "Code: 159. DB::Exception: timeout"
+	f.mu.Unlock()
+	e.cycle(ctx, e.current(), []*model.Event{&next})
+	f.mu.Lock()
+	f.selects["FROM rule_exceptions"] = `{"rule_id":"test-disk","field":"node","value":"nas"}`
+	f.mu.Unlock()
 	e.cycle(ctx, e.current(), nil)
 	if rows := f.rows("incidents"); len(rows) != 1 {
 		t.Fatalf("stale snapshot reopened excluded incident: %v", rows)
+	}
+}
+
+// Закрытие подтверждено до начала цикла. Ошибка чтения исключений не должна
+// ни открыть инцидент повторно, ни скрыть событие другого узла.
+func TestWorkflowExceptionReadFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name, failure string
+		unconfirmed   bool
+	}{
+		{"confirmed", "Code: 159. DB::Exception: timeout", false},
+		{"unconfirmed", "Code: 159. DB::Exception: timeout", true},
+		{"incomplete", `{"rule_id":"test-disk","field":"node","value":"other"}` + "\n" + `{"rule_id":`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFakeCH(t)
+			e := testEngine(t, f, rulesDirWith(t, map[string]string{"disk.yml": retryRule}), respond.Config{}, "s", "s")
+			ctx := context.Background()
+			buf := retryEvents()
+			e.cycle(ctx, e.current(), buf)
+			f.mu.Lock()
+			f.selects["FROM incidents_current WHERE incident_id ="] = `{"incident_id":"INC-1","rule_id":"test-disk","status":"in_progress","owner":"operator","tags":["ops.storage"],"last_ts":"2026-09-10 10:00:00.000"}`
+			f.selects["max(revision)"] = `{"revision":"1"}`
+			f.fail["rule_exceptions"] = tc.unconfirmed
+			f.mu.Unlock()
+			code, resp := do(t, e.handler(), http.MethodPost, "/incidents/INC-1/workflow", e.token, closeWithException)
+			if code != http.StatusOK || (len(f.rows("rule_exceptions")) == 0) != tc.unconfirmed {
+				t.Fatalf("HTTP %d: %s", code, resp)
+			}
+			f.mu.Lock()
+			f.selects["FROM incidents_current WHERE incident_id IN"] = `{"incident_id":"INC-1","status":"false_positive","owner":"operator","last_ts":"2026-09-10 10:00:00.000","event_count":1}`
+			f.selects["FROM rule_exceptions"] = tc.failure
+			f.mu.Unlock()
+			next := *buf[0]
+			next.TS = "2026-09-10 10:01:00.000"
+			other := next
+			other.Node = "other"
+			e.cycle(ctx, e.current(), []*model.Event{&next, &other})
+			want := 2
+			if tc.unconfirmed {
+				want++
+			}
+			rows := f.rows("incidents")
+			if len(rows) != want || e.m.incidentsCreated.Load() != int64(want) || len(e.sched.queue) != want || !strings.Contains(strings.Join(rows, "\n"), `"node":"other"`) {
+				t.Fatalf("expected %d incidents including other node, got %v", want, rows)
+			}
+			if tc.unconfirmed {
+				return
+			}
+			e.cycle(ctx, e.current(), []*model.Event{&next})
+			if len(f.rows("incidents")) != want {
+				t.Fatal("second failed read dropped the exception")
+			}
+			// После восстановления полная пустая выборка отзывает исключение.
+			f.mu.Lock()
+			delete(f.selects, "FROM rule_exceptions")
+			f.mu.Unlock()
+			e.cycle(ctx, e.current(), []*model.Event{&next})
+			if len(f.rows("incidents")) != want+1 {
+				t.Fatal("revoked exception still suppressed detections")
+			}
+		})
+	}
+}
+
+func TestWorkflowExceptionFallbackExpires(t *testing.T) {
+	f := newFakeCH(t)
+	e := testEngine(t, f, rulesDirWith(t, map[string]string{"disk.yml": retryRule}), respond.Config{}, "s", "s")
+	ctx := context.Background()
+	f.selects["FROM rule_exceptions"] = `{"rule_id":"test-disk","field":"node","value":"nas"}`
+	e.cycle(ctx, e.current(), retryEvents())
+	f.mu.Lock()
+	f.selects["FROM rule_exceptions"] = "Code: 159. DB::Exception: timeout"
+	f.mu.Unlock()
+	e.cycle(ctx, e.current(), retryEvents())
+	if len(f.rows("incidents")) != 0 {
+		t.Fatal("lost the most recent complete snapshot")
+	}
+	e.workflowMu.Lock()
+	for k := range e.confirmedExceptions {
+		e.confirmedExceptions[k] = time.Now().Add(-exceptionFallbackTTL)
+	}
+	e.workflowMu.Unlock()
+	e.cycle(ctx, e.current(), retryEvents())
+	if len(f.rows("incidents")) != 1 || len(e.confirmedExceptions) != 0 {
+		t.Fatal("expired exception survived a prolonged outage")
 	}
 }

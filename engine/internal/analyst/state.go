@@ -231,11 +231,19 @@ func ipPort(s string) (net.IP, string, bool) {
 // измерение — число и единица из knownUnits; одно слово — учётка
 // (псевдоним); прочее — только тип и известное расширение.
 func (p *Pseudonyms) Detail(s string) string {
+	return p.eventDetail("", s)
+}
+
+func (p *Pseudonyms) eventDetail(action, s string) string {
 	s = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(s), "…"))
 	if s == "" {
 		return ""
 	}
-	if m := measureRe.FindStringSubmatch(s); m != nil && knownUnits[m[3]] {
+	// У файлов и HTTP-запросов «314159 count» может быть частью имени
+	// или URI. Берём действие до замены неизвестных значений на [action].
+	family, _, _ := strings.Cut(strings.ToLower(action), ".")
+	object := family == "file" || family == "http" || family == "proxy"
+	if m := measureRe.FindStringSubmatch(s); !object && m != nil && knownUnits[m[3]] {
 		if _, err := strconv.ParseFloat(m[2], 64); err == nil {
 			obj := ""
 			if m[1] != "" {
@@ -310,7 +318,7 @@ func (p *Pseudonyms) chainLine(line string) (string, bool) {
 		return "", false
 	}
 	return fmt.Sprintf("%s%s  %s  %s  %s", p.clockPrefix(string(r[:8])), Source(f[0]), p.Host(strings.TrimSuffix(f[1], "…")),
-		Action(f[2]), p.Detail(f[3])), true
+		Action(f[2]), p.eventDetail(f[2], f[3])), true
 }
 
 var (
@@ -343,7 +351,7 @@ func (p *Pseudonyms) enrichLine(line string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	return fmt.Sprintf("  %s%s  %s  %s", p.clockPrefix(string(r[2:10])), Source(f[0]), Action(f[1]), p.Detail(f[2])), true
+	return fmt.Sprintf("  %s%s  %s  %s", p.clockPrefix(string(r[2:10])), Source(f[0]), Action(f[1]), p.eventDetail(f[1], f[2])), true
 }
 
 // Source, Action — значение из постоянного реестра поставляемого набора

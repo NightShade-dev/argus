@@ -62,3 +62,29 @@ func TestDecisionPreservesTelemetryMeasurements(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyTypedObjectMeasurementsSurvivePersistence(t *testing.T) {
+	now := time.Date(2026, 12, 1, 14, 0, 0, 0, time.UTC)
+	for _, action := range []string{"file.access", "file.write", "http.request", "proxy.access"} {
+		ev := &model.Event{TS: model.FormatTS(now), Action: action, Object: "/records/secret 314159 count", Unit: "percent", Value: 91.5}
+		created, _, _ := incidents.NewRegistry(0, nil).Apply([]eval.Detection{{
+			Rule: &rules.Rule{ID: "test-object", Level: "medium"}, Key: "test", First: now, Last: now, Events: []*model.Event{ev},
+		}}, now)
+		inc := created[0]
+		live := LayaState(inc)
+		inc.Events = nil
+		if after := LayaState(inc); after != live {
+			t.Fatal("measurement changed after persistence")
+		}
+		for _, data := range []string{live, DecisionState(inc)} {
+			if strings.Contains(data, "314159") || strings.Contains(data, "secret") || strings.Count(data, "91.5 percent") != 1 {
+				t.Fatalf("%s: %q", action, data)
+			}
+		}
+		for _, s := range []string{"NaN percent", "Inf count", "1 percent\nbad", "-1.0 seconds", "1 count secret", "2 unknown", "1  bytes", "0xap1 count"} {
+			if _, ok := incidents.EventMeasurement("Измерение события · " + s); ok {
+				t.Errorf("accepted %q", s)
+			}
+		}
+	}
+}

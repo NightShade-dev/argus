@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import recorded_replay as replay
+import artex_replay as artex
 
 
 def event():
@@ -83,8 +84,61 @@ class ReplayTest(unittest.TestCase):
                 self.assertIn("ARGUS_SHIPPED_DIR", env)
                 for n in (1, 3):
                     stdout.write(json.dumps(dict(origin="replay", rule="unit", events=n)).encode() + b"\n")
-            with patch.object(replay.subprocess, "run", run):
-                self.assertEqual(replay.replay(directory, "engine"), {"unit": {"incidents": 2, "events": 4}})
+            with patch.object(replay.subprocess, "run", run), patch.object(
+                    replay.subprocess, "check_output", return_value=b'{"unit":{"events":7,"windows":3}}') as summary:
+                self.assertEqual(replay.replay(directory, "engine"),
+                                 {"unit": {"incidents": 2, "events": 7, "windows": 3, "latest_snapshot_events": 4}})
+                self.assertIn("--summary", summary.call_args.args[0])
+
+
+class AssessmentTest(unittest.TestCase):
+    def setUp(self):
+        self.details = dict(request_id="edge-5", method="GET", target="/notes")
+        self.row = dict(self.details, source="edge", origin="https://example.test", action="Challenge",
+                        user_agent=None, time="2026-12-01T10:00:00Z")
+        self.plan = dict(source="edge", origin="https://example.test", start_utc=self.row["time"],
+                         end_utc="2026-12-01T10:30:00Z", requests=[self.details])
+
+    def test_digest_required_for_both_offline_and_downloaded_data(self):
+        for name in artex.FILES:
+            with tempfile.TemporaryDirectory() as tmp:
+                Path(tmp, name).write_bytes(b"[]")
+                with self.assertRaises(ValueError):
+                    artex.load(name, Path(tmp))
+            with patch.object(artex, "urlopen", return_value=BytesIO(b"{}")) as fetch:
+                with self.assertRaises(ValueError):
+                    artex.load(name, None)
+                self.assertEqual(fetch.call_args.args[0], artex.BASE + name)
+
+    def test_neither_agent_nor_ip_is_invented_for_a_challenge(self):
+        event = artex.normalized(self.row)
+        self.assertEqual(event["outcome"], "challenge")
+        self.assertEqual(event["attrs"], {})
+        self.assertNotIn("src_ip", event)
+        self.assertEqual(event["node"], "example.test")
+        self.assertEqual(event["session_id"], "edge-5")
+        self.assertEqual(artex.normalized(dict(self.row, action="Block"))["outcome"], "deny")
+        self.assertEqual(artex.normalized(dict(self.row, action="Allow"))["outcome"], "allow")
+        result = artex.comparison(self.plan, [self.row], [])
+        self.assertEqual(result["without_marker"], ["edge-5"])
+
+    def test_exact_receiver_scope_and_half_open_window(self):
+        # A self-reported label is never enough to corroborate a request.
+        for changed in [dict(source="different"), dict(origin="https://other.example.test"),
+                        dict(time=self.plan["end_utc"]), dict(time="2026-12-01T09:59:59Z"),
+                        dict(method="POST"), dict(target="/notes?version=2"), dict(request_id="unknown")]:
+            row = dict(self.row, **changed)
+            result = artex.comparison(self.plan, [row], [row["request_id"]])
+            self.assertEqual(result["corroborated"], [], changed)
+            self.assertEqual(result["uncorroborated_markers"], [row["request_id"]])
+        self.assertTrue(artex.in_scope(self.plan, self.row))
+        self.assertFalse(artex.in_scope(self.plan, dict(self.row, time=self.plan["end_utc"])))
+
+    def test_duplicated_or_missing_id_is_not_confirmed(self):
+        for p, rows in [(self.plan, [self.row, self.row]),
+                        (dict(self.plan, requests=[self.details, self.details]), [self.row]),
+                        (self.plan, [dict(self.row, request_id=None)])]:
+            self.assertEqual(artex.comparison(p, rows, [])["corroborated"], [])
 
 
 if __name__ == "__main__":

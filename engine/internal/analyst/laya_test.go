@@ -173,6 +173,12 @@ func TestLayaTriageIsAdvisoryAndLimitedToShippedRules(t *testing.T) {
 		tags       []string
 	}{
 		{"a41c-net-078", "результат авторизации", true, nil},
+		{"a41c-net-079", "ID запроса", true, nil},
+		{"a41c-net-080", "журналом приложения", true, nil},
+		{"a41c-net-081", "общий NAT", true, nil},
+		{"a41c-net-082", "согласованных работ", true, nil},
+		{"a41c-net-082", "unchanged", false, nil},
+		{"a41c-file-091", "аудитом хранилища", true, nil},
 		{"a41c-cred-004", "цифровую подпись", true, nil},
 		{"a41c-cred-004", "unchanged", false, nil},
 		{"a41c-net-078", "unchanged", true, []string{"ops.urgent"}},

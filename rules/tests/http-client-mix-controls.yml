@@ -1,0 +1,3 @@
+rule: a41c-net-081
+fixture: fixtures/events/artex-controls.ndjson
+expect_incidents: 0

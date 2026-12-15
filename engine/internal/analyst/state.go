@@ -178,13 +178,6 @@ var knownExts = map[string]bool{
 	"key": true, "pem": true, "crt": true, "p12": true, "pfx": true, "kdbx": true, "ovpn": true,
 }
 
-// knownUnits — единицы, которые движок дописывает в деталь из полей события
-// (model.Event.Value, Unit). Число перед другим словом — свободный текст.
-var knownUnits = map[string]bool{
-	"percent": true, "bytes": true, "celsius": true, "seconds": true, "ms": true, "count": true,
-	"bps": true, "pps": true, "rpm": true, "volts": true, "watts": true, "hz": true,
-}
-
 var criticality = map[string]bool{"low": true, "medium": true, "high": true, "critical": true}
 
 func token(s, fallback string) string {
@@ -228,7 +221,7 @@ func ipPort(s string) (net.IP, string, bool) {
 }
 
 // Detail — деталь события по виду: адрес и адрес:порт — псевдонимы;
-// измерение — число и единица из knownUnits; одно слово — учётка
+// измерение — число и единица из model.MeasurementUnit; одно слово — учётка
 // (псевдоним); прочее — только тип и известное расширение.
 func (p *Pseudonyms) Detail(s string) string {
 	return p.eventDetail("", s)
@@ -241,9 +234,8 @@ func (p *Pseudonyms) eventDetail(action, s string) string {
 	}
 	// У файлов и HTTP-запросов «314159 count» может быть частью имени
 	// или URI. Берём действие до замены неизвестных значений на [action].
-	family, _, _ := strings.Cut(strings.ToLower(action), ".")
-	object := family == "file" || family == "http" || family == "proxy"
-	if m := measureRe.FindStringSubmatch(s); !object && m != nil && knownUnits[m[3]] {
+	object := model.ObjectAction(action)
+	if m := measureRe.FindStringSubmatch(s); !object && m != nil && model.MeasurementUnit(m[3]) {
 		if _, err := strconv.ParseFloat(m[2], 64); err == nil {
 			obj := ""
 			if m[1] != "" {
@@ -330,6 +322,9 @@ var (
 // enrichLine — заголовки и события enrich.events («  ts  источник(14)
 // действие(22) деталь»), из CMDB — только критичность из шкалы.
 func (p *Pseudonyms) enrichLine(line string) (string, bool) {
+	if value, ok := incidents.EventMeasurement(line); ok {
+		return "Measurement: " + value, true
+	}
 	if m := enrichHeadRe.FindStringSubmatch(line); m != nil {
 		return m[1] + ": " + m[2], true
 	}

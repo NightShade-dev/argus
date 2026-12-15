@@ -1,7 +1,7 @@
 // Общее для тестов на живом ClickHouse: сервер задаётся ARGUS_TEST_CLICKHOUSE_URL
 // (+ _USER, _PASSWORD), БД argus; без него тесты пропускаются. Миграции применяются
 // из clickhouse/migrations по одному оператору — так же, как migrate.sh --multiquery,
-// поэтому заодно проверяется, что каждый файл идемпотентен и применим с нуля по порядку.
+// а журнал и повторный запуск мигратора проверяет scripts/migrate_rerun_test.sh.
 import { closeSync, openSync, readdirSync, readFileSync, unlinkSync, writeSync } from "node:fs";
 import { createHash } from "node:crypto";
 import os from "node:os";
@@ -30,6 +30,15 @@ export function migrationStatements(file: string): string[] {
 }
 
 export async function runMigration(file: string): Promise<void> {
+  // Историческая 0010 пересоздаёт таблицу. На общей тестовой базе
+  // не повторяем её поверх уже обновлённых настроек.
+  if (file === "0010_respond_indexes.sql") {
+    const [col] = await ch().chQuery<{ type: string }>(
+      "SELECT type FROM system.columns WHERE database = currentDatabase() AND table = 'console_settings' AND name = 'updated_at'");
+    if (col?.type === "DateTime64(3)") return;
+    const [row] = await ch().chQuery<{ n: number | string }>("SELECT count() AS n FROM console_settings");
+    if (Number(row?.n) !== 0) throw new Error("нельзя применять 0010 к непустой console_settings");
+  }
   for (const stmt of migrationStatements(file)) {
     await ch().chCommand(stmt);
     // MATERIALIZE (проекция 0031, индексы) — асинхронная мутация. Пока она идёт,

@@ -526,8 +526,13 @@ export function aliasPrefilter(aliases: Alias[], prefix = "pf_"): Predicate {
     bySlot.set(expr, (bySlot.get(expr) ?? new Set()).add(a.value));
   }
   const params: Record<string, string> = {};
-  const parts = [...bySlot].sort(([x], [y]) => x.localeCompare(y)).map(([expr, vals], i) =>
-    `${expr} IN ${arrayParam(params, `${prefix}in${i}`, "Array(String)", [...vals].sort().map(chStringLiteral))}`);
+  const parts = [...bySlot].sort(([x], [y]) => x.localeCompare(y)).map(([expr, vals], i) => {
+    const name = `${prefix}in${i}`;
+    const list = arrayParam(params, name, "Array(String)", [...vals].sort().map(chStringLiteral));
+    // Если массив разбит на поля, ClickHouse 24.8 может не признать большой
+    // arrayConcat константой справа от IN. Подзапрос строит то же множество.
+    return `${expr} IN ${Object.hasOwn(params, name) ? list : `(SELECT arrayJoin(${list}))`}`;
+  });
   return { sql: `(${parts.join(" OR ")})`, params };
 }
 

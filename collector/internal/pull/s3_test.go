@@ -128,7 +128,7 @@ func runUntil(t *testing.T, s *S3, want int, extra func(e model.Event)) []model.
 	var got []model.Event
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	s.Emit = func(e model.Event) {
+	s.Emit = func(e model.Event) error {
 		mu.Lock()
 		got = append(got, e)
 		n := len(got)
@@ -139,6 +139,7 @@ func runUntil(t *testing.T, s *S3, want int, extra func(e model.Event)) []model.
 		if n >= want {
 			cancel()
 		}
+		return nil
 	}
 	s.Run(ctx)
 	if ctx.Err() == context.DeadlineExceeded {
@@ -298,7 +299,7 @@ func TestS3FetchErrorStopsBatchAndKeepsState(t *testing.T) {
 		}
 	}
 	var got atomic.Int32
-	s := NewS3(m.cfg("", "events", "", state), func(model.Event) { got.Add(1) })
+	s := NewS3(m.cfg("", "events", "", state), func(model.Event) error { got.Add(1); return nil })
 	s.Run(ctx)
 	if got.Load() != 1 {
 		t.Fatalf("после ошибки на b.json объект c.json в этом раунде не читается: событий %d", got.Load())
@@ -323,7 +324,7 @@ func TestS3GetReportsStatusAndBody(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 	if _, err := s.fetch(context.Background(), "/t/missing.json"); err == nil || !strings.Contains(err.Error(), "404") {
-		t.Fatalf("ключ со слэшем в начале нормализуется, 404 — ошибка: %v", err)
+		t.Fatalf("ключ со слэшем в начале отсутствует, 404 — ошибка: %v", err)
 	}
 	// Неподписанный клиент получает 403 от «хранилища» — проверка, что мок действительно требует подпись.
 	bad := NewS3(S3Config{Endpoint: m.srv.URL, Bucket: "audit", AccessKey: "OTHER", SecretKey: "x"}, nil)
@@ -338,7 +339,7 @@ func TestS3RunDisabledWithoutCredentials(t *testing.T) {
 		{Bucket: "b", AccessKey: "a"},
 		{AccessKey: "a", SecretKey: "s"},
 	} {
-		s := NewS3(cfg, func(model.Event) { t.Fatal("источник выключен") })
+		s := NewS3(cfg, func(model.Event) error { t.Fatal("источник выключен"); return nil })
 		done := make(chan struct{})
 		go func() { s.Run(context.Background()); close(done) }()
 		select {

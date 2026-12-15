@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Применяет миграции ClickHouse по порядку имён файлов и записывает
 # применённые в argus.schema_migrations. Свежая установка и апгрейд идут
-# одним путём, поэтому каждый файл обязан быть идемпотентным
+# одним путём. Для новых файлов обязательна идемпотентность
 # (CREATE ... IF NOT EXISTS / ADD COLUMN IF NOT EXISTS).
 #
 # После миграций заводит служебных пользователей с минимальными правами.
@@ -106,10 +106,25 @@ stage="migrations"
 for f in "$DIR"/*.sql; do
     name=$(basename "$f")
     current="$name"
-    if printf '%s\n' "$applied" | grep -qx "$name"; then
+    if grep -Fxq "$name" <<<"$applied"; then
         echo "migrate: skip $name (already applied)"
         last="$name"
         continue
+    fi
+    # Историческая 0010 пересоздаёт тогда ещё пустую console_settings.
+    # При неполном журнале или обновлении с 0009 не удаляем настройки.
+    if [ "$name" = "0010_respond_indexes.sql" ]; then
+        exists=$(ch --query "EXISTS TABLE argus.console_settings")
+        if [ "$exists" != 0 ]; then
+            # Пустая таблица новой схемы тоже не должна пересоздаваться.
+            # На исходной 0009 поле updated_at ещё имеет тип DateTime.
+            version_type=$(ch --query "SELECT type FROM system.columns WHERE database = 'argus' AND table = 'console_settings' AND name = 'updated_at' FORMAT TSVRaw")
+            rows=$(ch --query "SELECT count() FROM argus.console_settings")
+            if [ "$version_type" != DateTime ] || [ "$rows" != 0 ]; then
+                echo "migrate: ОТКАЗ — $name пересоздаёт console_settings, но таблица уже обновлена или непуста. Проверьте схему и журнал schema_migrations по резервной копии." >&2
+                exit 1
+            fi
+        fi
     fi
     echo "migrate: apply $name"
     ch --multiquery <"$f"
@@ -213,6 +228,7 @@ mkuser argus_policyd "${CLICKHOUSE_POLICYD_PASSWORD:-}" "$SVC_LIMITS" \
 # персоны и алиасы паспорта; system.disks — для сторожа места.
 mkuser argus_engine "${CLICKHOUSE_ENGINE_PASSWORD:-}" "$SVC_LIMITS" \
     "SELECT ON argus.*" "INSERT ON argus.events" \
+    "INSERT ON argus.rule_exceptions" \
     "INSERT ON argus.incidents" "INSERT ON argus.incident_state_events" "INSERT ON argus.incident_verdicts" "INSERT ON argus.response_log" \
     "INSERT ON argus.risk_report_deliveries" "INSERT ON argus.webhook_deliveries" \
     "INSERT ON argus.identities" "INSERT ON argus.identity_aliases" \

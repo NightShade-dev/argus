@@ -31,11 +31,26 @@ func (t *TailFile) Run(ctx context.Context) {
 		pending  string
 		warned   bool
 	)
-	open := func(seekEnd bool) {
-		if f != nil {
-			f.Close()
-			f = nil
+	readAvailable := func() {
+		for ctx.Err() == nil {
+			chunk, err := reader.ReadString('\n')
+			if chunk != "" {
+				offset += int64(len(chunk))
+				pending += chunk
+			}
+			if strings.HasSuffix(pending, "\n") {
+				line := strings.TrimSpace(pending)
+				pending = ""
+				if line != "" {
+					Guard("tail "+t.Source, func() { t.Handle(line) })
+				}
+			}
+			if err != nil { // io.EOF — неполная строка остаётся в pending до следующего тика
+				break
+			}
 		}
+	}
+	open := func(seekEnd bool) {
 		fh, err := os.Open(t.Path)
 		if err != nil {
 			if !warned {
@@ -48,6 +63,14 @@ func (t *TailFile) Run(ctx context.Context) {
 		if err != nil {
 			fh.Close()
 			return
+		}
+		if f != nil {
+			if inodeOf(st) != inode {
+				// Уже держим новый файл открытым. Пока обработчик подтверждает
+				// строки старого, путь может смениться ещё раз.
+				readAvailable()
+			}
+			f.Close()
 		}
 		offset = 0
 		if seekEnd {
@@ -79,31 +102,12 @@ func (t *TailFile) Run(ctx context.Context) {
 		// чем был при прошлом опросе (truncate + быстрая дозапись до прежнего размера)
 		if st, err := os.Stat(t.Path); err == nil {
 			if ino := inodeOf(st); ino != inode || st.Size() < offset || st.Size() < lastSize {
-				open(false)
-				if f == nil {
-					continue
-				}
+				open(false) // при ошибке остаётся старый дескриптор
 			} else {
 				lastSize = st.Size()
 			}
 		}
-		for {
-			chunk, err := reader.ReadString('\n')
-			if chunk != "" {
-				offset += int64(len(chunk))
-				pending += chunk
-			}
-			if strings.HasSuffix(pending, "\n") {
-				line := strings.TrimSpace(pending)
-				pending = ""
-				if line != "" {
-					Guard("tail "+t.Source, func() { t.Handle(line) })
-				}
-			}
-			if err != nil { // io.EOF — неполная строка остаётся в pending до следующего тика
-				break
-			}
-		}
+		readAvailable()
 	}
 }
 

@@ -38,6 +38,7 @@ type metrics struct {
 	incidentsClosed  atomic.Int64
 	incidentsDropped atomic.Int64 // не заведены сверх ARGUS_MAX_NEW_INCIDENTS за цикл
 	stateWriteErrors atomic.Int64 // переход не попал в журнал после записи снимка или запроса оператора
+	pendingIncidents atomic.Int64 // снимки без подтверждения, включая закрытые и удалённые из реестра
 	eventsPolled     atomic.Int64
 	analystErrors    atomic.Int64
 	analystRuns      atomic.Int64
@@ -86,6 +87,10 @@ type engine struct {
 	mtoken       string          // METRICS_TOKEN (по умолчанию = ENGINE_TOKEN)
 	bufferMax    int             // ENGINE_BUFFER_MAX: потолок буфера кандидатов, 0 — без предела
 	lookback     time.Duration   // ENGINE_LOOKBACK_MAX: потолок глубины буфера и стартового курсора
+
+	operatorChanges     map[string]incidents.Operator // под workflowMu, до следующего Apply
+	confirmedExceptions map[ruleException]time.Time   // под workflowMu, время последнего подтверждения
+	pendingWrites       map[string]incidentWrite      // только главный цикл, по одному снимку на ID
 
 	sysMu  sync.Mutex
 	storms map[string]*incidents.Incident // rule_id → открытый инцидент «шторм»
@@ -681,6 +686,17 @@ const (
 // опросе, чтобы продолжение по хешу внутри секунды не растягивалось на тики;
 // на следующем опросе секунда перечитывается целиком (store.Cursor).
 func (e *engine) pollEvents(ctx context.Context, cursor store.Cursor, handle func([]*model.Event)) (store.Cursor, error) {
+	// При длительном частичном отказе ClickHouse SELECT может работать,
+	// пока INSERT падает. Не двигаем курсор и не создаём новые снимки
+	// поверх полной очереди. Повторяем запись даже без новых событий.
+	if e.incidentBacklogFull() {
+		now := time.Now()
+		confirmed, reactions := e.saveCycle(ctx, nil, nil, nil, map[string]bool{}, now)
+		e.dispatchConfirmed(ctx, confirmed, reactions, now)
+		if e.incidentBacklogFull() {
+			return cursor, fmt.Errorf("приостановлен опрос: %d инцидентов ждут записи в ClickHouse", len(e.pendingWrites))
+		}
+	}
 	for page := 0; page < pollMaxPages; page++ {
 		events, next, err := e.ch.EventsSince(ctx, cursor, pollPageSize)
 		if err != nil {
@@ -700,14 +716,28 @@ func (e *engine) pollEvents(ctx context.Context, cursor store.Cursor, handle fun
 
 // cycle — один проход правил по буферу: сработки → инциденты → запись → реакции.
 func (e *engine) cycle(ctx context.Context, rs []*rules.Rule, buffer []*model.Event) []*model.Event {
-	exc, err := e.ch.Exceptions(ctx)
-	if err != nil {
-		slog.Warn("exceptions", "err", err)
-	}
-	exc = eval.SanitizeExceptions(exc, e.warnException)
+	exc, fresh := e.cycleExceptions(ctx)
 	now := time.Now()
 	_, espan := telemetry.Span(ctx, "engine.evaluate", attribute.Int("argus.rules", len(rs)), attribute.Int("argus.buffer.events", len(buffer)))
 	dets, closers := eval.Evaluate(eval.Input{Rules: rs, Events: buffer, Now: now, Exceptions: exc, Absence: e.absence})
+	// Позднее закрытие отменило обновление в прошлом цикле. События могли
+	// уже выйти из буфера, а оператор — добавить исключение при закрытии.
+	if fresh {
+		var replay []eval.Detection
+		for _, prev := range e.reg.TakeReplay() {
+			// Молчание уже проверено выше по всем группам e.absence.
+			// В старой сработке нет события восстановления, пришедшего после неё.
+			if r := e.ruleFor(prev.Rule.ID); r != nil && !r.IsAbsence() {
+				repeated, _ := eval.Evaluate(eval.Input{Rules: []*rules.Rule{r}, Events: prev.Events, Now: now, Exceptions: exc})
+				replay = append(replay, repeated...)
+			}
+		}
+		// В прошлом окне событий могло быть больше, чем в текущем.
+		// Применяем его первым, иначе оно затрёт более свежую сработку.
+		if len(replay) > 0 {
+			dets = append(replay, dets...)
+		}
+	}
 	created, updated, dropped := e.reg.Apply(dets, now)
 	espan.SetAttributes(attribute.Int("argus.detections", len(dets)), attribute.Int("argus.closers", len(closers)),
 		attribute.Int("argus.incidents.created", len(created)), attribute.Int("argus.incidents.updated", len(updated)),
@@ -736,8 +766,6 @@ func (e *engine) cycle(ctx context.Context, rs []*rules.Rule, buffer []*model.Ev
 		for _, inc := range closed {
 			engineClosed[inc.IncidentID] = true
 			toWrite = append(toWrite, inc)
-			e.m.incidentsClosed.Add(1)
-			slog.Info("incident auto-closed", "id", inc.IncidentID, "by", c.Event.Action)
 		}
 	}
 	swept, escalated := e.reg.Sweep(func(id string) incidents.AutoClose {
@@ -749,8 +777,6 @@ func (e *engine) cycle(ctx context.Context, rs []*rules.Rule, buffer []*model.Ev
 	for _, inc := range swept {
 		engineClosed[inc.IncidentID] = true
 		toWrite = append(toWrite, inc)
-		e.m.incidentsClosed.Add(1)
-		slog.Info("incident auto-closed", "id", inc.IncidentID, "by", "auto_close")
 	}
 	for _, inc := range escalated {
 		engineClosed[inc.IncidentID] = true // статус движка, как у закрытия: Reconcile не откатит его на new
@@ -767,8 +793,9 @@ func (e *engine) cycle(ctx context.Context, rs []*rules.Rule, buffer []*model.Ev
 		}
 		toWrite = append(toWrite, inc)
 	}
-	toWrite = append(toWrite, e.stormIncidents(ctx, dropped, now)...)
-	e.writeIncidents(ctx, toWrite, engineClosed, now)
+	storms, newStorms := e.stormIncidents(dropped, now)
+	toWrite = append(toWrite, storms...)
+	confirmed, reactions := e.saveCycle(ctx, toWrite, append(created, newStorms...), updated, engineClosed, now)
 	// Закрытые инциденты absence-правил остаются якорем дедупликации: их
 	// «последнее событие» по определению старое, и без якоря молчание
 	// заводило бы новый инцидент каждый цикл после чистки.
@@ -780,72 +807,29 @@ func (e *engine) cycle(ctx context.Context, rs []*rules.Rule, buffer []*model.Ev
 		e.respCycles = 0
 		e.pruneRespState(now, respStateTTL)
 	}
+	e.dispatchConfirmed(ctx, confirmed, reactions, now)
+	return buffer
+}
+
+func (e *engine) dispatchConfirmed(ctx context.Context, confirmed, reactions []*incidents.Incident, now time.Time) {
 	// Реагирование — вне главного цикла: исполнители ходят по сети, опрос
 	// событий не ждёт. Горутина получает снимки: Apply следующего цикла
 	// перезапишет Events/EventCount тех же инцидентов.
-	go e.autoRespond(context.WithoutCancel(ctx), snapshotIncidents(append(append([]*incidents.Incident{}, created...), updated...)), now)
-	for _, inc := range created {
+	if len(reactions) != 0 {
+		go e.autoRespond(context.WithoutCancel(ctx), reactions, now)
+	}
+	for _, inc := range confirmed {
 		slog.Info("incident", "id", inc.IncidentID, "level", inc.Level, "rule", inc.RuleID, "actor", inc.ActorName, "events", inc.EventCount, "pii", inc.PII)
 		e.m.incidentsCreated.Add(1)
+		if inc.RuleID == stormRuleID {
+			e.notifyAll(ctx, inc)
+			continue
+		}
 		if ok, why := e.scheduleAnalyze(inc, e.ruleFor(inc.RuleID)); !ok {
 			slog.Warn("analyst: разбор не запланирован", "incident", inc.IncidentID, "why", why)
 		}
 		e.notifyIncident(ctx, inc)
 		e.hooks.Notify(webhook.EventCreated, inc)
-	}
-	return buffer
-}
-
-// writeIncidents сверяет снимки с текущим состоянием и пишет детекции.
-// workflowMu исключает одновременный переход оператора на этом экземпляре engine.
-func (e *engine) writeIncidents(ctx context.Context, toWrite []*incidents.Incident, engineClosed map[string]bool, now time.Time) {
-	if len(toWrite) == 0 {
-		return
-	}
-	e.workflowMu.Lock()
-	defer e.workflowMu.Unlock()
-	// Сверка с консолью: статус/владелец/заметка оператора важнее
-	// копии в памяти движка (см. Registry.Reconcile).
-	ids := make([]string, 0, len(toWrite))
-	for _, inc := range toWrite {
-		ids = append(ids, inc.IncidentID)
-	}
-	seen := map[string]incidents.Operator{}
-	if ops, err := e.ch.OperatorStates(ctx, ids); err != nil {
-		slog.Warn("operator states", "err", err)
-	} else {
-		for id, o := range ops {
-			seen[id] = incidents.Operator{Status: o.Status, Owner: o.Owner, Note: o.Note, UpdatedAt: o.UpdatedAt}
-		}
-		toWrite = e.reg.Reconcile(toWrite, seen, engineClosed, now)
-	}
-	if len(toWrite) == 0 {
-		return
-	}
-	if err := e.ch.InsertIncidents(ctx, toWrite); err != nil {
-		slog.Warn("incidents insert", "err", err)
-		return
-	}
-	e.reg.Persisted(toWrite)
-	for _, inc := range toWrite {
-		if engineClosed[inc.IncidentID] && (inc.Status == incidents.StatusClosed || inc.Status == incidents.StatusFalsePositive) {
-			if _, err := e.ch.AppendIncidentState(ctx, inc.IncidentID, "argus-engine", "auto_close", inc.Status, inc.Owner, "Закрыто автоматикой по правилу "+inc.RuleID, store.ClosureLabel{}); err != nil {
-				e.m.stateWriteErrors.Add(1)
-				slog.Error("incident auto-close state", "id", inc.IncidentID, "err", err)
-			}
-		}
-		if engineClosed[inc.IncidentID] && inc.Status == incidents.StatusEscalated {
-			reason := "Эскалировано автоматикой по правилу " + inc.RuleID + ": тишина без отзыва или ротации секрета"
-			if inc.Review != "" {
-				reason = "Эскалировано автоматикой по правилу " + inc.RuleID + ": " + inc.Review
-			}
-			if _, err := e.ch.AppendIncidentState(ctx, inc.IncidentID, "argus-engine", "auto_escalate", inc.Status, inc.Owner, reason, store.ClosureLabel{}); err != nil {
-				e.m.stateWriteErrors.Add(1)
-				slog.Error("incident auto-escalate state", "id", inc.IncidentID, "err", err)
-				continue
-			}
-			e.hooks.Notify(webhook.EventEscalated, inc)
-		}
 	}
 }
 

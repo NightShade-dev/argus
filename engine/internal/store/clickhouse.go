@@ -620,6 +620,8 @@ type OperatorState struct {
 	Owner      string `json:"owner"`
 	Note       string `json:"note"`
 	UpdatedAt  string `json:"updated_max"`
+	LastTS     string `json:"last_ts"`
+	EventCount uint32 `json:"event_count"`
 }
 
 // chArray — литерал Array(String) для параметра запроса {ids:Array(String)}.
@@ -636,7 +638,7 @@ func (c *ClickHouse) OperatorStates(ctx context.Context, ids []string) (map[stri
 	if len(ids) == 0 {
 		return res, nil
 	}
-	out, err := c.do(ctx, `SELECT incident_id, status, owner, note, toString(updated_at) AS updated_max
+	out, err := c.do(ctx, `SELECT incident_id, status, owner, note, last_ts, event_count, toString(updated_at) AS updated_max
 	FROM incidents_current WHERE incident_id IN {ids:Array(String)} FORMAT JSONEachRow`, nil,
 		map[string]string{"ids": chArray(ids)})
 	if err != nil {
@@ -647,8 +649,8 @@ func (c *ClickHouse) OperatorStates(ctx context.Context, ids []string) (map[stri
 			continue
 		}
 		var st OperatorState
-		if err := json.Unmarshal(line, &st); err != nil {
-			continue
+		if err := json.Unmarshal(line, &st); err != nil || st.IncidentID == "" || st.Status == "" {
+			return nil, errors.New("incidents_current: неожиданная строка состояния оператора")
 		}
 		res[st.IncidentID] = st
 	}
@@ -814,10 +816,20 @@ func (c *ClickHouse) GetIncident(ctx context.Context, id string) (*incidents.Inc
 	return c.CurrentIncident(ctx, id)
 }
 
+// InsertRuleException добавляет исключение после подтверждённого закрытия.
+func (c *ClickHouse) InsertRuleException(ctx context.Context, ruleID, incidentID, actor string, x eval.Exception) error {
+	return c.insert(ctx, "rule_exceptions", []any{map[string]any{
+		"rule_id": ruleID, "incident_id": incidentID, "created_by": actor,
+		"field": x.Field, "value": x.Value, "reason": "ложное срабатывание", "active": 1,
+	}})
+}
+
 // Exceptions — активные исключения из правил (обратная связь «ложное»).
 func (c *ClickHouse) Exceptions(ctx context.Context) (map[string][]eval.Exception, error) {
-	out, err := c.do(ctx, `SELECT rule_id, field, value FROM rule_exceptions
-	    GROUP BY rule_id, field, value HAVING argMax(active, created_at) = 1 FORMAT JSONEachRow`, nil, nil)
+	// У created_at точность до секунды. При равных версиях берём последнюю
+	// строку по правилам ReplacingMergeTree и лишь затем проверяем active.
+	out, err := c.do(ctx, `SELECT rule_id, field, value FROM rule_exceptions FINAL
+	    WHERE active = 1 SETTINGS optimize_move_to_prewhere_if_final = 0 FORMAT JSONEachRow`, nil, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -826,12 +838,15 @@ func (c *ClickHouse) Exceptions(ctx context.Context) (map[string][]eval.Exceptio
 		if len(bytes.TrimSpace(line)) == 0 {
 			continue
 		}
-		var r struct{ RuleID, Field, Value string }
-		var raw map[string]string
-		if json.Unmarshal(line, &raw) == nil {
-			r.RuleID, r.Field, r.Value = raw["rule_id"], raw["field"], raw["value"]
-			res[r.RuleID] = append(res[r.RuleID], eval.Exception{Field: r.Field, Value: r.Value})
+		var row struct {
+			RuleID *string `json:"rule_id"`
+			Field  *string `json:"field"`
+			Value  *string `json:"value"`
 		}
+		if json.Unmarshal(line, &row) != nil || row.RuleID == nil || row.Field == nil || row.Value == nil {
+			return nil, errors.New("rule exceptions: malformed row")
+		}
+		res[*row.RuleID] = append(res[*row.RuleID], eval.Exception{Field: *row.Field, Value: *row.Value})
 	}
 	return res, nil
 }

@@ -52,6 +52,9 @@ jobs:
           ARGUS_TEST_CLICKHOUSE_URL: ${{ matrix.clickhouse && 'http://localhost:8123' || '' }}
           ARGUS_TEST_CLICKHOUSE_PASSWORD: ci-only
         run: cd ${{ matrix.module }} && go vet ./... && go test -race -count=1 ./...
+      - name: повторный запуск мигратора и сохранность настроек
+        if: matrix.module == 'engine'
+        run: bash scripts/migrate_rerun_test.sh
       - name: govulncheck (блокирующий)
         run: cd ${{ matrix.module }} && go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
@@ -185,8 +188,9 @@ jobs:
       - run: |
           go test -count=1 ./scripts/changelog_release_test.go
           go test -count=1 ./scripts/asn_update_test.go
-          go test -count=1 ./scripts/backup_test.go
+          go test -count=1 ./scripts/backup_test.go ./scripts/backup_snapshot_test.go ./scripts/restore_test.go
           go test -count=1 ./scripts/telemetry_sync_test.go
+          bash ./scripts/health_check_test.sh
           go test -count=1 ./.github/workflows/changelog_test.go
           go test -count=1 ./.github/workflows/registry_smoke_regression_test.go
 
@@ -238,3 +242,20 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: ./scripts/e2e.sh
+
+  # Один статус для PR. Проверка самих контейнеров выполняется в e2e
+  # после API-смоука, до остановки тестового стека.
+  health-check:
+    needs: [go, rules, shipper, web, policies, changelog, scripts, ansible, compose, e2e]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Проверить результаты CI и состояние стека
+        env:
+          CHECKS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key)  \(.value.result)"' <<<"$CHECKS"
+          jq -e --arg event "$GITHUB_EVENT_NAME" '
+            all(to_entries[]; .value.result == "success" or
+              (.key == "changelog" and $event == "push" and .value.result == "skipped"))
+          ' <<<"$CHECKS"

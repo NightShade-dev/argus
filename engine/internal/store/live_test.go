@@ -3,8 +3,8 @@ package store
 // Живой ClickHouse: каждый запрос хранилища выполняется на настоящей базе со
 // схемой из clickhouse/migrations. Сервер задаётся ARGUS_TEST_CLICKHOUSE_URL
 // (+ _USER, _PASSWORD); без него тесты пропускаются. Миграции применяются по
-// одному оператору, как migrate.sh --multiquery, и дважды — так проверяется и
-// идемпотентность. Базу не чистим (её могут делить тесты консоли), поэтому
+// одному оператору в тестовой базе. Журнал и повтор настоящего мигратора
+// проверяет scripts/migrate_rerun_test.sh. Базу могут делить тесты консоли, поэтому
 // фикстуры помечены случайным суффиксом и проверки не зависят от чужих строк.
 
 import (
@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devitex-soft/argus/engine/internal/eval"
 	"github.com/devitex-soft/argus/engine/internal/identity"
 	"github.com/devitex-soft/argus/engine/internal/incidents"
 	"github.com/devitex-soft/argus/engine/internal/model"
@@ -72,6 +73,17 @@ func applyMigrations(t *testing.T, c *ClickHouse) []string {
 	sort.Strings(files)
 	sys := New(c.base, "default", c.user, c.pass)
 	for _, f := range files {
+		// 0010 пересоздаёт console_settings. В тестовой БД без журнала
+		// повторно не запускаем её поверх уже обновлённой таблицы.
+		if filepath.Base(f) == "0010_respond_indexes.sql" {
+			col := countRows(t, c, "SELECT type FROM system.columns WHERE database = 'argus' AND table = 'console_settings' AND name = 'updated_at' FORMAT TSVRaw")
+			if col == "DateTime64(3)" {
+				continue
+			}
+			if countRows(t, c, "SELECT count() FROM console_settings") != "0" {
+				t.Fatal("нельзя применять 0010 к непустой console_settings")
+			}
+		}
 		for _, stmt := range migrationStatements(t, f) {
 			cl := c
 			if strings.HasPrefix(strings.ToUpper(stmt), "CREATE DATABASE") {
@@ -116,7 +128,12 @@ func TestLiveMigrationsFromScratchAndRerun(t *testing.T) {
 	if len(files) < 28 {
 		t.Fatalf("ожидалось ≥ 28 миграций, найдено %d", len(files))
 	}
-	applyMigrations(t, c) // повторный прогон — идемпотентность каждого оператора
+	key := "migration_test_" + suffix(t)
+	exec(t, c, "INSERT INTO console_settings (key, value, updated_by) VALUES ('"+key+"', 'sentinel', 'qa')")
+	applyMigrations(t, c)
+	if got := countRows(t, c, "SELECT value FROM console_settings WHERE key = '"+key+"' FORMAT TSVRaw"); got != "sentinel" {
+		t.Fatalf("повторная подготовка схемы потеряла контрольное значение, получено %q", got)
+	}
 	if got := countRows(t, c, "SELECT count() FROM system.tables WHERE database = 'argus' AND name IN ('events','incidents','incidents_current','identity_aliases') FORMAT TSV"); got != "4" {
 		t.Fatalf("таблицы схемы: %s", got)
 	}
@@ -334,6 +351,12 @@ func TestLiveIncidentsStateAndOperatorViews(t *testing.T) {
 	if len(states) != 2 || states[openID].Status != "observing" || states[openID].Owner != "ivan" || states[quoteID].Status != incidents.StatusFalsePositive {
 		t.Fatalf("OperatorStates: %+v", states)
 	}
+	// После потери ответа INSERT сверяем подтверждённый снимок даже
+	// после изменения статуса оператором. Важна точность last_ts до мс.
+	wantLast := now.Add(-time.Hour).Format("2006-01-02 15:04:05") + ".000"
+	if row := states[openID]; row.LastTS != wantLast || row.EventCount != 3 {
+		t.Fatalf("OperatorStates: last_ts=%q, event_count=%d, ожидали %q и 3", row.LastTS, row.EventCount, wantLast)
+	}
 	if states[openID].UpdatedAt == "" || states[openID].Note == "" {
 		t.Fatalf("updated_max/note пусты: %+v", states[openID])
 	}
@@ -416,6 +439,42 @@ func TestLiveResponsesSettingsDisksVerdictsExceptions(t *testing.T) {
 	if len(got) != 2 || got[0].Field != "actor.name" || got[0].Value != "svc-backup" || got[1].Field != "node" || got[1].Value != "host-1" {
 		t.Fatalf("активные исключения: %+v", got)
 	}
+	// После повторной отметки текущее исключение должно перекрыть снятие.
+	if err := c.InsertRuleException(ctx, rule, "INC-2", "operator", eval.Exception{Field: "src.ip", Value: "10.0.0.5"}); err != nil {
+		t.Fatal(err)
+	}
+	exc, err = c.Exceptions(ctx)
+	if err != nil || len(exc[rule]) != 3 {
+		t.Fatalf("повторное исключение не применилось: %v %+v", err, exc[rule])
+	}
+}
+
+func TestLiveExceptionsSameSecond(t *testing.T) {
+	c := liveStore(t)
+	applyMigrations(t, c)
+	rule := "rule.tie." + suffix(t)
+	// Две версии каждого ключа до фонового слияния. created_at имеет
+	// точность до секунды, последняя запись может быть снятием или возвратом.
+	exec(t, c, fmt.Sprintf(`INSERT INTO rule_exceptions
+		(rule_id, field, value, reason, incident_id, created_by, created_at, active)
+		SETTINGS optimize_on_insert=0 VALUES
+		('%[1]s','src.ip','192.0.2.1','добавили','INC-1','a',now(),1),
+		('%[1]s','src.ip','192.0.2.1','сняли','','b',now(),0),
+		('%[1]s','node','host-1','сняли','','a',now(),0),
+		('%[1]s','node','host-1','вернули','INC-2','b',now(),1)`, rule))
+	check := func() {
+		t.Helper()
+		exc, err := c.Exceptions(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := exc[rule]; len(got) != 1 || got[0].Field != "node" || got[0].Value != "host-1" {
+			t.Fatalf("исключения в одну секунду: %+v", got)
+		}
+	}
+	check()
+	exec(t, c, "OPTIMIZE TABLE rule_exceptions FINAL")
+	check()
 }
 
 func TestLiveRiskReport(t *testing.T) {

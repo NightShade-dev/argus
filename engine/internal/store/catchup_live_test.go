@@ -5,10 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -19,40 +16,9 @@ import (
 // догон срезами received_at. Без переменной тесты пропускаются.
 func catchupLiveStore(t *testing.T) *ClickHouse {
 	t.Helper()
-	url := os.Getenv("ARGUS_TEST_CLICKHOUSE_URL")
-	if url == "" {
-		t.Skip("нет ARGUS_TEST_CLICKHOUSE_URL — тест живого ClickHouse пропущен")
-	}
-	user := os.Getenv("ARGUS_TEST_CLICKHOUSE_USER")
-	if user == "" {
-		user = "default"
-	}
-	pass := os.Getenv("ARGUS_TEST_CLICKHOUSE_PASSWORD")
-	ctx := context.Background()
-	// Все миграции по порядку (идемпотентны): CREATE DATABASE — клиентом без базы argus.
-	boot := New(url, "default", user, pass)
-	dir := filepath.Join("..", "..", "..", "clickhouse", "migrations")
-	files, err := filepath.Glob(filepath.Join(dir, "*.sql"))
-	if err != nil || len(files) == 0 {
-		t.Fatalf("миграции: %v", err)
-	}
-	sort.Strings(files)
-	comment := regexp.MustCompile(`(?m)^--.*$`)
-	for _, f := range files {
-		raw, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, stmt := range regexp.MustCompile(`;\s*\n`).Split(comment.ReplaceAllString(string(raw), ""), -1) {
-			if stmt = strings.TrimSpace(stmt); stmt == "" {
-				continue
-			}
-			if _, err := boot.do(ctx, stmt, nil, nil); err != nil {
-				t.Fatalf("%s: %v", filepath.Base(f), err)
-			}
-		}
-	}
-	return New(url, "argus", user, pass)
+	c := liveStore(t)
+	applyMigrations(t, c)
+	return c
 }
 
 func liveSuffix(t *testing.T) string {

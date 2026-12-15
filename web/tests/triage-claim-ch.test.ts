@@ -46,7 +46,7 @@ async function runMigration(f: string): Promise<void> {
 }
 
 async function applyMigrations(): Promise<void> {
-  for (const f of ["0013_incident_comments.sql", "0017_webhook_deliveries.sql", "0018_webhook_task_id.sql", "0020_triage_verdicts.sql", "0021_triage_verdict_claims.sql", "0024_agent_verdicts.sql", "0025_drop_task_id.sql", "0027_dedup_windows.sql"]) await runMigration(f);
+  for (const f of ["0013_incident_comments.sql", "0017_webhook_deliveries.sql", "0018_webhook_task_id.sql", "0020_triage_verdicts.sql", "0021_triage_verdict_claims.sql", "0024_agent_verdicts.sql", "0025_drop_task_id.sql", "0027_dedup_windows.sql", "0042_triage_reopen.sql"]) await runMigration(f);
 }
 
 /** Строка журнала с заданным временем (reopened пишется с пустым task_id, как в консоли). */
@@ -54,6 +54,7 @@ const journal = (incidentId: string, state: "published" | "reopened", session: s
   ch().chCommand(
     "INSERT INTO triage_verdicts (task_id, incident_id, state, session_id, actor, updated_at) VALUES ({t:String}, {i:String}, {st:String}, {s:String}, 'old', {ts:String})",
     { t: taskId, i: incidentId, st: state, s: session, ts },
+    { insert_deduplicate: 0 }, // Исторические записи без токена могут совпадать целиком.
   );
 
 test("claim: 32 параллельных сессий одного инцидента — один победитель, все видят его", { skip }, async () => {
@@ -89,7 +90,7 @@ test("claim: после reopened инцидент можно отметить з
   const { claimTriageVerdict, saveTriageVerdict, triageVerdictWinner, triageVerdictClaim } = q();
   const incidentId = inc(80);
   assert.equal(await claimTriageVerdict({ incidentId, sessionId: sid(1), actor: "a" }), sid(1));
-  await saveTriageVerdict({ incidentId, state: "reopened", sessionId: sid(1), actor: "analyst" });
+  await saveTriageVerdict({ incidentId, state: "reopened", sessionId: sid(1), epoch: 0, actor: "analyst" });
   assert.equal(await triageVerdictWinner(incidentId), null, "после reopened отметки нет");
   assert.equal(await triageVerdictClaim(incidentId), null);
   await new Promise((r) => setTimeout(r, 5));

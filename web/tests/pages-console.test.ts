@@ -232,12 +232,41 @@ test("инциденты: пусто с фильтрами и без; верди
 
 /* ===== Карточка инцидента ===== */
 
+test("карточка: старый вердикт не маскирует незавершённый повторный разбор", async (t) => {
+  await auth.createSession("analyst1", "analyst");
+  t.mock.method(mocks.queries, "incidentGet", async () => incidentRow());
+  const claim = { incident_id: "INC-7", session_id: "current-session", epoch: 1, claimed_at: NOW };
+  t.mock.method(mocks.queries, "triageVerdictClaim", async () => claim);
+  const row = { session_id: "previous-session", created_at: NOW, agent: "fixture", verdict: "true_positive", confidence: 0.8, human_needed: 1, markdown: "Исторический текст" };
+  const verdicts = t.mock.method(mocks.queries, "agentVerdictsFor", async () => [row]);
+  const render = async () => pageText(await incident.default(props({ id: "INC-7" })));
+  const pending = await render();
+  assert.match(pending, /Текст текущего вердикта пока не получен/);
+  assert.match(pending, /Предыдущий разбор.*Исторический текст/);
+  assert.match(pending, /Разрешить повторный разбор/);
+  assert.doesNotMatch(pending, /current-session|previous-session/);
+  verdicts.mock.mockImplementation(async () => [row, { ...row, session_id: claim.session_id, markdown: "Новый текст" }]);
+  const ready = await render();
+  assert.match(ready, /Текущий разбор.*Новый текст/);
+  assert.doesNotMatch(ready, /Текст текущего вердикта пока не получен/);
+});
+
+test("карточка: сбой чтения вердиктов отличим от незавершённого разбора", async (t) => {
+  await auth.createSession("analyst1", "analyst");
+  t.mock.method(mocks.queries, "incidentGet", async () => incidentRow());
+  t.mock.method(mocks.queries, "triageVerdictClaim", async () => ({ incident_id: "INC-7", session_id: "claim", epoch: 1, claimed_at: NOW }));
+  t.mock.method(mocks.queries, "agentVerdictsFor", async () => { throw down(); });
+  const result = await pageText(await incident.default(props({ id: "INC-7" })));
+  assert.match(result, /Не удалось загрузить.*вердикты агента/);
+  assert.doesNotMatch(result, /текста вердикта нет|отметка без текста|вердикта пока не получен/);
+});
+
 test("карточка: аналитик видит цепочку, похожие, кандидата на блокировку и отработку; наблюдатель — только чтение", async () => {
   mocks.queries.incidentGet = async (id) => (id === "INC-7" ? incidentRow() : null);
   mocks.queries.incidentStateHistory = async () => [{ event_id: "e1", revision: 1, changed_at: NOW, actor: "analyst1", kind: "take", status: "in_progress", owner: "analyst1", reason: "" }];
   mocks.queries.responseLog = async () => [{ ts: NOW, incident_id: "INC-7", rule_id: "ssh.bruteforce", ip: "203.0.113.5", mode: "simulate", executor: "wazuh", dry_run: 1, ok: 1, detail: "ok", reason: "", actor: "argus-engine" }];
   mocks.queries.agentVerdictsFor = async () => [{ session_id: "s1", created_at: NOW, agent: "claude", verdict: "true_positive", confidence: 0.8, human_needed: 1, markdown: "## Разбор\n\nперебор" }];
-  mocks.queries.triageVerdictClaim = async () => ({ incident_id: "INC-7", session_id: "s1", claimed_at: NOW });
+  mocks.queries.triageVerdictClaim = async () => ({ incident_id: "INC-7", session_id: "s1", epoch: 1, claimed_at: NOW });
   mocks.queries.respondStatus = async () => ({ mode: "ips", mode_from: "console", enabled: true, ttl: "1h", allowlist: [], active: [{ ip: "198.51.100.9", incident: "INC-7", until: "2026-10-29 12:00:00", manual: false, executors: ["wazuh"] }], config_errors: [], pending: 0, requested: "ips" });
 
   await auth.createSession("analyst1", "analyst");

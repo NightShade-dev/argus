@@ -11,7 +11,7 @@ import {
   takeIncidentAction,
 } from "@/lib/incident-actions";
 import { INCIDENT_STATUSES } from "@/lib/shared/incidents";
-import { DISPOSITIONS, OPS_ACTIONS, OPS_CAUSES, OPS_URGENCY, SEVERITY_LABELS } from "@/lib/shared/closure-label";
+import { closureReasonError, DISPOSITIONS, OPS_ACTIONS, OPS_CAUSES, OPS_URGENCY, SEVERITY_LABELS } from "@/lib/shared/closure-label";
 import { ATTACK_OTHER, ATTACK_TACTICS, type AttackFormOptions } from "@/lib/shared/attack";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
@@ -129,11 +129,20 @@ export function ClosureLabelFields({ ops, status, attack, disabled }: { ops: boo
   </FieldSet>;
 }
 
-function StatusForm({ incidentId, status, ops, attack, exceptions, blind }: { incidentId: string; status: string; ops: boolean; attack: AttackFormOptions; exceptions: { field: string; value: string; label: string }[]; blind: boolean }) {
+/** maxlength измеряется в UTF-16. Точную границу по символам проверяем вместе с сервером. */
+export function ClosureReason(props: React.ComponentProps<"textarea">) {
+  return <textarea {...props} name="reason" required maxLength={4000}
+    onInput={(e) => e.currentTarget.setCustomValidity(closureReasonError(e.currentTarget.value))} />;
+}
+
+function StatusForm({ incidentId, status, ops, attack, exceptions, blind, action, pending, state }: {
+  incidentId: string; status: string; ops: boolean; attack: AttackFormOptions;
+  exceptions: { field: string; value: string; label: string }[]; blind: boolean;
+  action: (formData: FormData) => void; pending: boolean; state: FormState;
+}) {
   const [next, setNext] = useState(status);
   const [reason, setReason] = useState("");
   const [selectedExceptions, setSelectedExceptions] = useState<string[]>([]);
-  const [state, action, pending] = useActionState(setIncidentStatusAction, initial);
   return <form action={action} aria-busy={pending} className="flex flex-col gap-3">
     <input type="hidden" name="incident_id" value={incidentId} />
     <FieldGroup><Field data-disabled={pending}>
@@ -150,7 +159,7 @@ function StatusForm({ incidentId, status, ops, attack, exceptions, blind }: { in
     {isFinal(next) && <ClosureLabelFields ops={ops} status={next} attack={attack} disabled={pending} />}
     {isFinal(next) && <Field data-disabled={pending}>
       <FieldLabel htmlFor="inc-close-reason">Причина завершения</FieldLabel>
-      <textarea id="inc-close-reason" name="reason" value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby="inc-close-help" required minLength={10} maxLength={2000} rows={3} disabled={pending}
+      <ClosureReason id="inc-close-reason" value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby="inc-close-help" rows={3} disabled={pending}
         placeholder="Что проверено, какой результат, ссылка на заявку или доказательство…"
         className="w-full resize-y border border-input bg-[var(--surface-deep)] p-3 text-sm focus-visible:outline-2 focus-visible:outline-[var(--ring)]" />
       <FieldDescription id="inc-close-help">От 10 до 2000 символов. Причина, автор и время сохраняются в истории инцидента.</FieldDescription>
@@ -164,7 +173,7 @@ function StatusForm({ incidentId, status, ops, attack, exceptions, blind }: { in
       </label>)}
     </FieldSet>}
     </FieldGroup>
-    <Result state={state} />
+    {!state.warning && <Result state={state} />}
   </form>;
 }
 
@@ -213,13 +222,18 @@ export function IncidentStatusForm({ incidentId, status, ops, attack, owner, cur
   /** «Взять в работу» уже стоит главным действием в шапке — здесь не дублировать. */
   takeInHeader?: boolean;
 }) {
+  // После обновления карточки StatusForm исчезает, а предупреждение должно остаться.
+  const [state, action, pending] = useActionState(setIncidentStatusAction, initial);
   const open = !isFinal(status);
   const mine = owner === currentUser;
   return <div className="flex flex-col gap-5">
-    {!open && <p className="text-sm text-muted-foreground">Инцидент завершён. Дополнительные сведения можно добавить в досье.</p>}
+    {state.warning && <p role="alert" className="border-l-2 border-[var(--status-warn)] pl-3 text-sm">
+      {state.warning} <Link href="/settings?tab=exceptions" className="underline">Проверить исключения из правил</Link>
+    </p>}
+    {!open && !state.warning && <p className="text-sm text-muted-foreground">Инцидент завершён. Дополнительные сведения можно добавить в досье.</p>}
     {open && !takeInHeader && (!owner || mine && status !== "in_progress") && <TakeForm incidentId={incidentId} />}
     {open && isAdmin && <AssignForm incidentId={incidentId} owner={owner} users={users} />}
-    {open && mine && status !== "new" && status !== "waiting_owner" && <StatusForm key={status} incidentId={incidentId} status={status} ops={ops} attack={attack} exceptions={exceptions} blind={blind} />}
+    {open && mine && status !== "new" && status !== "waiting_owner" && <StatusForm key={status} incidentId={incidentId} status={status} ops={ops} attack={attack} exceptions={exceptions} blind={blind} state={state} action={action} pending={pending} />}
     {open && !mine && owner && !isAdmin && <p className="text-xs text-muted-foreground">Статус меняет ответственный: {owner}.</p>}
   </div>;
 }

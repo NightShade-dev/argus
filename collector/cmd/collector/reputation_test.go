@@ -42,6 +42,7 @@ func TestReputationConfig(t *testing.T) {
 		t.Fatal("validator mismatch")
 	}
 }
+
 func TestReputationComposeEnv(t *testing.T) {
 	raw, err := os.ReadFile("../../../docker-compose.yml")
 	if err != nil {
@@ -61,6 +62,12 @@ func TestReputationComposeEnv(t *testing.T) {
 		}
 	}
 }
+
+func dropTestFeed(cidr string, ts int64) string {
+	row := fmt.Sprintf("{\"cidr\":%q}\n", cidr)
+	return row + fmt.Sprintf("{\"type\":\"metadata\",\"timestamp\":%d,\"records\":1,\"size\":%d}\n", ts, len(row))
+}
+
 func TestReputationUpdateAtomic(t *testing.T) {
 	if _, err := exec.LookPath("curl"); err != nil {
 		t.Skip("curl required for file URL")
@@ -73,13 +80,9 @@ func TestReputationUpdateAtomic(t *testing.T) {
 		}
 		return path
 	}
-	stamp := time.Now().Add(-1 * time.Minute).Unix()
-	mk := func(cidr string, ts int64) string {
-		s := fmt.Sprintf("{\"cidr\":%q}\n", cidr)
-		return s + fmt.Sprintf("{\"type\":\"metadata\",\"timestamp\":%d,\"records\":1,\"size\":%d}\n", ts, len(s))
-	}
-	v4, v6 := mk("8.8.8.0/24", stamp), mk("2606:4700::/32", stamp)
-	// Use the same binary as the Go tests, invoking the real validator via TestMain's helper.
+	stamp := time.Now().Add(-time.Minute).Unix()
+	v4, v6 := dropTestFeed("8.8.8.0/24", stamp), dropTestFeed("2606:4700::/32", stamp)
+	// Use the same binary as the Go tests, invoking the real validator in a subprocess.
 	bin, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -122,14 +125,14 @@ func TestReputationUpdateAtomic(t *testing.T) {
 	check()
 	// A stale mirror can still fall within MAX_AGE. Keep the new copy on
 	// disk, too, so that a collector restart cannot introduce a rollback.
-	write("v4", mk("1.1.1.0/24", stamp-1))
-	write("v6", mk("2606:4700::/32", stamp+1))
+	write("v4", dropTestFeed("1.1.1.0/24", stamp-1))
+	write("v6", dropTestFeed("2606:4700::/32", stamp+1))
 	if run() == nil {
 		t.Fatal("rolled back IPv4 on disk")
 	}
 	check()
-	write("v4", mk("1.1.1.0/24", stamp+1))
-	write("v6", mk("2606:4700::/32", stamp-1))
+	write("v4", dropTestFeed("1.1.1.0/24", stamp+1))
+	write("v6", dropTestFeed("2606:4700::/32", stamp-1))
 	if run() == nil {
 		t.Fatal("rolled back IPv6 on disk")
 	}
@@ -138,7 +141,7 @@ func TestReputationUpdateAtomic(t *testing.T) {
 	if err := run(); err != nil {
 		t.Fatal("one family can remain unchanged", err)
 	}
-	v4 = mk("1.1.1.0/24", stamp+1)
+	v4 = dropTestFeed("1.1.1.0/24", stamp+1)
 	check()
 	if err := run(); err != nil {
 		t.Fatal("identical published snapshots must be valid", err)
@@ -170,6 +173,7 @@ func TestReputationUpdateAtomic(t *testing.T) {
 		t.Fatalf("stale update files: %v, %v", files, err)
 	}
 }
+
 func TestRepValidatorHelper(t *testing.T) {
 	if os.Getenv("ARGUS_TEST_REP_VALIDATOR") == "" {
 		return
@@ -180,6 +184,77 @@ func TestRepValidatorHelper(t *testing.T) {
 		}
 	}
 	t.Fatal("wrong invocation")
+}
+
+// On shared filesystems Docker can still see the old inode after the host
+// has replaced drop.jsonl. Only the unique candidate is safe to bind-mount.
+func TestReputationUpdateDockerSeesLatestSnapshot(t *testing.T) {
+	dir := t.TempDir()
+	script := func(name, content string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(content), 0700); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	// No daemon or locally installed collector is needed.
+	for _, name := range []string{"bash", "dirname", "mktemp", "mkdir", "rmdir", "rm", "mv", "chmod", "curl"} {
+		p, err := exec.LookPath(name)
+		if err != nil {
+			t.Skipf("requires %s", name)
+		}
+		if err = os.Symlink(p, filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("COLLECTOR_BIN", "")
+	t.Setenv("ARGUS_TEST_REP_VALIDATOR", bin)
+	t.Setenv("IP_REPUTATION_MAX_AGE", "72h")
+	t.Setenv("PATH", dir)
+	script("docker", `#!/bin/bash
+set -eu
+case "$1" in
+  compose) echo cid ;;
+  inspect) echo image ;;
+  run)
+    while [[ $1 != reputation-check ]]; do
+      case "$1" in
+        *drop.jsonl:*) echo "stale bind mount" >&2; exit 1 ;;
+        *:/check.jsonl:ro) candidate=${1%:/check.jsonl:ro} ;;
+        -i) stdin=yes ;;
+      esac
+      shift
+    done
+    [[ $2 == /check.jsonl && $3 == --drop ]]
+    if [[ $# -gt 3 ]]; then [[ $stdin == yes && $4 == --current && $5 == - ]]; fi
+    exec "$ARGUS_TEST_REP_VALIDATOR" -test.run=^TestRepValidatorHelper$ -- "$1" "$candidate" "${@:3}" ;;
+  *) exit 2 ;;
+esac
+`)
+	stamp := time.Now().Add(-time.Minute).Unix()
+	for i, delta := range []int64{0, 1, 0} {
+		v4 := script("v4", dropTestFeed("8.8.8.0/24", stamp))
+		v6 := script("v6", dropTestFeed("2606:4700::/32", stamp+delta))
+		cmd := exec.Command("bash", "../../../scripts/ip-reputation-update.sh", dir, "file://"+v4, "file://"+v6)
+		out, err := cmd.CombinedOutput()
+		if i < 2 {
+			if err != nil {
+				t.Fatalf("Docker validation failed: %v: %s", err, out)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(string(out), "более свежий") {
+			t.Fatalf("unexpected failure: %s", out)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "drop.jsonl")); err != nil ||
+		string(b) != dropTestFeed("8.8.8.0/24", stamp)+dropTestFeed("2606:4700::/32", stamp+1) {
+		t.Fatalf("wrong snapshot after update: %v %q", err, b)
+	}
 }
 
 func TestNetworkHealthWithoutLeakingAddresses(t *testing.T) {

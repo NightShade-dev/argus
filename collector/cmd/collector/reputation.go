@@ -40,7 +40,7 @@ func reputationCheck(args []string) int {
 	drop := len(args) >= 2 && args[1] == "--drop"
 	compare := drop && len(args) == 4 && args[2] == "--current"
 	if len(args) != 1 && !(len(args) == 2 && drop) && !compare {
-		fmt.Fprintln(os.Stderr, "usage: collector reputation-check FILE [--drop [--current FILE]]")
+		fmt.Fprintln(os.Stderr, "usage: collector reputation-check FILE [--drop [--current FILE|-]]")
 		return 2
 	}
 	maxAge, err := repDuration("IP_REPUTATION_MAX_AGE", "72h")
@@ -59,7 +59,13 @@ func reputationCheck(args []string) int {
 		return 1
 	}
 	if compare {
-		old, _, err := reputation.LoadFile(args[3], now, maxAge)
+		var old *reputation.Table
+		if args[3] == "-" {
+			// DROP trailers, not the stream's mtime, carry the publication times.
+			old, err = reputation.Parse(os.Stdin, time.Time{}, now, maxAge)
+		} else {
+			old, _, err = reputation.LoadFile(args[3], now, maxAge)
+		}
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "reputation-check: не удалось проверить предыдущий файл:", err)
 			return 1

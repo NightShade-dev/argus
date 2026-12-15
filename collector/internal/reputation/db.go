@@ -81,7 +81,7 @@ func (db *DB) reload(now time.Time) error {
 		if !t.Fresh(now) {
 			return fmt.Errorf("новый файл просрочен")
 		}
-		if t.source == "drop" && old.source == "drop" && (t.v4.expires.Before(old.v4.expires) || t.v6.expires.Before(old.v6.expires)) {
+		if t.OlderDROPThan(old) {
 			return fmt.Errorf("дата DROP старше загруженной")
 		}
 	}

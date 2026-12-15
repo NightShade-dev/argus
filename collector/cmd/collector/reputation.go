@@ -37,8 +37,10 @@ func openReputation(ctx context.Context) (*reputation.DB, error) {
 }
 
 func reputationCheck(args []string) int {
-	if len(args) != 1 && !(len(args) == 2 && args[1] == "--drop") {
-		fmt.Fprintln(os.Stderr, "usage: collector reputation-check FILE [--drop]")
+	drop := len(args) >= 2 && args[1] == "--drop"
+	compare := drop && len(args) == 4 && args[2] == "--current"
+	if len(args) != 1 && !(len(args) == 2 && drop) && !compare {
+		fmt.Fprintln(os.Stderr, "usage: collector reputation-check FILE [--drop [--current FILE]]")
 		return 2
 	}
 	maxAge, err := repDuration("IP_REPUTATION_MAX_AGE", "72h")
@@ -52,9 +54,20 @@ func reputationCheck(args []string) int {
 		fmt.Fprintln(os.Stderr, "reputation-check:", err)
 		return 1
 	}
-	if (len(args) == 2 && table.Source() != "drop") || !table.Fresh(now) {
+	if (drop && table.Source() != "drop") || !table.Fresh(now) {
 		fmt.Fprintln(os.Stderr, "reputation-check: просроченный файл или неверный источник")
 		return 1
+	}
+	if compare {
+		old, _, err := reputation.LoadFile(args[3], now, maxAge)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "reputation-check: не удалось проверить предыдущий файл:", err)
+			return 1
+		}
+		if old.Source() != "drop" || table.OlderDROPThan(old) {
+			fmt.Fprintln(os.Stderr, "reputation-check: не заменяю другой источник или более свежий список DROP")
+			return 1
+		}
 	}
 	fmt.Println(table.Rows())
 	return 0

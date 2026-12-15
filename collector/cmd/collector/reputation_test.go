@@ -73,11 +73,12 @@ func TestReputationUpdateAtomic(t *testing.T) {
 		}
 		return path
 	}
-	mk := func(cidr string) string {
+	stamp := time.Now().Add(-1 * time.Minute).Unix()
+	mk := func(cidr string, ts int64) string {
 		s := fmt.Sprintf("{\"cidr\":%q}\n", cidr)
-		return s + fmt.Sprintf("{\"type\":\"metadata\",\"timestamp\":%d,\"records\":1,\"size\":%d}\n", time.Now().Unix(), len(s))
+		return s + fmt.Sprintf("{\"type\":\"metadata\",\"timestamp\":%d,\"records\":1,\"size\":%d}\n", ts, len(s))
 	}
-	v4, v6 := mk("8.8.8.0/24"), mk("2606:4700::/32")
+	v4, v6 := mk("8.8.8.0/24", stamp), mk("2606:4700::/32", stamp)
 	// Use the same binary as the Go tests, invoking the real validator via TestMain's helper.
 	bin, err := os.Executable()
 	if err != nil {
@@ -107,6 +108,42 @@ func TestReputationUpdateAtomic(t *testing.T) {
 		}
 	}
 	check()
+	// A second update cannot compare and publish against the same snapshot.
+	lock := filepath.Join(dir, ".iprep.lock")
+	if err := os.Mkdir(lock, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if run() == nil {
+		t.Fatal("parallel update ignored the lock")
+	}
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	// A stale mirror can still fall within MAX_AGE. Keep the new copy on
+	// disk, too, so that a collector restart cannot introduce a rollback.
+	write("v4", mk("1.1.1.0/24", stamp-1))
+	write("v6", mk("2606:4700::/32", stamp+1))
+	if run() == nil {
+		t.Fatal("rolled back IPv4 on disk")
+	}
+	check()
+	write("v4", mk("1.1.1.0/24", stamp+1))
+	write("v6", mk("2606:4700::/32", stamp-1))
+	if run() == nil {
+		t.Fatal("rolled back IPv6 on disk")
+	}
+	check()
+	write("v6", v6)
+	if err := run(); err != nil {
+		t.Fatal("one family can remain unchanged", err)
+	}
+	v4 = mk("1.1.1.0/24", stamp+1)
+	check()
+	if err := run(); err != nil {
+		t.Fatal("identical published snapshots must be valid", err)
+	}
+	check()
 	write("v6", strings.Split(v6, "\n")[0])
 	if run() == nil {
 		t.Fatal("accepted incomplete v6")
@@ -119,6 +156,19 @@ func TestReputationUpdateAtomic(t *testing.T) {
 		t.Fatal("accepted missing v6")
 	}
 	check()
+	write("v6", v6)
+	for _, invalid := range []string{"1.1.1.1\n", "{broken\n"} {
+		write("drop.jsonl", invalid)
+		if run() == nil {
+			t.Fatal("replaced a non-DROP or damaged local file without verification")
+		}
+		if b, err := os.ReadFile(dest); err != nil || string(b) != invalid {
+			t.Fatalf("unexpected replacement: %q, %v", b, err)
+		}
+	}
+	if files, err := filepath.Glob(filepath.Join(dir, ".iprep.*")); err != nil || len(files) != 0 {
+		t.Fatalf("stale update files: %v, %v", files, err)
+	}
 }
 func TestRepValidatorHelper(t *testing.T) {
 	if os.Getenv("ARGUS_TEST_REP_VALIDATOR") == "" {

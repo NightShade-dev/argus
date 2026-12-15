@@ -22,9 +22,10 @@ const (
 )
 
 type family struct {
-	prefixes []netip.Prefix
-	updated  string
-	expires  time.Time
+	prefixes  []netip.Prefix
+	published int64
+	updated   string
+	expires   time.Time
 }
 
 // Table contains both families. No coverage for a family means "unknown".
@@ -37,6 +38,7 @@ func (t *Table) Source() string { return t.source }
 func (t *Table) Rows() int      { return len(t.v4.prefixes) + len(t.v6.prefixes) }
 
 func (f *family) index(stamp time.Time, maxAge time.Duration) {
+	f.published = stamp.Unix()
 	f.updated = stamp.UTC().Format(time.RFC3339)
 	f.expires = stamp.Add(maxAge)
 	ps := f.prefixes
@@ -54,6 +56,13 @@ func (f *family) index(stamp time.Time, maxAge time.Duration) {
 		}
 	}
 	f.prefixes = out
+}
+
+// OlderDROPThan compares the two publisher timestamps independently. An
+// advance for IPv4 cannot compensate for a rollback for IPv6, or vice versa.
+func (t *Table) OlderDROPThan(old *Table) bool {
+	return t.source == "drop" && old.source == "drop" &&
+		(t.v4.published < old.v4.published || t.v6.published < old.v6.published)
 }
 
 func (f *family) status(ip netip.Addr, now time.Time) string {

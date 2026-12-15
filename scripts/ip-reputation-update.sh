@@ -30,19 +30,32 @@ for url in "$url4" "$url6"; do
   curl -fsSL --proto '=https,file' --proto-redir '=https' --max-filesize 8388608 --max-time 120 -- "$url" >> "$tmp"
 done
 chmod 0644 "$tmp"
+# Serialise the comparison and rename, but not the downloads. Otherwise two
+# updaters could both compare against the same file and publish in reverse.
+lock="$dir/.iprep.lock"
+mkdir "$lock" || { echo "Не удалось занять $lock для обновления" >&2; exit 1; }
+trap 'rm -f "$tmp"; rmdir "$lock"' EXIT
+[[ ! -L $dest && ( ! -e $dest || -f $dest ) ]] || { echo "Ожидается обычный файл" >&2; exit 2; }
+check=("$tmp" --drop)
+if [[ -s $dest ]]; then check+=(--current "$dest"); fi
 if [[ -n ${COLLECTOR_BIN:-} ]]; then
-  rows=$("$COLLECTOR_BIN" reputation-check "$tmp" --drop)
+  rows=$("$COLLECTOR_BIN" reputation-check "${check[@]}")
 elif command -v collector >/dev/null 2>&1; then
-  rows=$(collector reputation-check "$tmp" --drop)
+  rows=$(collector reputation-check "${check[@]}")
 elif cid=$(docker compose --project-directory "$root" ps -q collector 2>/dev/null) && [[ -n $cid ]]; then
   img=$(docker inspect -f '{{.Image}}' "$cid")
+  mounts=(-v "$tmp:/check.jsonl:ro")
+  check=(/check.jsonl --drop)
+  if [[ -s $dest ]]; then
+    mounts+=(-v "$dest:/current.jsonl:ro")
+    check+=(--current /current.jsonl)
+  fi
   rows=$(docker run --rm --network none --read-only -e IP_REPUTATION_MAX_AGE \
-    -v "$tmp:/check.jsonl:ro" "$img" reputation-check /check.jsonl --drop)
+    "${mounts[@]}" "$img" reputation-check "${check[@]}")
 else
   echo "Укажите COLLECTOR_BIN или запустите контейнер collector" >&2
   exit 2
 fi
 [[ $rows =~ ^[1-9][0-9]*$ ]] || { echo "Некорректный результат проверки" >&2; exit 1; }
 mv -f "$tmp" "$dest"
-trap - EXIT
 echo "$dest — $rows диапазонов"

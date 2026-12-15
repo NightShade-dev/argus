@@ -1398,14 +1398,18 @@ make deploy                                # cosign verify + pull образов
 Скрипт ждёт завершения начальных проб до 90 секунд. Для локальной проверки
 из корня запущенного стека нужны Docker Compose и `jq`.
 
+`.github/workflows/ci.yml` запускается на каждом PR и при push в `main`.
+CI проверяет Go-модули (`gofmt`, `vet`, `test -race`), правила на записанном
+трафике, шиппер (`cargo fmt/clippy/test`), консоль (ESLint, тесты и сборку),
+политики OPA, Compose и скрипты. Также собирает образы и проверяет весь путь
+от воспроизведения событий до появления инцидентов и запросов к API консоли.
 
-`.github/workflows/ci.yml` на каждый push/PR: gofmt/vet/test с `-race` для Go-модулей
-(collector, engine, policyd, mcp, triage), тесты правил на записанном трафике, `cargo fmt/clippy/test`
-шиппера, eslint/тесты/сборка консоли, тесты политик OPA, валидация compose и скриптов
-(`docker compose config`, `bash -n`, shellcheck), сборка образов, сквозной e2e (replay →
-инциденты → API-смоук консоли) на push в main. Аудит зависимостей блокирующий: `govulncheck`,
-`npm audit --audit-level=high`, `cargo audit`. Actions пришпилены по SHA коммита, базовые
-образы Dockerfile — по digest. `make lint` и `make check` — то же локально.
+`govulncheck`, `cargo audit` и `npm audit --omit=dev --audit-level=high`
+блокируют CI при ошибке. Результат полного `npm audit` с инструментами
+разработки виден в журнале задания `web` и не влияет на статус PR.
+Версии Actions закреплены по SHA коммита, базовые образы Dockerfile — по digest.
+Локально `make lint` запускает линтеры, `make check` проверяет Compose и скрипты.
+
 Релиз — `release.yml` по тегу: проверка `VERSION`/`CHANGELOG`, сборка образов,
 `trivy` (HIGH/CRITICAL с исправлением — стоп), push в `ghcr.io`, подпись `cosign` (секрет
 `COSIGN_PRIVATE_KEY`), бинарники `argus-mcp` под все ОС, заметки релиза из CHANGELOG.

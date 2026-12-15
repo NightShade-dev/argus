@@ -55,7 +55,7 @@ type Incident struct {
 	LastTS     string   `json:"last_ts"`
 	PII        uint8    `json:"pii"`
 	Chain      []string `json:"chain"`
-	Enrichment []string `json:"enrichment"` // строки обогащения (EDR, NGFW, CMDB)
+	Enrichment []string `json:"enrichment"` // строки обогащения (сеть, EDR, NGFW, CMDB)
 	Similar    []string `json:"similar"`    // похожие закрытые инциденты: «INC-12 · closed · заметка»
 
 	Events []*model.Event `json:"-"`
@@ -281,6 +281,7 @@ func (r *Registry) Apply(dets []eval.Detection, now time.Time) (created, updated
 				continue // ничего нового
 			}
 			ex.EventCount, ex.LastTS, ex.Chain, ex.Sources, ex.Events = inc.EventCount, inc.LastTS, inc.Chain, inc.Sources, inc.Events
+			ex.refreshNetwork()
 			ex.noteSecrets(d)
 			if inc.PII == 1 {
 				ex.PII = 1
@@ -293,6 +294,7 @@ func (r *Registry) Apply(dets []eval.Detection, now time.Time) (created, updated
 			dropped[d.Rule.ID]++
 			continue
 		}
+		inc.refreshNetwork()
 		inc.noteSecrets(d)
 		inc.IncidentID = fmt.Sprintf("INC-%d", r.next)
 		r.next++

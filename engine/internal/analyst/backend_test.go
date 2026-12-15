@@ -125,7 +125,7 @@ func TestUnknownBackendIsConfigError(t *testing.T) {
 	if b, err := backendFor(c.Profiles["plain"]); err != nil || b == nil {
 		t.Fatal(err)
 	}
-	if got := Backends(); strings.Join(got, ",") != "mock,openai-compatible" {
+	if got := Backends(); strings.Join(got, ",") != "laya,mock,openai-compatible" {
 		t.Fatalf("реестр: %v", got)
 	}
 }

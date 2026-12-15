@@ -39,8 +39,9 @@ import (
 )
 
 type Profile struct {
-	Backend        string   `yaml:"backend"`  // имя из реестра бэкендов: openai-compatible (по умолчанию) | mock | зарегистрированный
-	Endpoint       string   `yaml:"endpoint"` // .../v1
+	ShowLayaHints  bool     `yaml:"show_laya_hints"` // только подсказки повышения приоритета, по умолчанию тень
+	Backend        string   `yaml:"backend"`         // имя из реестра бэкендов: openai-compatible (по умолчанию) | mock | laya | зарегистрированный
+	Endpoint       string   `yaml:"endpoint"`        // .../v1
 	Model          string   `yaml:"model"`
 	APIKey         string   `yaml:"api_key"`
 	Egress         string   `yaml:"egress"` // deny — только приватные адреса / allow_hosts
@@ -127,6 +128,9 @@ func (c Config) Validate() []string {
 	}
 	sort.Strings(names)
 	for _, n := range names {
+		if err := c.Profiles[n].checkLaya(); err != nil {
+			problems = append(problems, fmt.Sprintf("profiles.%s: %v", n, err))
+		}
 		if _, err := backendFor(c.Profiles[n]); err != nil {
 			problems = append(problems, fmt.Sprintf("profiles.%s: %v", n, err))
 		}
@@ -152,23 +156,26 @@ func (c Config) Validate() []string {
 
 // Verdict — строгая схема ответа модели.
 type Verdict struct {
-	SummaryRU   string   `json:"summary_ru"`
-	Evidence    []string `json:"evidence"`
-	FirstAction string   `json:"first_action"`
-	Confidence  float32  `json:"confidence"`
-	Actions     []string `json:"actions,omitempty"`
-	Missing     string   `json:"missing,omitempty"` // чего в данных не хватает
+	modelRevision string   // только проверенный ответ System One
+	layaPositive  bool     // до округления оценки до Float32
+	SummaryRU     string   `json:"summary_ru"`
+	Evidence      []string `json:"evidence"`
+	FirstAction   string   `json:"first_action"`
+	Confidence    float32  `json:"confidence"`
+	Actions       []string `json:"actions,omitempty"`
+	Missing       string   `json:"missing,omitempty"` // чего в данных не хватает
 }
 
 type Result struct {
-	Profile     string
-	Model       string
-	Verdict     Verdict
-	Shown       bool
-	ShownReason string // почему показан или скрыт: порог уверенности, пустой разбор, evidence не из данных
-	Tokens      uint32
-	LatencyMs   uint32
-	Err         error
+	ConfidenceKind string
+	Profile        string
+	Model          string
+	Verdict        Verdict
+	Shown          bool
+	ShownReason    string // почему показан или скрыт: порог уверенности, пустой разбор, evidence не из данных
+	Tokens         uint32
+	LatencyMs      uint32
+	Err            error
 }
 
 type Analyst struct {
@@ -185,6 +192,12 @@ func New(cfg Config) *Analyst {
 // endpoint — не «локальный сервер по умолчанию», а незаполненная настройка:
 // ARGUS_LLM_LOCAL_ENDPOINT для on-prem-strict.
 func (p Profile) endpointOK() error {
+	if err := p.checkLaya(); err != nil {
+		return err
+	}
+	if backendName(p) == BackendLaya && p.Endpoint == "" {
+		return errors.New("laya: задайте ARGUS_LAYA_ENDPOINT")
+	}
 	if backendName(p) == BackendMock {
 		return nil
 	}
@@ -248,18 +261,31 @@ func (a *Analyst) Analyze(ctx context.Context, inc *incidents.Incident, ruleProf
 		return res
 	}
 	cloud := p.Cloud()
-	data := a.redact(buildData(inc, cloud), redactFields, cloud, inc)
-	prompt := buildHeader(inc) + "<<<EVENT_DATA\n" + data + "EVENT_DATA>>>\n"
+	var system, prompt, data string
+	if backendName(p) == BackendLaya {
+		// Only the allowlisted, pseudonymized decision state. No notes or raw event data.
+		system, _ = ActionQuestion(IsOps(inc))
+		data = LayaState(inc)
+		prompt = data
+		res.ConfidenceKind = "laya_noul"
+	} else {
+		system = systemPrompt
+		data = a.redact(buildData(inc, cloud), redactFields, cloud, inc)
+		prompt = buildHeader(inc) + "<<<EVENT_DATA\n" + data + "EVENT_DATA>>>\n"
+	}
 	client, err := a.client(name, p)
 	if err != nil {
 		res.Err = err
 		return res
 	}
 	start := time.Now()
-	v, tokens, err := b.Analyze(ctx, p, client, systemPrompt, prompt)
+	v, tokens, err := b.Analyze(ctx, p, client, system, prompt)
 	if err != nil {
 		res.Err = err
 		return res
+	}
+	if backendName(p) == BackendLaya {
+		layaTriage(inc, &v)
 	}
 	res.Verdict, res.Tokens = v, tokens
 	res.LatencyMs = uint32(time.Since(start).Milliseconds())
@@ -268,6 +294,14 @@ func (a *Analyst) Analyze(ctx context.Context, inc *incidents.Incident, ruleProf
 		return res
 	}
 	res.Shown, res.ShownReason = decideShown(res.Verdict, a.cfg.Output.RejectIfConfidenceBelow, data)
+	if backendName(p) == BackendLaya {
+		res.Model = v.modelRevision
+		if !p.ShowLayaHints {
+			res.Shown, res.ShownReason = false, "скрыт: Laya работает в теневом режиме"
+		} else if !v.layaPositive {
+			res.Shown, res.ShownReason = false, "скрыт: нет сигнала для повышения приоритета"
+		}
+	}
 	return res
 }
 

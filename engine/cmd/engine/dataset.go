@@ -11,7 +11,6 @@ import (
 	"log/slog"
 	"maps"
 	"os"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -130,7 +129,7 @@ func askModel(ctx context.Context, c *systemone.Client, r *dataset.Record) (data
 	// конфигурации (c.Model) ревизию не подтверждает: за ним выкатывают новые
 	// версии, а eval разделяет ответы по ревизии (ModelAnswers.Model).
 	rev := strings.TrimSpace(resp.Model)
-	if !reportedRevision(rev) {
+	if !systemone.ReportedRevision(rev) {
 		return dataset.ModelAnswers{}, errors.New("systemone " + c.Name + ": model revision not reported")
 	}
 	ma := dataset.ModelAnswers{Model: rev, Answers: resp.Answers}
@@ -151,24 +150,6 @@ func askModel(ctx context.Context, c *systemone.Client, r *dataset.Record) (data
 	ma.Answers["attack_technique"] = resp2.Answers["attack_technique"]
 	ma.Questions = map[string]systemone.Question{"attack_technique": tq}
 	return ma, nil
-}
-
-// backendNames — имена бэкендов, которые приходят в model вместо ревизии:
-// upstream laya-serve (laya/agent.py, Agent.predict_batch) отвечает
-// «laya-rl-agent» для любого чекпойнта, и смена модели за ним невидима.
-// laya-serve для ARGUS должен отдавать в model версию или хеш чекпойнта.
-var backendNames = map[string]bool{"laya-rl-agent": true}
-
-// revisionRe — белый формат ревизии: только ASCII без пробелов. Невидимые
-// символы (U+200B, BOM), омоглифы (кириллическая «а»), полноширинные буквы и
-// внутренние пробелы в него не входят — сравнивать с backendNames после
-// нормализации не нужно: такая строка отклоняется целиком.
-var revisionRe = regexp.MustCompile(`^[A-Za-z0-9._:@+/-]{1,128}$`)
-
-// reportedRevision — модель сообщила ревизию (после strings.TrimSpace, он
-// снимает и Unicode-пробелы): строка белого формата и не имя бэкенда.
-func reportedRevision(rev string) bool {
-	return revisionRe.MatchString(rev) && !backendNames[strings.ToLower(rev)]
 }
 
 // choiceOf — выбранный вариант: choice, а без него — наибольшая вероятность.

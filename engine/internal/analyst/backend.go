@@ -29,6 +29,7 @@ type Backend interface {
 const (
 	BackendOpenAI = "openai-compatible"
 	BackendMock   = "mock"
+	BackendLaya   = "laya"
 )
 
 var (
@@ -36,6 +37,7 @@ var (
 	backends   = map[string]Backend{
 		BackendOpenAI: openaiBackend{},
 		BackendMock:   mockBackend{},
+		BackendLaya:   layaBackend{},
 	}
 )
 

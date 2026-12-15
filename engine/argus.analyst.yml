@@ -27,6 +27,16 @@ profiles:
     max_tokens: 2048
     timeout: 60s
 
+  laya:                       # локальный System One, по умолчанию оценки скрыты
+    backend: laya
+    endpoint: ${ARGUS_LAYA_ENDPOINT:-}
+    model: ${ARGUS_LAYA_MODEL:-laya-multilingual}
+    api_key: ${ARGUS_LAYA_TOKEN:-}
+    egress: deny
+    allow_plain_http: ${ARGUS_LAYA_PLAIN_HTTP:-false}
+    show_laya_hints: ${ARGUS_LAYA_SHOW_HINTS:-false}
+    timeout: 30s
+
   mock:                       # стенд без модели: детерминированный разбор
     backend: mock
 

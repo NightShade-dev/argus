@@ -760,7 +760,7 @@ func (e *engine) cycle(ctx context.Context, rs []*rules.Rule, buffer []*model.Ev
 	for _, inc := range created {
 		r := e.ruleFor(inc.RuleID)
 		if r != nil && len(r.Enrich) > 0 {
-			inc.Enrichment = e.en.Run(ctx, inc, r.Enrich)
+			inc.Enrichment = append(inc.Enrichment, e.en.Run(ctx, inc, r.Enrich)...)
 		}
 		if sim, err := e.ch.SimilarIncidents(ctx, inc.RuleID, inc.ActorName, inc.Node, inc.IncidentID, 5); err == nil {
 			inc.Similar = sim

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/devitex-soft/argus/engine/internal/incidents"
+	"github.com/devitex-soft/argus/engine/internal/model"
 	"github.com/devitex-soft/argus/engine/internal/registry"
 )
 
@@ -27,7 +28,8 @@ import (
 //     от которой остаются только псевдоним адреса или учётки, измерение с
 //     единицей из постоянного списка или тип объекта ([path], [url], [text]) с
 //     расширением из постоянного списка;
-//   - из обогащения ещё — заголовки (сколько событий в окне) и критичность CMDB.
+//   - из обогащения ещё — заголовки (сколько событий в окне), критичность CMDB
+//     и проверенные счётчики сети без значений атрибутов.
 //
 // Свободный текст (объект события, путь, URL, причина срабатывания, атрибуты,
 // заметки) не попадает никогда — ни целиком, ни «безопасными» кусками:
@@ -39,7 +41,11 @@ import (
 // Pseudonyms — псевдонимы учёток, узлов, адресов и ключей (group_id) с солью.
 // Одна соль на выгрузку; в JSONL она не пишется: внутри выгрузки один узел —
 // один псевдоним, между выгрузками псевдонимы не сопоставляются.
-type Pseudonyms struct{ salt []byte }
+type Pseudonyms struct {
+	salt []byte
+	// Only for a single live classifier request. Never shared between goroutines.
+	local map[string]map[string]string
+}
 
 // NewPseudonyms — псевдонимы с заданной солью (тесты) или со случайной (nil).
 func NewPseudonyms(salt []byte) *Pseudonyms {
@@ -72,6 +78,24 @@ func (p *Pseudonyms) h(kind, s string) string {
 	return hex.EncodeToString(m.Sum(nil))[:12]
 }
 
+// alias preserves equality within the incident without exposing a stable
+// identity to Laya. The salted dataset and group keys remain unchanged.
+func (p *Pseudonyms) alias(kind, value string) string {
+	if p.local == nil {
+		return p.h(kind, value)
+	}
+	names := p.local[kind]
+	if names == nil {
+		names = make(map[string]string)
+		p.local[kind] = names
+	}
+	key := strings.ToLower(value)
+	if names[key] == "" {
+		names[key] = strconv.Itoa(len(names) + 1)
+	}
+	return names[key]
+}
+
 // systemAccounts — служебные учётки: не ПДн и важны для решения (вход под root
 // отличается от входа сотрудника), остаются как есть.
 var systemAccounts = map[string]bool{
@@ -92,7 +116,7 @@ func (p *Pseudonyms) User(s string) string {
 	case systemAccounts[strings.ToLower(s)]:
 		return strings.ToLower(s)
 	}
-	return "user-" + p.h("user", s)
+	return "user-" + p.alias("user", s)
 }
 
 // Host — псевдоним узла; адрес — как IP.
@@ -104,7 +128,7 @@ func (p *Pseudonyms) Host(s string) string {
 	case net.ParseIP(s) != nil:
 		return p.IP(s)
 	}
-	return "host-" + p.h("host", s)
+	return "host-" + p.alias("host", s)
 }
 
 // IP — область адреса (public / private / loopback / link-local) и псевдонимы
@@ -132,7 +156,7 @@ func (p *Pseudonyms) IP(s string) string {
 	} else {
 		netw = ip.Mask(net.CIDRMask(48, 128)).String() + "/48"
 	}
-	return "ip-" + scope + "-" + p.h("net", netw) + "." + p.h("ip", ip.String())
+	return "ip-" + scope + "-" + p.alias("net", netw) + "." + p.alias("ip", ip.String())
 }
 
 var (
@@ -265,6 +289,15 @@ func columns(r []rune, widths ...int) ([]string, bool) {
 	return append(out, strings.TrimSpace(string(r[pos:]))), true
 }
 
+// Only the ordered sequence and total duration are meaningful without a
+// time zone or work schedule. Keep the historical clock format for dataset v2.
+func (p *Pseudonyms) clockPrefix(ts string) string {
+	if p.local != nil {
+		return ""
+	}
+	return ts + "  "
+}
+
 // chainLine — «ts  источник(16) узел(14) действие(24) деталь» (incidents.chain).
 // Строка «→ причина» движка — текст: отбрасывается (в счётчик).
 func (p *Pseudonyms) chainLine(line string) (string, bool) {
@@ -276,7 +309,7 @@ func (p *Pseudonyms) chainLine(line string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	return fmt.Sprintf("%s  %s  %s  %s  %s", string(r[:8]), Source(f[0]), p.Host(strings.TrimSuffix(f[1], "…")),
+	return fmt.Sprintf("%s%s  %s  %s  %s", p.clockPrefix(string(r[:8])), Source(f[0]), p.Host(strings.TrimSuffix(f[1], "…")),
 		Action(f[2]), p.Detail(f[3])), true
 }
 
@@ -310,7 +343,7 @@ func (p *Pseudonyms) enrichLine(line string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	return fmt.Sprintf("  %s  %s  %s  %s", string(r[2:10]), Source(f[0]), Action(f[1]), p.Detail(f[2])), true
+	return fmt.Sprintf("  %s%s  %s  %s", p.clockPrefix(string(r[2:10])), Source(f[0]), Action(f[1]), p.Detail(f[2])), true
 }
 
 // Source, Action — значение из постоянного реестра поставляемого набора
@@ -376,8 +409,16 @@ func DecisionStateWith(inc *incidents.Incident, p *Pseudonyms) string {
 	for _, s := range inc.Sources {
 		sources = append(sources, Source(s))
 	}
-	fmt.Fprintf(&b, "Tags: %s\nSubject: %s\nNode: %s\nSources: %s\nEvents: %d\n\nEvent chain:\n",
+	fmt.Fprintf(&b, "Tags: %s\nSubject: %s\nNode: %s\nSources: %s\nEvents: %d\n",
 		strings.Join(tags, ", "), p.User(inc.ActorName), p.Host(inc.Node), strings.Join(sources, ", "), inc.EventCount)
+	if p.local != nil && inc.EventCount > 1 {
+		first := (&model.Event{TS: inc.FirstTS}).Time()
+		last := (&model.Event{TS: inc.LastTS}).Time()
+		if !first.IsZero() && !last.Before(first) {
+			fmt.Fprintf(&b, "Duration: %d ms\n", last.Sub(first).Milliseconds())
+		}
+	}
+	b.WriteString("\nEvent chain:\n")
 	dropped := 0
 	for _, line := range inc.Chain {
 		if s, ok := p.chainLine(line); ok {
@@ -387,7 +428,14 @@ func DecisionStateWith(inc *incidents.Incident, p *Pseudonyms) string {
 		}
 	}
 	var enr []string
+	network := inc.NetworkContext()
+	if network != "" {
+		enr = append(enr, network)
+	}
 	for _, line := range inc.Enrichment {
+		if network != "" && line == network {
+			continue
+		}
 		if s, ok := p.enrichLine(line); ok {
 			enr = append(enr, neutralize(s))
 		} else {

@@ -441,6 +441,11 @@ services:
       ARGUS_LLM_LOCAL_PLAIN_HTTP: ${ARGUS_LLM_LOCAL_PLAIN_HTTP:-true}   # false — локальный эндпоинт только по https
       ARGUS_LLM_LOCAL_MODEL: ${ARGUS_LLM_LOCAL_MODEL:-}
       ARGUS_LLM_LOCAL_API_KEY: ${ARGUS_LLM_LOCAL_API_KEY:-}             # если локальный сервер требует ключ
+      ARGUS_LAYA_ENDPOINT: ${ARGUS_LAYA_ENDPOINT:-}
+      ARGUS_LAYA_MODEL: ${ARGUS_LAYA_MODEL:-laya-multilingual}
+      ARGUS_LAYA_TOKEN: ${ARGUS_LAYA_TOKEN:-}
+      ARGUS_LAYA_PLAIN_HTTP: ${ARGUS_LAYA_PLAIN_HTTP:-false}
+      ARGUS_LAYA_SHOW_HINTS: ${ARGUS_LAYA_SHOW_HINTS:-false}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
       # Исходящие вебхуки (notify.webhooks в argus.analyst.yml); пустой адрес — цель выключена.

@@ -223,10 +223,11 @@ var reachable = prefixes(
 
 // Public — адрес вне частных и зарезервированных диапазонов.
 func Public(a netip.Addr) bool {
-	a = a.Unmap()
+	// У IPv4-mapped IPv6 после Unmap зона уже не видна.
 	if !a.IsValid() || a.Zone() != "" {
 		return false
 	}
+	a = a.Unmap()
 	for _, p := range reachable {
 		if p.Contains(a) {
 			return true

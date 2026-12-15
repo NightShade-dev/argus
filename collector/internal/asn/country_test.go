@@ -69,3 +69,13 @@ func TestMissingASCountryKeepsASN(t *testing.T) {
 		}
 	}
 }
+
+func TestEnrichASCountryRejectsZoneBeforeUnmap(t *testing.T) {
+	tb := mustParse(t, "1.1.1.1\t1.1.1.1\t13335\tAU\tORG\n")
+	attrs := map[string]string{SrcASN: "2", SrcASOrg: "sender", SrcASCountry: "DE"}
+	Enrich(attrs, "::ffff:1.1.1.1%zone", "::ffff:1.1.1.1", tb)
+	want := map[string]string{DstASN: "13335", DstASOrg: "ORG", DstASCountry: "AU"}
+	if !maps.Equal(attrs, want) {
+		t.Fatalf("attrs = %v, ожидалось %v", attrs, want)
+	}
+}

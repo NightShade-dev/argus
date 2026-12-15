@@ -7,6 +7,24 @@ import { audit } from "./argus-queries";
 import { addIpComment, ipProfile, writeIpProfile } from "./ip-profiles";
 import { parseIpComment, parseIpEdit } from "./shared/ip-profile";
 
+// Несколько серверных модулей могут загрузить это действие в одном процессе web.
+// Очередь общая для них, но не координирует разные процессы или реплики.
+const processState = globalThis as typeof globalThis & { argusIpProfileWrites?: Map<string, Promise<void>> };
+const profileWrites = processState.argusIpProfileWrites ??= new Map<string, Promise<void>>();
+
+async function serializeProfile(ip: string, change: () => Promise<FormState>): Promise<FormState> {
+  const previous = profileWrites.get(ip);
+  const { promise, resolve } = Promise.withResolvers<void>();
+  profileWrites.set(ip, promise);
+  try {
+    await previous;
+    return await change();
+  } finally {
+    resolve();
+    if (profileWrites.get(ip) === promise) profileWrites.delete(ip);
+  }
+}
+
 async function record(user: string, action: string, ip: string, save: () => Promise<void>): Promise<FormState> {
   // Do not copy free-form profile text or comments to audit logs.
   try {
@@ -31,13 +49,15 @@ export async function saveIpAction(_prev: FormState, form: FormData): Promise<Fo
   const parsed = parseIpEdit(form);
   if (!parsed.ok) return { error: parsed.error };
   const edit = parsed.value;
-  try {
-    const current = await ipProfile(edit.ip);
-    if ((current?.revision ?? "") !== edit.revision) return { error: "Карточка изменилась. Обновите страницу и проверьте правки." };
-  } catch {
-    return { error: "Не удалось проверить версию карточки" };
-  }
-  return record(a.session.user, edit.deleted ? "ip.profile.delete" : "ip.profile.save", edit.ip, () => writeIpProfile(edit, a.session.user));
+  return serializeProfile(edit.ip, async () => {
+    try {
+      const current = await ipProfile(edit.ip);
+      if ((current?.revision ?? "") !== edit.revision) return { error: "Карточка изменилась. Обновите страницу и проверьте правки." };
+    } catch {
+      return { error: "Не удалось проверить версию карточки" };
+    }
+    return record(a.session.user, edit.deleted ? "ip.profile.delete" : "ip.profile.save", edit.ip, () => writeIpProfile(edit, a.session.user));
+  });
 }
 
 export async function commentIpAction(_prev: FormState, form: FormData): Promise<FormState> {

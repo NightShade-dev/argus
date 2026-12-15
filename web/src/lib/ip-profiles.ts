@@ -35,7 +35,8 @@ export async function recentIpMarks(term = ""): Promise<IpMark[]> {
 export async function writeIpProfile(p: IpEdit, user: string) {
   await chCommand(`INSERT INTO console_ip_profiles (ip, updated_by, display, icon, tags, note, deleted)
     SELECT {ip:String}, {user:String}, {display:String}, {icon:String}, JSONExtract({tags:String}, 'Array(String)'), {note:String}, {deleted:UInt8}`,
-  { ip: p.ip, user, display: p.display, icon: p.icon, tags: JSON.stringify(p.tags), note: p.note, deleted: Number(p.deleted) });
+  { ip: p.ip, user, display: p.display, icon: p.icon, tags: JSON.stringify(p.tags), note: p.note, deleted: Number(p.deleted) },
+  { async_insert: 0 });
 }
 
 export async function ipComments(ip: string): Promise<IpComment[]> {

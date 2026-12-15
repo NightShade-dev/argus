@@ -2,6 +2,7 @@
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import type { Session } from "../src/lib/auth";
 import { parseJournalParams, type JournalEvent } from "../src/lib/shared/journal";
 import { parseQuery } from "../src/lib/shared/search-query";
@@ -98,6 +99,69 @@ test("role checks precede storage, audit omits notes, stale forms cannot overwri
   t.mock.method(mocks.queries, "audit", async () => { throw new Error("audit down"); });
   assert.match((await commentIpAction(prev, comment)).error ?? "", /Журнал действий/);
   assert.equal(db.mock.callCount(), 4, "no unaudited write");
+});
+
+for (const intent of ["save", "delete", "create"]) {
+  test(`IP profile: concurrent ${intent} and stale edit are serialized per canonical IP`, { timeout: 5000 }, async (t) => {
+    await auth.createSession("admin", "admin");
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    // Two server bundles may load the same action independently.
+    const load = createRequire(__filename);
+    const key = load.resolve("../src/lib/ip-actions");
+    const cached = load.cache[key];
+    delete load.cache[key];
+    t.after(() => { load.cache[key] = cached; });
+    const { saveIpAction: anotherTab } = load(key) as typeof import("../src/lib/ip-actions");
+    assert.notEqual(anotherTab, saveIpAction);
+    const base = intent === "create" ? "" : revision;
+    let active = base;
+    let writes = 0;
+    const audits = mocks.audit.length;
+    t.mock.method(globalThis, "fetch", async (input: URL, init: RequestInit) => {
+      const params = input.searchParams;
+      if (params.get("param_ip") !== ip) return new Response("");
+      if (String(init.body).startsWith("SELECT")) {
+        return active ? Response.json({ revision: active }) : new Response("");
+      }
+      if (++writes === 1) {
+        started.resolve();
+        await release.promise;
+      }
+      assert.equal(params.get("async_insert"), "0");
+      active = params.get("param_deleted") === "1" ? "" : crypto.randomUUID();
+      return new Response("");
+    });
+    const first = saveIpAction(prev, formData({ ...raw, revision: base, intent: intent === "delete" ? "delete" : "save" }));
+    await started.promise;
+    const stale = anotherTab(prev, formData({ ...raw, ip, revision: base, display: "Другая вкладка" }));
+    try {
+      // Another IP must be writable while the first INSERT is still pending.
+      assert.equal((await saveIpAction(prev, formData({ ...raw, ip: "192.0.2.66" }))).ok, true);
+    } finally {
+      release.resolve();
+    }
+    assert.equal((await first).ok, true);
+    assert.match((await stale).error ?? "", /изменилась/);
+    assert.equal(writes, 1);
+    assert.equal(mocks.audit.slice(audits).filter((entry) => entry.target === ip).length, 1);
+    if (intent === "delete") {
+      assert.equal(active, "");
+      assert.equal((await saveIpAction(prev, formData(raw))).ok, true);
+      assert.equal(writes, 2, "a fresh blank form can re-create a deleted profile");
+    }
+  });
+}
+
+test("IP profile: failed audit releases the address for another save", { timeout: 5000 }, async (t) => {
+  await auth.createSession("admin", "admin");
+  const db = t.mock.method(globalThis, "fetch", async () => new Response(""));
+  const audit = t.mock.method(mocks.queries, "audit", async () => { throw new Error("audit down"); });
+  assert.match((await saveIpAction(prev, formData(raw))).error ?? "", /Журнал действий/);
+  assert.equal(db.mock.callCount(), 1);
+  audit.mock.restore();
+  assert.equal((await saveIpAction(prev, formData(raw))).ok, true);
+  assert.equal(db.mock.callCount(), 3);
 });
 
 test("interactive analysts alone receive markers, including IPv4-mapped variants, without changing event data", async (t) => {

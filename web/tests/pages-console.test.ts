@@ -232,6 +232,35 @@ test("инциденты: пусто с фильтрами и без; верди
 
 /* ===== Карточка инцидента ===== */
 
+test("карточка: старый вердикт не маскирует незавершённый повторный разбор", async (t) => {
+  await auth.createSession("analyst1", "analyst");
+  t.mock.method(mocks.queries, "incidentGet", async () => incidentRow());
+  const claim = { incident_id: "INC-7", session_id: "current-session", epoch: 1, claimed_at: NOW };
+  t.mock.method(mocks.queries, "triageVerdictClaim", async () => claim);
+  const row = { session_id: "previous-session", created_at: NOW, agent: "fixture", verdict: "true_positive", confidence: 0.8, human_needed: 1, markdown: "Исторический текст" };
+  const verdicts = t.mock.method(mocks.queries, "agentVerdictsFor", async () => [row]);
+  const render = async () => pageText(await incident.default(props({ id: "INC-7" })));
+  const pending = await render();
+  assert.match(pending, /Текст текущего вердикта пока не получен/);
+  assert.match(pending, /Предыдущий разбор.*Исторический текст/);
+  assert.match(pending, /Разрешить повторный разбор/);
+  assert.doesNotMatch(pending, /current-session|previous-session/);
+  verdicts.mock.mockImplementation(async () => [row, { ...row, session_id: claim.session_id, markdown: "Новый текст" }]);
+  const ready = await render();
+  assert.match(ready, /Текущий разбор.*Новый текст/);
+  assert.doesNotMatch(ready, /Текст текущего вердикта пока не получен/);
+});
+
+test("карточка: сбой чтения вердиктов отличим от незавершённого разбора", async (t) => {
+  await auth.createSession("analyst1", "analyst");
+  t.mock.method(mocks.queries, "incidentGet", async () => incidentRow());
+  t.mock.method(mocks.queries, "triageVerdictClaim", async () => ({ incident_id: "INC-7", session_id: "claim", epoch: 1, claimed_at: NOW }));
+  t.mock.method(mocks.queries, "agentVerdictsFor", async () => { throw down(); });
+  const result = await pageText(await incident.default(props({ id: "INC-7" })));
+  assert.match(result, /Не удалось загрузить.*вердикты агента/);
+  assert.doesNotMatch(result, /текста вердикта нет|отметка без текста|вердикта пока не получен/);
+});
+
 test("карточка: аналитик видит цепочку, похожие, кандидата на блокировку и отработку; наблюдатель — только чтение", async () => {
   mocks.queries.incidentGet = async (id) => (id === "INC-7" ? incidentRow() : null);
   mocks.queries.incidentStateHistory = async () => [{ event_id: "e1", revision: 1, changed_at: NOW, actor: "analyst1", kind: "take", status: "in_progress", owner: "analyst1", reason: "" }];

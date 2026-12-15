@@ -12,10 +12,10 @@ export function parseNetworkParams(params: Params) {
   const ip = profileIp(raw) ?? "";
   const service = value("service");
   const country = value("country").toUpperCase();
-  const error = raw && !ip ? "Введите один IPv4 или IPv6 без порта и зоны" :
-    service.length > 255 || /\p{Cc}/u.test(service) ? "Некорректное имя сервиса" :
-    country && !/^[A-Z]{2}$/.test(country) ? "Укажите двухбуквенный код страны сети" : "";
-  return { ip, service, country, range: parseRange(value("range")), listed: value("listed") === "1", error };
+  const [errorField, error] = raw && !ip ? ["ip", "Введите один IPv4 или IPv6 без порта и зоны"] :
+    service.length > 255 || /\p{Cc}/u.test(service) ? ["service", "Некорректное имя сервиса"] :
+    country && !/^[A-Z]{2}$/.test(country) ? ["country", "Укажите двухбуквенный код страны сети"] : ["", ""];
+  return { ip, service, country, range: parseRange(value("range")), listed: value("listed") === "1", errorField, error };
 }
 export type NetworkFilters = ReturnType<typeof parseNetworkParams>;
 export function networkHref(filters: NetworkFilters, patch: Partial<NetworkFilters> = {}) {

@@ -15,10 +15,10 @@ export function ActorLookupForm({ value = "", range = "7d", autoFocus = false }:
       <input type="hidden" name="range" value={range} />
       <Input
         name="v" defaultValue={value} maxLength={ALIAS_VALUE_MAX} required autoComplete="off" spellCheck={false} autoFocus={autoFocus}
-        placeholder="почта, логин, телефон, IP, хост или id персоны"
-        aria-label="Значение" className="h-10 min-w-0 flex-1 basis-72 px-3 font-mono placeholder:font-sans"
+        placeholder="Логин, IP или ID персоны"
+        aria-label="Значение" className="h-10 min-w-0 flex-1 px-3 font-mono placeholder:font-sans"
       />
-      <Button type="submit" variant="secondary" className="min-h-10"><Search strokeWidth={1.5} />Найти</Button>
+      <Button type="submit" variant="secondary" className="min-h-10"><Search strokeWidth={1.5} aria-hidden data-icon="inline-start" />Найти</Button>
     </form>
   );
 }

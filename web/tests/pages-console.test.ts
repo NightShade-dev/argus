@@ -233,6 +233,27 @@ test("инциденты: пусто с фильтрами и без; верди
 
 /* ===== Карточка инцидента ===== */
 
+test("быстрый переход ведёт только к доступному анализу и отсутствует при слепом разборе", async (t) => {
+  const ids = Array.from({ length: 100 }, (_, i) => `INC-${i + 1}`);
+  const id = ids.find((n) => !isBlindIncident(n))!;
+  const blind = ids.find(isBlindIncident)!;
+  await auth.createSession("analyst1", "analyst");
+  t.mock.method(mocks.queries, "incidentGet", async (key: string) => incidentRow({ incident_id: key }));
+  let shown = 1;
+  const read = t.mock.method(mocks.queries, "verdictGet", async () => ({
+    shown, summary_ru: "Рекомендация дежурному", evidence: [], first_action: "Уточнить", model: "test",
+    error: "", evaluated_at: NOW, profile: "laya",
+  }));
+  const render = async (id: string) => html(await incident.default(props({ id })) as React.ReactNode);
+  const visible = await render(id);
+  assert.match(visible, /href="#analysis"/);
+  assert.match(visible, /id="analysis"[^>]*>[\s\S]*?Рекомендация дежурному/);
+  assert.doesNotMatch(await render(blind), /href="#analysis"|Рекомендация дежурному/);
+  assert.equal(read.mock.callCount(), 1);
+  shown = 0;
+  assert.doesNotMatch(await render(id), /href="#analysis"|Рекомендация дежурному/);
+});
+
 test("карточка: пометка IP видна лишь команде разбора и остаётся вне досье и контекста", async (t) => {
   const id = Array.from({ length: 100 }, (_, i) => `INC-${i + 1}`).find(isBlindIncident)!;
   const summary = "Репутация IP · проверено событий 1 из 1";

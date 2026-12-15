@@ -86,7 +86,7 @@ export default async function ActorsPage({ searchParams }: PageProps<"/actors">)
   const tabCount = (t: (typeof PERSON_TABS)[number]) => filtered.filter((p) => matchesPersonTab(p, t)).length;
 
   const unboundTable = (rows: typeof unbound) => (
-        <DataWell>
+    <DataWell className="c-reflow c-reflow--compact">
       <TableHeader>
         <TableRow className="border-border/60">
           <TableHead className="c-label">Учётка</TableHead>
@@ -99,17 +99,17 @@ export default async function ActorsPage({ searchParams }: PageProps<"/actors">)
       <TableBody>
         {rows.map((u) => (
           <TableRow key={u.actor_name} className="border-border/40">
-            <TableCell className="text-xs">
-              <Copyable value={u.actor_name} href={searchHref.actorEvents(u.actor_name)} label="Учётка" />
+            <TableCell data-wide className="text-xs">
+              <Copyable wrap value={u.actor_name} href={searchHref.actorEvents(u.actor_name)} label="Учётка" />
               {isSharedAccount(u.actor_name) && <div className="mt-0.5 text-[12px] text-muted-foreground">общая системная учётка — обычно не привязывают к человеку</div>}
             </TableCell>
-            <TableCell className="text-right font-mono text-xs tabular-nums">{fmtNum(u.count)}</TableCell>
-            <TableCell>
+            <TableCell data-label="Событий" className="text-right font-mono text-xs tabular-nums">{fmtNum(u.count)}</TableCell>
+            <TableCell data-label="Источники">
               <div className="flex max-w-[28rem] flex-wrap gap-1">
-                {u.sources.length ? u.sources.map((s) => <Badge key={s} variant="outline" className="font-mono font-normal text-muted-foreground">{s}</Badge>) : "—"}
+                {u.sources.length ? u.sources.map((s) => <Badge key={s} variant="outline" className="h-auto max-w-full font-mono font-normal whitespace-normal text-muted-foreground [overflow-wrap:anywhere]">{s}</Badge>) : "—"}
               </div>
             </TableCell>
-            <TableCell className="font-mono text-xs"><Ago ts={u.last_ts} now={now} /></TableCell>
+            <TableCell data-label="Последнее" className="font-mono text-xs"><Ago ts={u.last_ts} now={now} /></TableCell>
             <TableCell className="text-right">
               <Button asChild size="xs" variant="secondary">
                 <Link href={lookupHref(u.actor_name, range)}>{isAdmin ? "Привязать" : "Чья это учётка?"}</Link>
@@ -153,7 +153,7 @@ export default async function ActorsPage({ searchParams }: PageProps<"/actors">)
   );
 
   const personTable = (rows: PersonSummary[]) => (
-    <DataWell>
+    <DataWell className="c-reflow c-reflow--compact">
       <TableHeader>
         <TableRow className="border-border/60">
           <TableHead className="c-label">Персона</TableHead>
@@ -166,11 +166,11 @@ export default async function ActorsPage({ searchParams }: PageProps<"/actors">)
       <TableBody>
         {rows.map((p) => (
           <TableRow key={p.person_id} className={p.incidents > 0 ? `border-border/40 ${RISK_ROW}` : "border-border/40"}>
-            <TableCell><PersonCell id={p.person_id} display={p.display} kind={p.kind} range={range} /></TableCell>
-            <TableCell className="text-[13px] text-muted-foreground">{p.team || "—"}</TableCell>
-            <TableCell className="text-right font-mono text-xs tabular-nums">{p.incidents > 0 ? <span className="text-[var(--status-err)]">{fmtNum(p.incidents)}</span> : <span className="text-[var(--text-tertiary)]">0</span>}</TableCell>
-            <TableCell className="text-right font-mono text-xs tabular-nums text-muted-foreground">{fmtNum(p.events)}</TableCell>
-            <TableCell className="font-mono text-xs">{p.last_ts ? <Ago ts={p.last_ts} now={now} /> : <span className="text-[var(--text-tertiary)]">нет за период</span>}</TableCell>
+            <TableCell data-wide className="whitespace-normal [overflow-wrap:anywhere]"><PersonCell id={p.person_id} display={p.display} kind={p.kind} range={range} /></TableCell>
+            <TableCell data-label="Отдел" className="text-[13px] whitespace-normal text-muted-foreground [overflow-wrap:anywhere]">{p.team || "—"}</TableCell>
+            <TableCell data-label="Инциденты" className="text-right font-mono text-xs tabular-nums">{p.incidents > 0 ? <span className="text-[var(--status-err)]">{fmtNum(p.incidents)}</span> : <span className="text-[var(--text-tertiary)]">0</span>}</TableCell>
+            <TableCell data-label="Событий" className="text-right font-mono text-xs tabular-nums text-muted-foreground">{fmtNum(p.events)}</TableCell>
+            <TableCell data-label="Последняя активность" className="font-mono text-xs">{p.last_ts ? <Ago ts={p.last_ts} now={now} /> : <span className="text-[var(--text-tertiary)]">нет за период</span>}</TableCell>
           </TableRow>
         ))}
       </TableBody>
@@ -192,7 +192,7 @@ export default async function ActorsPage({ searchParams }: PageProps<"/actors">)
       {!pr.ok ? (
         <StorageUnavailable reason={pr.error} />
       ) : (
-        <div className="grid grid-cols-2 gap-6 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-6">
           <StatTile
             label="С инцидентами" value={fmtNum(withIncidents)} unit={withIncidents === 1 ? "персона" : "персон"}
             tone={withIncidents > 0 ? "err" : "ok"} sub={periodLabel} href={withIncidents > 0 ? `${url(INCIDENTS_TILE_PATCH)}#persons` : undefined}

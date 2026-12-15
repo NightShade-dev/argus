@@ -1,0 +1,39 @@
+import { ChevronRight } from "lucide-react";
+
+// Делим известные строки движка только по границе пояснения. Числа и
+// выводы остаются исходным текстом. Другие форматы показываем целиком.
+function ContextLine({ line }: { line: string }) {
+  const rule = line.startsWith("Основание правила · ");
+  const ip = line.startsWith("Репутация IP · проверено событий ");
+  const boundary = line.indexOf(rule ? " В текущем окне WAF " : " Среди совпадений WAF ");
+  if (!rule && (!ip || boundary < 0)) {
+    return <pre className="c-well p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">{line}</pre>;
+  }
+  const split = line.indexOf(" · ");
+  const lead = line.slice(split + 3, boundary < 0 ? undefined : boundary);
+  return (
+    <div>
+      <h3 className="mb-1 text-sm font-medium text-foreground">{line.slice(0, split)}</h3>
+      <p className="whitespace-pre-wrap first-letter:uppercase">{lead}</p>
+      {boundary > 0 && (
+        <details className="group/context mt-1.5">
+          <summary className="inline-flex items-center gap-1 py-1 text-[13px] text-[var(--ring)] hover:underline">
+            <ChevronRight className="size-3.5 group-open/context:rotate-90" aria-hidden />
+            {rule ? "Исходы за окно инцидента" : "Исходы совпадений и данные о стране"}
+          </summary>
+          <p className="mt-1 whitespace-pre-wrap text-muted-foreground">{line.slice(boundary + 1)}</p>
+        </details>
+      )}
+    </div>
+  );
+}
+
+export function IncidentContext({ lines }: { lines: string[] }) {
+  return (
+    <ul className="flex flex-col gap-3 text-sm leading-relaxed [overflow-wrap:anywhere]">
+      {lines.map((line, i) => <li key={i} className="not-first:border-t not-first:border-border not-first:pt-3">
+        <ContextLine line={line} />
+      </li>)}
+    </ul>
+  );
+}

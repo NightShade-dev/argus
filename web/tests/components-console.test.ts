@@ -341,6 +341,29 @@ test("range-picker, auto-refresh, download, refresh, copyable: SSR-размет�
 
 /* ===== Журнал событий ===== */
 
+test("узкий экран: меню названо по разделу, копирование доступно для касания", () => {
+  const menu = html(h(nav.ConsoleNav, {}), "/network");
+  assert.match(menu, /aria-label="IP и сервисы · открыть меню разделов"/);
+  const button = html(h(copyable.Copyable, { value: "192.0.2.1", label: "IP" }));
+  assert.match(button, /<button[^>]*aria-label="Скопировать ip [^"]+"[^>]*\bsize-6\b/);
+});
+
+test("гистограмма: на узком экране выбор по непустым интервалам ведёт по тем же ссылкам", () => {
+  const bars = [7, 0, 3].map((total, i) => ({
+    bucket: `2026-10-29 10:0${i}:00`, total, low: total, high: 0, critical: 0,
+    startMs: 60_000 * i, endMs: 60_000 * (i + 1), from: "", to: "",
+  }));
+  const view = html(h(histogram.TimeHistogram, { bars, bucketMinutes: 1, scale: SEVERITY.events, scaleMax: SEVERITY_MAX.events,
+    hrefFor: (b: { startMs: number }) => `/events?q=office&at=${b.startMs}` }));
+  const options = view.match(/<details\b[\s\S]*?<\/details>/)?.[0];
+  assert.ok(options);
+  assert.deepEqual([...options.matchAll(/href="([^"]+)"/g)].map((m) => m[1]), [
+    "/events?q=office&amp;at=0", "/events?q=office&amp;at=120000",
+  ]);
+  assert.match(stripTags(options), /10:00.*7.*10:02.*3/);
+  assert.equal((view.match(/role="listitem"/g) ?? []).length, 3, "временной разрыв на графике сохраняется");
+});
+
 test("journal: гистограмма с подписями и ссылками корзин, raw-блок JSON/текст/пусто, лента с инцидентами и фильтры", () => {
   const bar = (startMs: number, total: number, critical = 0, high = 0) => ({ bucket: NOW, low: total - critical - high, high, critical, total, startMs, endMs: startMs + 60_000, from: "2026-10-29T10:00", to: "2026-10-29T10:01" });
   const hg = html(h(histogram.TimeHistogram, { bars: [bar(0, 10, 2, 3), bar(60_000, 0), bar(120_000, 5)], hrefFor: (b: { from: string }) => `/events?from=${b.from}`, bucketMinutes: 1, scale: SEVERITY.events, scaleMax: SEVERITY_MAX.events }));

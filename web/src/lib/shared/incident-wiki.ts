@@ -5,6 +5,7 @@ import { incidentLevelLabel } from "./labels";
 export type WikiIncident = {
   incident_id: string; rule_title: string; rule_id: string; level: string;
   status: IncidentStatus; owner: string; created_at: string; note: string;
+  enrichment?: readonly string[];
 };
 export type WikiVerdict = {
   summary_ru: string; shown: number; error: string; model: string; profile: string;
@@ -33,6 +34,27 @@ export function literal(value: string): string {
 
 /** Подписи переходов для досье — человеческим языком, как в ленте истории. */
 const KIND_LABEL: Record<string, string> = { take: "взял в работу", assign: "назначил", status: "сменил статус", auto_close: "закрыто автоматически" };
+
+// В карточке сводка уже показана рядом с цепочкой. Сравниваем всю строку:
+// старая оценка модели может относиться к другому окну событий.
+function evidenceForCard(item: string, incident: WikiIncident, profile: string) {
+  if (item.startsWith("Репутация IP · ") && incident.enrichment?.includes(item)) {
+    return "Репутация IP приведена в разделе «Контекст из внешних систем»";
+  }
+  if (profile === "laya") {
+    if (item === `Rule: ${incident.rule_title} (${incident.rule_id}), level ${incident.level}`) {
+      return `Правило «${incident.rule_title}» (${incident.rule_id}), уровень ${incidentLevelLabel(incident.level)}`;
+    }
+    const duration = /^Duration: (\d+) ms$/.exec(item);
+    if (duration && Number.isSafeInteger(Number(duration[1]))) {
+      const ms = Number(duration[1]);
+      const minutes = Math.floor(ms / 60_000);
+      const seconds = ((ms % 60_000) / 1000).toLocaleString("ru-RU");
+      return `Длительность окна событий — ${minutes ? minutes + " мин " : ""}${seconds} с`;
+    }
+  }
+  return item;
+}
 
 /**
  * Единый Markdown для карточки и скачиваемого файла; записи людей не переписываются моделью.
@@ -78,7 +100,8 @@ export function incidentMarkdown(incident: WikiIncident, verdict: WikiVerdict, c
     else if (verdict.shown !== 1) lines.push(`Анализ скрыт после проверки качества: ${literal(verdict.shown_reason || "нужна проверка аналитика")}`);
     else {
       lines.push(`Модель: ${literal(verdict.model || "не указана")} · профиль ${literal(verdict.profile)} · ${literal(verdict.evaluated_at)} UTC`, "", verdict.summary_ru, "");
-      if (verdict.evidence.length) lines.push("### Подтверждения", "", ...verdict.evidence.map((item) => `- ${literal(item)}`), "");
+      const evidence = view ? verdict.evidence.map((item) => evidenceForCard(item, incident, verdict.profile)) : verdict.evidence;
+      if (evidence.length) lines.push("### Подтверждения", "", ...evidence.map((item) => `- ${literal(item)}`), "");
       const actions = verdict.actions?.length ? verdict.actions : [verdict.first_action].filter(Boolean);
       if (actions.length) lines.push("### Рекомендации", "", ...actions.map((item, i) => `${i + 1}. ${literal(item)}`), "");
       if (verdict.missing) lines.push("### Недостающие данные", "", literal(verdict.missing), "");

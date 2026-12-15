@@ -11,8 +11,9 @@ export function ChainTable({ chain, date }: { chain: string[]; date?: string }) 
   if (chain.length === 0) return <p className="text-xs text-muted-foreground">— цепочка пуста —</p>;
   const steps = chain.map((line, i) => ({ id: `${i}-${line}`, step: parseChainLine(line) }));
   return (
-    <div className="c-well overflow-x-auto p-2">
-      <table className="w-full font-mono text-[12px] leading-[1.6]">
+    <div className="c-well c-reflow c-reflow--chain p-2">
+      <table aria-label="Цепочка событий" className="w-full font-mono text-xs leading-[1.6] [overflow-wrap:anywhere]">
+        {date && <caption className="hidden text-left text-xs text-muted-foreground">{date} · UTC</caption>}
         <thead>
           <tr className="border-b border-border/60 text-left">
             <th scope="col" className="c-label py-1 pr-3">время{date ? ` (${date})` : ""}</th>
@@ -27,10 +28,10 @@ export function ChainTable({ chain, date }: { chain: string[]; date?: string }) 
             step.kind === "event" ? (
               <tr key={id} className="border-b border-border/40 align-top">
                 <td className="whitespace-nowrap py-1 pr-3 text-muted-foreground">{step.ts}</td>
-                <td className="py-1 pr-3">{step.source ? <Copyable value={step.source} href={searchHref.source(step.source)} label="Источник" /> : "—"}</td>
-                <td className="py-1 pr-3">{step.node ? <Copyable value={step.node} href={searchHref.node(step.node)} label="Узел" /> : "—"}</td>
-                <td className="py-1 pr-3 text-foreground">{step.action || "—"}</td>
-                <td className="py-1 break-all">{step.detail ? <Copyable value={step.detail} label="Значение" /> : "—"}</td>
+                <td data-label="Источник" className="py-1 pr-3">{step.source ? <Copyable wrap value={step.source} href={searchHref.source(step.source)} label="Источник" /> : "—"}</td>
+                <td data-label="Узел" className="py-1 pr-3">{step.node ? <Copyable wrap value={step.node} href={searchHref.node(step.node)} label="Узел" /> : "—"}</td>
+                <td data-label="Действие" className="c-chain-action py-1 pr-3 text-foreground">{step.action || "—"}</td>
+                <td data-wide className="py-1">{step.detail ? <Copyable wrap value={step.detail} label="Значение" /> : "—"}</td>
               </tr>
             ) : (
               <tr key={id} className="border-b border-border/40">

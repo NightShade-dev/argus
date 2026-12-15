@@ -137,6 +137,20 @@ beforeEach(() => {
 /** Часть страницы списка с таблицей персон (после вкладок): плитки сверху тоже называют персон. */
 const personsPart = (text: string): string => text.slice(text.indexOf("Какие персоны показать"));
 
+test("узкий экран: значения двух таблиц подписаны, ссылки на паспорт и поиск остаются доступны", async () => {
+  await auth.createSession("analyst1", "analyst");
+  const markup = html(await actorsPage.default(props()) as React.ReactElement);
+  const tables = markup.match(/<table\b[^>]*>[\s\S]*?<\/table>/g) ?? [];
+  const unbound = tables.find((table) => table.includes("guest7"));
+  const active = tables.find((table) => table.includes("i.petrov"));
+  assert.ok(unbound && active);
+  assert.match(unbound, /data-label="Источники"/);
+  assert.match(unbound, /href="\/actors\/lookup\?v=guest7/);
+  assert.match(active, /data-label="Инциденты"/);
+  assert.match(active, /href="\/actors\/i\.petrov\?range=/);
+  for (const table of [unbound, active]) assert.match(table, /data-label="Событий"/);
+});
+
 test("список: плитки про риск, персоны по риску и свежести, неактивные свёрнуты, отдел и последняя активность", async () => {
   await auth.createSession("analyst1", "analyst");
   const text = await pageText(await actorsPage.default(props({}, { range: "24h" })));

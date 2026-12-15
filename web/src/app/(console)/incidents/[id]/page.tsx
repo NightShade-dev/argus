@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CheckCheck, EyeOff, ListTree } from "lucide-react";
+import { ArrowDown, CheckCheck, EyeOff, ListTree } from "lucide-react";
 import { ResponseLog } from "@/components/console/response-log";
 import { ChainTable } from "@/components/console/chain-table";
+import { IncidentContext } from "@/components/console/incident-context";
 import { Copyable } from "@/components/console/copyable";
 import { IpMarker } from "@/components/console/ip-marker";
 import { ipMarks } from "@/lib/ip-profiles";
@@ -27,7 +28,7 @@ import { TriageReopenButton } from "@/components/console/triage-reopen-button";
 import { listUsers, requirePageSession } from "@/lib/auth";
 import { safeQuery } from "@/lib/clickhouse";
 import { unblockIpAction } from "@/lib/incident-actions";
-import { ROLE_RANK } from "@/lib/shared/incidents";
+import { ROLE_RANK, verdictState } from "@/lib/shared/incidents";
 import { closingEvent, incidentMarkdown } from "@/lib/shared/incident-wiki";
 import { attackHref, changeVerb, formatWhen, respondModeLabel, incidentTechniques, nextAction, plainTags, plural, reactionView } from "@/lib/shared/incident-view";
 import { parseSimilarLine } from "@/lib/shared/incident-lines";
@@ -90,6 +91,7 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
   const triageClaim = tr.ok ? tr.data : null;
   const agentVerdicts = ar.ok ? ar.data : [];
   const verdict = vr.ok ? vr.data : null;
+  const hasAnalysis = !blind && verdictState(verdict) === "shown";
   const users = ur.ok ? ur.data : [];
   const responses = rr.ok ? rr.data : [];
   // Комментарий agent:* — копия Markdown вердикта: в слепом разборе не уходит в props.
@@ -160,6 +162,7 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
           <div className="flex flex-wrap items-center gap-2">
             {action === "take" && <TakeForm incidentId={inc.incident_id} />}
             {action === "finish" && <Button asChild><Link href="#work">Завершить…</Link></Button>}
+            {hasAnalysis && <Button variant="outline" asChild><a href="#analysis">Анализ модели <ArrowDown data-icon="inline-end" aria-hidden /></a></Button>}
             <IncidentMoreMenu id={inc.incident_id} />
           </div>
         }
@@ -168,8 +171,8 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
       <section aria-label="Кто, где, когда" className="win p-4">
         <dl className="grid gap-x-8 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
           <Fact label="Кто">
-            {actor ? <Copyable value={actor} href={searchHref.actor(actor)} label="Субъект" /> : <span className="text-muted-foreground">не определён</span>}
-            {actorMark && <div className="mt-1"><IpMarker mark={actorMark} /></div>}
+            {actor ? <Copyable wrap value={actor} href={searchHref.actor(actor)} label="Субъект" /> : <span className="text-muted-foreground">не определён</span>}
+            {actorMark && <div className="mt-1"><IpMarker mark={actorMark} full /></div>}
             {(profileAddress || clientEvents) && (
               <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[13px] text-[var(--ring)]">
                 {profileAddress && <Link prefetch={false} href={`/network?ip=${encodeURIComponent(profileAddress)}`} className="hover:underline">Карточка IP</Link>}
@@ -177,7 +180,7 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
               </div>
             )}
           </Fact>
-          <Fact label="Где">{inc.node ? <Copyable value={inc.node} href={searchHref.node(inc.node)} label="Узел" /> : <span className="text-muted-foreground">не определено</span>}</Fact>
+          <Fact label="Где">{inc.node ? <Copyable wrap value={inc.node} href={searchHref.node(inc.node)} label="Узел" /> : <span className="text-muted-foreground">не определено</span>}</Fact>
           <Fact label="Когда"><span title={formatTs(inc.first_ts)}>{formatWhen(inc.first_ts, now)} UTC</span> <span className="text-muted-foreground">· <Ago ts={inc.first_ts} now={now} /></span></Fact>
           <Fact label="Источник">{inc.sources.length ? inc.sources.join(", ") : <span className="text-muted-foreground">—</span>}</Fact>
         </dl>
@@ -213,9 +216,9 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
                 hint="Сами события есть в журнале — откройте его за время инцидента."
                 action={<Link href={journalHref} className="text-[13px] text-[var(--ring)] hover:underline">Открыть в журнале за {formatTs(inc.first_ts, "time")}</Link>} />
             )}
-            <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-[13px]">
+            <dl className="mt-4 grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13px] [overflow-wrap:anywhere] sm:gap-x-6">
               <dt className="text-[var(--text-tertiary)]">Правило</dt>
-              <dd><Copyable value={inc.rule_id} label="Правило" />{tags.length > 0 && <span className="text-muted-foreground"> · {tags.join(", ")}</span>}</dd>
+              <dd><Copyable wrap value={inc.rule_id} label="Правило" />{tags.length > 0 && <span className="text-muted-foreground"> · {tags.join(", ")}</span>}</dd>
               <dt className="text-[var(--text-tertiary)]">ATT&amp;CK</dt>
               <dd>{techniques.length ? techniques.map((m) => (
                 <a key={m} href={attackHref(m)} target="_blank" rel="noreferrer" className="mr-2 font-mono text-[12px] text-[var(--ring)] hover:underline">{m}</a>
@@ -321,9 +324,7 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
 
           {(inc.enrichment?.length ?? 0) > 0 && (
             <Panel label="Контекст из внешних систем" meta={`${fmtNum(inc.enrichment.length)} ${plural(inc.enrichment.length, ["строка", "строки", "строк"])}`}>
-              <pre className="c-well overflow-x-auto p-4 font-mono text-[12px] leading-[1.75] whitespace-pre-wrap [overflow-wrap:anywhere]">
-{inc.enrichment.join("\n")}
-              </pre>
+              <IncidentContext lines={inc.enrichment} />
             </Panel>
           )}
 
@@ -342,7 +343,7 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
           )}
         </div>
 
-        <IncidentWiki id={inc.incident_id} markdown={markdown} canEdit={canEdit} blind={blind} />
+        <IncidentWiki id={inc.incident_id} markdown={markdown} canEdit={canEdit} blind={blind} hasAnalysis={hasAnalysis} />
       </div>
     </IncidentActionBoundary>
   );

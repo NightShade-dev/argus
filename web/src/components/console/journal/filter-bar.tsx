@@ -64,13 +64,13 @@ export function JournalFilterBar({ filters, sources, hosts }: { filters: Journal
             placeholder={HINT}
             spellCheck={false}
             autoComplete="off"
-            className="h-10 border-0 bg-transparent px-0 font-mono shadow-none focus-visible:border-0 focus-visible:shadow-none focus-visible:ring-0"
+            className="h-10 border-0 bg-transparent px-0 font-mono shadow-none focus-visible:border-0 focus-visible:shadow-none focus-visible:ring-0 max-[360px]:text-xs"
           />
           <QuerySyntaxHelp index="events" onPick={(t) => setQ((cur) => addQueryTerm(cur, t))} />
         </div>
-        <Button type="submit" size="lg" className="h-10 px-4">
+        <Button type="submit" size="lg" className="h-10 px-3 sm:px-4">
           {pending ? <span className="ascii-spin" aria-hidden /> : <SearchIcon strokeWidth={1.5} aria-hidden />}
-          Показать
+          <span className="max-sm:sr-only">Показать</span>
         </Button>
       </div>
 

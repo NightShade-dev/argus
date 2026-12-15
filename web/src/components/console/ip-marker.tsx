@@ -1,5 +1,7 @@
 import { Building2, Cloud, Eye, Handshake, House, MonitorCheck, Network, Server, Shield, type LucideIcon } from "lucide-react";
 import { IP_ICONS, type IpIconKey, type IpMark } from "@/lib/shared/ip-profile";
+import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
 
 const icons: Record<IpIconKey, LucideIcon> = {
   office: Building2, cloud: Cloud, eye: Eye, partner: Handshake, home: House,
@@ -11,13 +13,16 @@ export function IpGlyph({ icon }: { icon: IpIconKey }) {
   return <Glyph aria-hidden className="size-4 shrink-0" strokeWidth={1.6} />;
 }
 
-export function IpMarker({ mark }: { mark: IpMark }) {
+export function IpMarker({ mark, full = false }: { mark: IpMark; full?: boolean }) {
+  const label = mark.display || (Object.hasOwn(IP_ICONS, mark.icon) ? IP_ICONS[mark.icon] : IP_ICONS.network);
   return (
-    <span className="inline-flex max-w-full flex-wrap items-center gap-1.5 text-[12px] font-medium text-foreground" title="Пометка оператора">
+    <span className="inline-flex max-w-full flex-wrap items-center gap-1.5 text-xs font-medium text-foreground" title="Пометка оператора">
       <IpGlyph icon={mark.icon} />
-      <span className="max-w-56 truncate">{mark.display || (Object.hasOwn(IP_ICONS, mark.icon) ? IP_ICONS[mark.icon] : IP_ICONS.network)}</span>
+      <bdi className={full ? "min-w-0 text-sm [overflow-wrap:anywhere]" : "max-w-56 truncate"} title={label}>{label}</bdi>
       {mark.tags.map((tag) => (
-        <span key={tag} className="max-w-40 truncate rounded border border-border px-1.5 text-[11px] text-muted-foreground">{tag}</span>
+        <Badge key={tag} variant="outline" title={tag} className={cn("max-w-full px-1.5 text-muted-foreground", full && "h-auto whitespace-normal [overflow-wrap:anywhere]")}>
+          <bdi className={full ? undefined : "max-w-40 truncate"}>{tag}</bdi>
+        </Badge>
       ))}
     </span>
   );

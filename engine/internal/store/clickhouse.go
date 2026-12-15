@@ -836,12 +836,15 @@ func (c *ClickHouse) Exceptions(ctx context.Context) (map[string][]eval.Exceptio
 		if len(bytes.TrimSpace(line)) == 0 {
 			continue
 		}
-		var r struct{ RuleID, Field, Value string }
-		var raw map[string]string
-		if json.Unmarshal(line, &raw) == nil {
-			r.RuleID, r.Field, r.Value = raw["rule_id"], raw["field"], raw["value"]
-			res[r.RuleID] = append(res[r.RuleID], eval.Exception{Field: r.Field, Value: r.Value})
+		var row struct {
+			RuleID *string `json:"rule_id"`
+			Field  *string `json:"field"`
+			Value  *string `json:"value"`
 		}
+		if json.Unmarshal(line, &row) != nil || row.RuleID == nil || row.Field == nil || row.Value == nil {
+			return nil, errors.New("rule exceptions: malformed row")
+		}
+		res[*row.RuleID] = append(res[*row.RuleID], eval.Exception{Field: *row.Field, Value: *row.Value})
 	}
 	return res, nil
 }

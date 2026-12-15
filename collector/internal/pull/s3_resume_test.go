@@ -170,6 +170,10 @@ func TestS3CorruptGzipIsSkippedOnceAndBucketContinues(t *testing.T) {
 func TestS3TruncatedGzipBoundedRetriesWithoutDuplicates(t *testing.T) {
 	full := gz(t, ndjson("a", 2000))
 	b := newResumeBucket(t, map[string][]byte{"1.json.gz": full[:len(full)/2], "2.json": ndjson("b", 2)})
+	b.serve = func(_ string, _ int, w http.ResponseWriter) bool {
+		w.Header().Set("ETag", `"stable"`)
+		return false
+	}
 	s, got, state := b.run(t, 500*time.Millisecond)
 	seen, dups := countDup(got)
 	if len(dups) > 0 {
@@ -192,6 +196,7 @@ func TestS3BodyCutResumesFromLastEmittedLine(t *testing.T) {
 	b := newResumeBucket(t, map[string][]byte{"1.json": body, "2.json": ndjson("b", 1)})
 	first := bytes.Index(body, []byte("\n")) + 1
 	b.serve = func(key string, attempt int, w http.ResponseWriter) bool {
+		w.Header().Set("ETag", `"stable"`)
 		if key != "1.json" || attempt != 1 {
 			return false
 		}
@@ -232,6 +237,7 @@ func TestS3GzipRetryRecoversCompleteObjectWithoutReplayingPrefix(t *testing.T) {
 	body := compressed.Bytes()
 	b := newResumeBucket(t, map[string][]byte{"1.json.gz": body, "2.json": ndjson("c", 1)})
 	b.serve = func(key string, attempt int, w http.ResponseWriter) bool {
+		w.Header().Set("ETag", `"stable"`)
 		if key != "1.json.gz" || attempt != 1 {
 			return false
 		}
@@ -275,5 +281,53 @@ func TestS3AccessErrorNeverSkipsButNotFoundDoes(t *testing.T) {
 	}
 	if b.attempts("2.json") <= s3MaxAttempts || b.attempts("3.json") != 0 || s.Skipped.Load() != 1 {
 		t.Fatalf("попыток 2.json %d, 3.json %d, Skipped %d", b.attempts("2.json"), b.attempts("3.json"), s.Skipped.Load())
+	}
+}
+
+// Обрыв после подтверждённой строки. Без сильного ETag нельзя считать,
+// что первый объект и повторный GET содержат один и тот же префикс.
+func TestS3BodyCutReplaysWithoutStrongETag(t *testing.T) {
+	for _, tag := range []string{"", `W/"v1"`} {
+		t.Run("ETag="+tag, func(t *testing.T) {
+			b := newResumeBucket(t, map[string][]byte{"obj": ndjson("b", 2)})
+			b.serve = func(_ string, attempt int, w http.ResponseWriter) bool {
+				if tag != "" {
+					w.Header().Set("ETag", tag)
+				}
+				if attempt != 1 {
+					return false
+				}
+				w.Header().Set("Content-Length", fmt.Sprint(len(ndjson("a", 2))))
+				_, _ = w.Write(ndjson("a", 1))
+				return true
+			}
+			s, got, state := b.run(t, 300*time.Millisecond)
+			if strings.Join(got, ",") != "a1,b1,b2" || state != "obj" || s.Skipped.Load() != 0 {
+				t.Fatalf("выдано %v, курсор %q, пропусков %d", got, state, s.Skipped.Load())
+			}
+		})
+	}
+}
+
+func TestS3BodyCutRetriesStayBoundedWithoutStrongETag(t *testing.T) {
+	for _, tc := range []string{"отсутствует", "слабый и меняется"} {
+		t.Run(tc, func(t *testing.T) {
+			b := newResumeBucket(t, map[string][]byte{"1": ndjson("a", 2), "2": ndjson("b", 1)})
+			b.serve = func(key string, attempt int, w http.ResponseWriter) bool {
+				if key != "1" {
+					return false
+				}
+				if tc == "слабый и меняется" {
+					w.Header().Set("ETag", fmt.Sprintf(`W/"v%d"`, attempt))
+				}
+				w.Header().Set("Content-Length", fmt.Sprint(len(ndjson("a", 2))))
+				_, _ = w.Write(ndjson("a", 1))
+				return true
+			}
+			s, got, state := b.run(t, 300*time.Millisecond)
+			if b.attempts("1") != s3MaxAttempts || state != "2" || s.Skipped.Load() != 1 || len(got) == 0 || got[len(got)-1] != "b1" {
+				t.Fatalf("попыток %d, курсор %q, пропусков %d", b.attempts("1"), state, s.Skipped.Load())
+			}
+		})
 	}
 }

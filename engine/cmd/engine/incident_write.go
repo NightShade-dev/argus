@@ -22,6 +22,26 @@ type incidentWrite struct {
 	attemptedStatus, attemptedAt string
 }
 
+// Порог между опросами, а не отбрасывание уже принятых записей. Снимки
+// удерживают ссылки на события даже после их вытеснения из буфера.
+const pendingIncidentHighWater = 10_000
+
+func (e *engine) incidentBacklogFull() bool {
+	if len(e.pendingWrites) >= pendingIncidentHighWater {
+		return true
+	}
+	remaining := e.bufferMax
+	if remaining > 0 {
+		for _, w := range e.pendingWrites {
+			remaining -= len(w.inc.Events)
+			if remaining <= 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // Подтверждение после потери ответа. Для закрытия и эскалации сверяем
 // версию и заметку автоматики: нельзя принять решение человека за своё.
 func (w incidentWrite) confirmed(op store.OperatorState) bool {
@@ -106,6 +126,7 @@ func (e *engine) saveCycle(ctx context.Context, rows, created, updated []*incide
 		}
 	}
 	e.pendingWrites = failed
+	e.m.pendingIncidents.Store(int64(len(failed)))
 	return notify, respond
 }
 

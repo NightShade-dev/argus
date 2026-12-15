@@ -38,6 +38,7 @@ type metrics struct {
 	incidentsClosed  atomic.Int64
 	incidentsDropped atomic.Int64 // не заведены сверх ARGUS_MAX_NEW_INCIDENTS за цикл
 	stateWriteErrors atomic.Int64 // переход не попал в журнал после записи снимка или запроса оператора
+	pendingIncidents atomic.Int64 // снимки без подтверждения, включая закрытые и удалённые из реестра
 	eventsPolled     atomic.Int64
 	analystErrors    atomic.Int64
 	analystRuns      atomic.Int64
@@ -87,8 +88,9 @@ type engine struct {
 	bufferMax    int             // ENGINE_BUFFER_MAX: потолок буфера кандидатов, 0 — без предела
 	lookback     time.Duration   // ENGINE_LOOKBACK_MAX: потолок глубины буфера и стартового курсора
 
-	operatorChanges map[string]incidents.Operator // под workflowMu, до следующего Apply
-	pendingWrites   map[string]incidentWrite      // только главный цикл, по одному снимку на ID
+	operatorChanges     map[string]incidents.Operator // под workflowMu, до следующего Apply
+	confirmedExceptions map[ruleException]time.Time   // под workflowMu, время последнего подтверждения
+	pendingWrites       map[string]incidentWrite      // только главный цикл, по одному снимку на ID
 
 	sysMu  sync.Mutex
 	storms map[string]*incidents.Incident // rule_id → открытый инцидент «шторм»
@@ -684,6 +686,17 @@ const (
 // опросе, чтобы продолжение по хешу внутри секунды не растягивалось на тики;
 // на следующем опросе секунда перечитывается целиком (store.Cursor).
 func (e *engine) pollEvents(ctx context.Context, cursor store.Cursor, handle func([]*model.Event)) (store.Cursor, error) {
+	// При длительном частичном отказе ClickHouse SELECT может работать,
+	// пока INSERT падает. Не двигаем курсор и не создаём новые снимки
+	// поверх полной очереди. Повторяем запись даже без новых событий.
+	if e.incidentBacklogFull() {
+		now := time.Now()
+		confirmed, reactions := e.saveCycle(ctx, nil, nil, nil, map[string]bool{}, now)
+		e.dispatchConfirmed(ctx, confirmed, reactions, now)
+		if e.incidentBacklogFull() {
+			return cursor, fmt.Errorf("приостановлен опрос: %d инцидентов ждут записи в ClickHouse", len(e.pendingWrites))
+		}
+	}
 	for page := 0; page < pollMaxPages; page++ {
 		events, next, err := e.ch.EventsSince(ctx, cursor, pollPageSize)
 		if err != nil {
@@ -703,24 +716,13 @@ func (e *engine) pollEvents(ctx context.Context, cursor store.Cursor, handle fun
 
 // cycle — один проход правил по буферу: сработки → инциденты → запись → реакции.
 func (e *engine) cycle(ctx context.Context, rs []*rules.Rule, buffer []*model.Event) []*model.Event {
-	// Сначала принимаем подтверждённые переходы вместе с их исключениями.
-	// Закрытие во время чтения исключений увидит Reconcile, а не Apply
-	// со старым снимком. Повтор пройдёт с актуальными исключениями.
-	e.workflowMu.Lock()
-	e.reg.SyncOperators(e.operatorChanges)
-	e.operatorChanges = nil
-	e.workflowMu.Unlock()
-	exc, err := e.ch.Exceptions(ctx)
-	if err != nil {
-		slog.Warn("exceptions", "err", err)
-	}
-	exc = eval.SanitizeExceptions(exc, e.warnException)
+	exc, fresh := e.cycleExceptions(ctx)
 	now := time.Now()
 	_, espan := telemetry.Span(ctx, "engine.evaluate", attribute.Int("argus.rules", len(rs)), attribute.Int("argus.buffer.events", len(buffer)))
 	dets, closers := eval.Evaluate(eval.Input{Rules: rs, Events: buffer, Now: now, Exceptions: exc, Absence: e.absence})
 	// Позднее закрытие отменило обновление в прошлом цикле. События могли
 	// уже выйти из буфера, а оператор — добавить исключение при закрытии.
-	if err == nil {
+	if fresh {
 		var replay []eval.Detection
 		for _, prev := range e.reg.TakeReplay() {
 			// Молчание уже проверено выше по всем группам e.absence.
@@ -805,6 +807,11 @@ func (e *engine) cycle(ctx context.Context, rs []*rules.Rule, buffer []*model.Ev
 		e.respCycles = 0
 		e.pruneRespState(now, respStateTTL)
 	}
+	e.dispatchConfirmed(ctx, confirmed, reactions, now)
+	return buffer
+}
+
+func (e *engine) dispatchConfirmed(ctx context.Context, confirmed, reactions []*incidents.Incident, now time.Time) {
 	// Реагирование — вне главного цикла: исполнители ходят по сети, опрос
 	// событий не ждёт. Горутина получает снимки: Apply следующего цикла
 	// перезапишет Events/EventCount тех же инцидентов.
@@ -824,7 +831,6 @@ func (e *engine) cycle(ctx context.Context, rs []*rules.Rule, buffer []*model.Ev
 		e.notifyIncident(ctx, inc)
 		e.hooks.Notify(webhook.EventCreated, inc)
 	}
-	return buffer
 }
 
 // warnException — исключение по полю вне whitelist: один раз в лог, дальше молча.

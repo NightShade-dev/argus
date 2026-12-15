@@ -78,6 +78,7 @@ func (e *engine) handler() http.Handler {
 		fmt.Fprintf(w, "argus_engine_incidents_autoclosed_total %d\n", e.m.incidentsClosed.Load())
 		fmt.Fprintf(w, "argus_engine_incidents_dropped_total %d\n", e.m.incidentsDropped.Load())
 		fmt.Fprintf(w, "argus_engine_incident_state_write_errors_total %d\n", e.m.stateWriteErrors.Load())
+		fmt.Fprintf(w, "argus_engine_pending_incident_writes %d\n", e.m.pendingIncidents.Load())
 		fmt.Fprintf(w, "argus_clickhouse_disk_free_ratio %.3f\n", float64(e.m.diskFreePermille.Load())/1000)
 		mode, _ := e.resp.Mode()
 		fmt.Fprintf(w, "argus_engine_respond_mode{mode=%q} 1\n", mode)

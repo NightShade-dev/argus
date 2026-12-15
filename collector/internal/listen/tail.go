@@ -31,32 +31,6 @@ func (t *TailFile) Run(ctx context.Context) {
 		pending  string
 		warned   bool
 	)
-	open := func(seekEnd bool) {
-		if f != nil {
-			f.Close()
-			f = nil
-		}
-		fh, err := os.Open(t.Path)
-		if err != nil {
-			if !warned {
-				slog.Warn("tail: файл недоступен, жду появления", "path", t.Path, "err", err)
-				warned = true
-			}
-			return
-		}
-		st, err := fh.Stat()
-		if err != nil {
-			fh.Close()
-			return
-		}
-		offset = 0
-		if seekEnd {
-			offset, _ = fh.Seek(0, io.SeekEnd)
-		}
-		inode, lastSize, pending, warned = inodeOf(st), st.Size(), "", false
-		f, reader = fh, bufio.NewReaderSize(fh, 1<<20)
-		slog.Info("tail", "path", t.Path, "from_end", seekEnd)
-	}
 	readAvailable := func() {
 		for ctx.Err() == nil {
 			chunk, err := reader.ReadString('\n')
@@ -75,6 +49,36 @@ func (t *TailFile) Run(ctx context.Context) {
 				break
 			}
 		}
+	}
+	open := func(seekEnd bool) {
+		fh, err := os.Open(t.Path)
+		if err != nil {
+			if !warned {
+				slog.Warn("tail: файл недоступен, жду появления", "path", t.Path, "err", err)
+				warned = true
+			}
+			return
+		}
+		st, err := fh.Stat()
+		if err != nil {
+			fh.Close()
+			return
+		}
+		if f != nil {
+			if inodeOf(st) != inode {
+				// Уже держим новый файл открытым. Пока обработчик подтверждает
+				// строки старого, путь может смениться ещё раз.
+				readAvailable()
+			}
+			f.Close()
+		}
+		offset = 0
+		if seekEnd {
+			offset, _ = fh.Seek(0, io.SeekEnd)
+		}
+		inode, lastSize, pending, warned = inodeOf(st), st.Size(), "", false
+		f, reader = fh, bufio.NewReaderSize(fh, 1<<20)
+		slog.Info("tail", "path", t.Path, "from_end", seekEnd)
 	}
 	open(!t.FromStart)
 	tick := time.NewTicker(time.Second)
@@ -98,15 +102,7 @@ func (t *TailFile) Run(ctx context.Context) {
 		// чем был при прошлом опросе (truncate + быстрая дозапись до прежнего размера)
 		if st, err := os.Stat(t.Path); err == nil {
 			if ino := inodeOf(st); ino != inode || st.Size() < offset || st.Size() < lastSize {
-				if ino != inode {
-					// После rename добавленные между опросами строки ещё
-					// доступны на старом дескрипторе. open сбросит pending.
-					readAvailable()
-				}
-				open(false)
-				if f == nil {
-					continue
-				}
+				open(false) // при ошибке остаётся старый дескриптор
 			} else {
 				lastSize = st.Size()
 			}

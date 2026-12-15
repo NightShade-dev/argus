@@ -80,13 +80,19 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
     safeQuery(() => incidentComments(id)),
     safeQuery(() => incidentStateHistory(id)),
     safeQuery(() => incidentFirstResponse(id)),
-    safeQuery(() => triageVerdictClaim(id)),
+    safeQuery(() => blind ? Promise.resolve(null) : triageVerdictClaim(id)),
     safeQuery(() => blind ? Promise.resolve([]) : agentVerdictsFor(id)),
     safeQuery(() => profileAddress ? ipMarks([profileAddress]) : Promise.resolve([])),
   ]);
   const actorMark = mr.ok ? mr.data.find((mark) => mark.ip === profileAddress) : undefined;
   const triageClaim = tr.ok ? tr.data : null;
   const agentVerdicts = ar.ok ? ar.data : [];
+  // Отметка новой сессии появляется раньше её текста. В списке могут
+  // остаться только старые вердикты, даже когда он непустой.
+  const pendingVerdict = ar.ok && triageClaim && !agentVerdicts.some((v) => v.session_id === triageClaim.session_id);
+  const verdictMeta = !ar.ok ? "вердикты недоступны" : agentVerdicts.length
+    ? `${fmtNum(agentVerdicts.length)} ${plural(agentVerdicts.length, ["вердикт", "вердикта", "вердиктов"])} · новые первыми`
+    : "отметка без текста";
   const verdict = vr.ok ? vr.data : null;
   const hasAnalysis = !blind && verdictState(verdict) === "shown";
   const users = ur.ok ? ur.data : [];
@@ -95,7 +101,7 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
   const comments = cr.ok ? (blind ? blindComments(cr.data) : cr.data) : [];
   const changes = hr.ok ? hr.data : [];
   const firstResponse = fr.ok ? fr.data : null;
-  const missing = [!vr.ok && "анализ модели", !ur.ok && "список сотрудников", !rr.ok && "журнал реагирования", !cr.ok && "записи команды", !hr.ok && "история изменений", !fr.ok && "время первой реакции", !ar.ok && "вердикты агента", !mr.ok && "пометку IP"].filter(Boolean);
+  const missing = [!vr.ok && "анализ модели", !ur.ok && "список сотрудников", !rr.ok && "журнал реагирования", !cr.ok && "записи команды", !hr.ok && "история изменений", !fr.ok && "время первой реакции", !tr.ok && "отметка текущего разбора", !ar.ok && "вердикты агента", !mr.ok && "пометку IP"].filter(Boolean);
 
   const techniques = incidentTechniques(inc.tags);
   const tags = plainTags(inc.tags);
@@ -226,12 +232,14 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
           </Panel>
 
           {!blind && (triageClaim || agentVerdicts.length > 0) && (
-            <Panel label="Разбор агентом" meta={agentVerdicts.length ? `${fmtNum(agentVerdicts.length)} ${plural(agentVerdicts.length, ["вердикт", "вердикта", "вердиктов"])} · новые первыми` : "отметка без текста"}>
-              {agentVerdicts.length > 0 ? (
+            <Panel label="Разбор агентом" meta={verdictMeta}>
+              {pendingVerdict && <p className="mb-3 text-sm text-muted-foreground">Текст текущего вердикта пока не получен.</p>}
+              {agentVerdicts.length > 0 && (
                 <ol className="space-y-4">
                   {agentVerdicts.map((v) => (
                     <li key={v.session_id} className="border-l border-border pl-3">
                       <div className="mb-1 flex flex-wrap items-center gap-x-2 text-[13px] text-muted-foreground">
+                        {tr.ok && <span>{v.session_id === triageClaim?.session_id ? "Текущий разбор" : "Предыдущий разбор"}</span>}
                         <span className="font-medium text-foreground">{VERDICT_RU[v.verdict] ?? v.verdict}</span>
                         <span>· уверенность {v.confidence.toFixed(1)}</span>
                         {v.human_needed === 1 && <span className="text-[var(--status-warn)]">· нужен человек</span>}
@@ -242,8 +250,6 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
                     </li>
                   ))}
                 </ol>
-              ) : (
-                <p className="text-sm text-muted-foreground" title={triageClaim ? `сессия ${triageClaim.session_id}` : undefined}>Агент взял инцидент в разбор, но текста вердикта нет — разбор не завершился.</p>
               )}
               {triageClaim && (
                 <p className="mt-3 text-[13px] text-muted-foreground">

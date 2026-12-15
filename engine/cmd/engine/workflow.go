@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/devitex-soft/argus/engine/internal/eval"
@@ -141,6 +142,10 @@ func (e *engine) transitionIncident(ctx context.Context, id string, in workflowR
 			slog.Warn("incident exception unconfirmed", "id", id, "field", x.Field, "err", err)
 			continue
 		}
+		if e.confirmedExceptions == nil {
+			e.confirmedExceptions = make(map[ruleException]time.Time)
+		}
+		e.confirmedExceptions[ruleException{inc.RuleID, x}] = time.Now()
 		result.ConfirmedExceptions = append(result.ConfirmedExceptions, x.Field)
 	}
 	// В очередь попадают только подтверждённые переходы. Для повторной
@@ -155,4 +160,60 @@ func (e *engine) transitionIncident(ctx context.Context, id string, in workflowR
 		e.hooks.Notify(webhook.EventEscalated, &esc)
 	}
 	return result, nil
+}
+
+type ruleException struct {
+	ruleID string
+	x      eval.Exception
+}
+
+// При сбое чтения используем только недавно подтверждённые исключения.
+// Длительная недоступность БД не должна навсегда скрыть сработки после отзыва.
+const exceptionFallbackTTL = 5 * time.Minute
+
+func (e *engine) cycleExceptions(ctx context.Context) (map[string][]eval.Exception, bool) {
+	e.workflowMu.Lock()
+	e.reg.SyncOperators(e.operatorChanges)
+	e.operatorChanges = nil
+	cache := e.confirmedExceptions
+	e.confirmedExceptions = nil
+	e.workflowMu.Unlock()
+
+	// Не держим workflowMu во время SELECT. Подтверждения, поступившие
+	// во время чтения, попадут в отдельную карту и переживут старый снимок.
+	exc, err := e.ch.Exceptions(ctx)
+	now := time.Now()
+	if err == nil {
+		exc = eval.SanitizeExceptions(exc, e.warnException)
+		cache = make(map[ruleException]time.Time)
+		for id, xs := range exc {
+			for _, x := range xs {
+				cache[ruleException{id, x}] = now
+			}
+		}
+	} else {
+		slog.Warn("exceptions", "err", err)
+		exc = make(map[string][]eval.Exception)
+		for k, at := range cache {
+			if now.Sub(at) >= exceptionFallbackTTL {
+				delete(cache, k)
+				continue
+			}
+			exc[k.ruleID] = append(exc[k.ruleID], k.x)
+		}
+	}
+
+	e.workflowMu.Lock()
+	for k, at := range e.confirmedExceptions {
+		if cache == nil {
+			cache = make(map[ruleException]time.Time)
+		}
+		if _, ok := cache[k]; !ok {
+			exc[k.ruleID] = append(exc[k.ruleID], k.x)
+		}
+		cache[k] = at
+	}
+	e.confirmedExceptions = cache
+	e.workflowMu.Unlock()
+	return exc, err == nil
 }

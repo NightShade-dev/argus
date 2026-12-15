@@ -1,0 +1,78 @@
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { applyAllMigrations, ch, liveSkip as skip, serializeLiveFile } from "./_ch-live";
+
+serializeLiveFile({ before, after });
+
+test("IP profiles: latest row, notes, discussion and soft deletion are independent", { skip }, async () => {
+  await applyAllMigrations();
+  const profiles = await import("../src/lib/ip-profiles");
+  const ip = "2001:db8::" + Array.from({ length: 4 }, () => randomBytes(2).readUInt16BE().toString(16)).join(":");
+  const mark = { ip, display: "Офис № 2", note: "Внутренний\nТест ' & ?", tags: ["отдел", "партнёр"], icon: "office" as const, revision: "", deleted: false };
+  await profiles.writeIpProfile(mark, "admin");
+  const saved = await profiles.ipProfile(ip);
+  assert.equal(saved?.note, mark.note);
+  assert.deepEqual(saved?.tags, mark.tags);
+  assert.ok(saved?.revision);
+  for (const search of ["офИС №", "ПАРТНЁР", ip]) {
+    const found = await profiles.recentIpMarks(search);
+    assert.ok(found.some((m) => m.ip === ip), search);
+    assert.ok(!JSON.stringify(found).includes("Внутренний"));
+  }
+  assert.ok(!(await profiles.recentIpMarks("Внутренний")).some((m) => m.ip === ip));
+  assert.deepEqual(await profiles.recentIpMarks("' OR 1 = 1 --"), []);
+  await profiles.writeIpProfile({ ...mark, display: "Отдел" }, "user-2");
+  const [mini] = await profiles.ipMarks([ip, ip, "bad ip"]);
+  assert.deepEqual(mini, { ip, display: "Отдел", tags: mark.tags, icon: "office" });
+  assert.notEqual((await profiles.ipProfile(ip))?.revision, saved?.revision);
+  await profiles.addIpComment(ip, "analyst", "В работе");
+  await profiles.addIpComment(ip, "admin", "Проверено");
+  const comments = await profiles.ipComments(ip);
+  assert.deepEqual(comments.map((c) => [c.body, c.author]), [["Проверено", "admin"], ["В работе", "analyst"]]);
+  await profiles.writeIpProfile({ ...mark, deleted: true }, "admin");
+  assert.equal(await profiles.ipProfile(ip), null);
+  assert.deepEqual(await profiles.ipMarks([ip]), []);
+  assert.deepEqual(await profiles.recentIpMarks(ip), []);
+  assert.equal((await profiles.ipComments(ip)).length, 2);
+});
+
+test("Network: service isolation, most recent facts, variants of IP, unlisted, stale, proxy country and WAF", { skip }, async () => {
+  await applyAllMigrations();
+  const { networkTraffic, parseNetworkParams } = await import("../src/lib/network");
+  const service = "test-" + randomBytes(6).toString("hex") + "' *& +.example";
+  const items = [
+    ["proxy.access", "success", "listed", "8.8.8.8", "DE"],
+    ["http.request", "allow", "not_listed", "8.8.8.8", "GB"],
+    ["http.attack", "deny", "listed", "::ffff:8.8.8.8", "GB"],
+    ["proxy.access", "failure", "stale", "2606:4700::1111", "CA"],
+    ["proxy.access", "success", "", "10.0.0.1", ""],
+    ["auth.login", "success", "listed", "8.8.8.8", "FR"],
+  ];
+  for (const [i, [action, outcome, status, ip, country]] of items.entries()) {
+    await ch().chCommand(`INSERT INTO events (ts, node, source, action, outcome, src_ip, attrs)
+      SELECT now() - toIntervalMinute({mins:UInt32}), {node:String}, 'unit',
+       {action:String}, {outcome:String}, {ip:String}, map('src_ip_reputation', {status:String},
+         'src_as_country', {country:String}, 'country', if({action:String} = 'proxy.access', 'NL', 'XX'))`,
+    { node: service, action, outcome, status, ip, country, mins: 10 - i });
+  }
+  const filters = parseNetworkParams({ service, range: "1h" });
+  const result = await networkTraffic(filters);
+  const n = result.counts;
+  assert.deepEqual([n.total, n.listed, n.passed, n.checked, n.stale, n.proxy, n.waf, n.countries].map(Number), [5,2,1,3,1,3,2,4]);
+  assert.equal(result.services.length, 1);
+  assert.equal(Number(result.services[0].ips), 3);
+  assert.deepEqual(result.services[0].regions.map(([code, count]) => [code, Number(count)]), [["GB", 2], ["CA", 1], ["DE", 1]]);
+  assert.equal(result.addresses.length, 3);
+  const first = result.addresses.find((r) => r.ip === "8.8.8.8");
+  assert.equal(first?.proxy_country, "NL");
+  assert.equal(first?.network_country, "GB");
+  assert.equal(first?.reputation, "listed");
+  assert.equal(first?.latest_ip, "::ffff:8.8.8.8");
+  assert.equal(Number(first?.listed), 2);
+  assert.equal(Number(first?.total), 3);
+  assert.equal(Number((await networkTraffic({ ...filters, listed: true })).counts.total), 2);
+  assert.equal(Number((await networkTraffic({ ...filters, country: "GB" })).counts.total), 2);
+  assert.equal(Number((await networkTraffic({ ...filters, ip: "8.8.8.8" })).counts.total), 3);
+  assert.equal(Number((await networkTraffic({ ...filters, ip: "2606:4700::1111" })).counts.total), 1);
+});

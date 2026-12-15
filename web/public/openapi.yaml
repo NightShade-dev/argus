@@ -1587,6 +1587,16 @@ components:
           items: { $ref: "#/components/schemas/SearchRow" }
         exported_at: { type: string, format: date-time }
 
+    IpMark:
+      type: object
+      required: [ip, display, icon, tags]
+      properties:
+        ip: { type: string }
+        display: { type: string }
+        icon: { type: string }
+        tags:
+          type: array
+          items: { type: string }
     JournalEvent:
       type: object
       description: Событие ленты журнала (`/events`) с идентификатором строки для tail.
@@ -1611,6 +1621,12 @@ components:
         object: { type: string }
         node: { type: string }
         session_id: { type: string }
+        ip_marks:
+          type: object
+          description: Отметки IP без текста заметок. Только для сессии аналитика или администратора консоли.
+          properties:
+            src: { $ref: "#/components/schemas/IpMark" }
+            dst: { $ref: "#/components/schemas/IpMark" }
         src_ip: { type: string }
         src_port: { type: integer }
         dst_ip: { type: string }

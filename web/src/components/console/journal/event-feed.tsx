@@ -20,6 +20,7 @@ import { queryFieldLabel } from "@/lib/shared/query-fields";
 import { toDtParam } from "@/lib/shared/journal";
 import { FeedDay } from "@/components/console/feed";
 import { RawBlock } from "./raw-block";
+import { AddressDetails, AddressSummary, eventAddresses } from "./ip-context";
 
 type Props = {
   initial: JournalEvent[];
@@ -34,9 +35,9 @@ type Props = {
 };
 
 /**
- * Лента журнала: двухстрочные строки (человеческий заголовок, сырые значения
- * второй строкой), группировка по дням UTC, подсветка важного, раскрытие
- * по клику на всю строку, слежение за новыми по курсору (received_at, id).
+ * Лента журнала: заголовок, сырые значения и адреса события, группировка
+ * по дням UTC, подсветка важного, раскрытие по клику на всю строку,
+ * слежение за новыми по курсору (received_at, id).
  */
 export function EventFeed({ initial, incidents: initialIncidents, filters, cursor: initialCursor, liveAllowed, engineUp }: Props) {
   const [rows, setRows] = useState(initial);
@@ -178,9 +179,12 @@ const KIND_ICON: Record<EventKind, LucideIcon> = {
 };
 
 /** Вторая строка: сырые значения «действие · кто · где · что · источник», пустые части не выводятся. */
-function metaParts(e: JournalEvent, rawAction: boolean): string[] {
-  const what = e.object || (e.dst_ip ? `${e.dst_ip}${e.dst_port ? `:${e.dst_port}` : ""}` : "");
-  const who = e.actor_name || e.src_ip;
+function metaParts(e: JournalEvent, rawAction: boolean, addresses: ReturnType<typeof eventAddresses> = []): string[] {
+  // Адрес уже виден в сводке сети. В доступном имени и при неразобранном
+  // адресе оставляем исходное значение, как в прежних строках журнала.
+  const who = e.actor_name || (!addresses.some((a) => a.side === "src") ? e.src_ip : "");
+  const what = e.object || (e.dst_ip && !addresses.some((a) => a.side === "dst")
+    ? `${e.dst_ip}${e.dst_port ? `:${e.dst_port}` : ""}` : "");
   const action = rawAction && e.action && e.action !== "x" ? [e.action, e.outcome && e.outcome !== "unknown" ? e.outcome : ""].filter(Boolean).join(" ") : "";
   return [action, who, e.node, what, e.source].filter((p): p is string => Boolean(p && p.trim()));
 }
@@ -189,7 +193,8 @@ function EventRow({ e, open, fresh, incidents, filters, engineUp, onToggle }: { 
   const { title, known } = actionTitle(e.action, e.outcome);
   const Icon = KIND_ICON[eventKind(e.action, e.source_class)];
   const imp = eventImportance(e.severity);
-  const parts = metaParts(e, known);
+  const addresses = eventAddresses(e);
+  const parts = metaParts(e, known, addresses);
   const outcome = outcomeWord(e.outcome);
   const bad = isBadOutcome(e.outcome);
   const time = formatTs(e.time, "time");
@@ -219,6 +224,7 @@ function EventRow({ e, open, fresh, incidents, filters, engineUp, onToggle }: { 
         aria-expanded={open}
         aria-controls={`ev-${e.id}`}
         aria-label={label}
+        aria-describedby={addresses.length ? `net-${e.id}` : undefined}
         onClick={onToggle}
         className={cn(
           "flex w-full min-w-0 items-center gap-3 rounded-md px-3 py-2 text-left transition-colors focus-visible:outline-offset-[-2px]",
@@ -243,6 +249,7 @@ function EventRow({ e, open, fresh, incidents, filters, engineUp, onToggle }: { 
               {parts.join(" · ")}
             </span>
           )}
+          <AddressSummary addresses={addresses} id={`net-${e.id}`} />
         </span>
         <SevChip v={e.severity} />
         <time dateTime={formatTs(e.time, "iso")} title={`${formatTs(e.time)} UTC`} className="w-[4.5rem] shrink-0 text-right font-mono text-[12px] text-muted-foreground tabular-nums">
@@ -251,7 +258,7 @@ function EventRow({ e, open, fresh, incidents, filters, engineUp, onToggle }: { 
       </button>
       {open && (
         <div id={`ev-${e.id}`} className="border-t border-[var(--border)] px-4 pt-3 pb-5">
-          <EventDetail e={e} incidents={incidents} filters={filters} engineUp={engineUp} />
+          <EventDetail e={e} addresses={addresses} incidents={incidents} filters={filters} engineUp={engineUp} />
         </div>
       )}
     </li>
@@ -307,7 +314,7 @@ function isEmpty(v: unknown): boolean {
 
 const AROUND_MS = 15 * 60_000;
 
-function EventDetail({ e, incidents, filters, engineUp }: { e: JournalEvent; incidents: IncidentRef[]; filters: JournalFilters; engineUp: boolean }) {
+function EventDetail({ e, addresses, incidents, filters, engineUp }: { e: JournalEvent; addresses: ReturnType<typeof eventAddresses>; incidents: IncidentRef[]; filters: JournalFilters; engineUp: boolean }) {
   const fields = FIELDS.filter((f) => f.key === "severity" || !isEmpty(e[f.key]));
   const attrs = Object.entries(e.attrs).filter(([, v]) => v !== "");
   const filterHref = (field: string, value: string, negate: boolean): string => {
@@ -320,6 +327,7 @@ function EventDetail({ e, incidents, filters, engineUp }: { e: JournalEvent; inc
   return (
     <div className="flex flex-col gap-4">
       <IncidentStrip incidents={incidents} engineUp={engineUp} />
+      <AddressDetails addresses={addresses} />
       {(e.actor_name || around) && (
         <div className="flex flex-wrap gap-x-5 gap-y-1 text-[13px]">
           {e.actor_name && (

@@ -112,6 +112,21 @@ test("запись: аудит, исключения, комментарии, о
   assert.ok((await a.triageRevocations()).has(`s-${RUN}`));
 });
 
+test("исключения в одну секунду: последняя запись определяет активность и автора", { skip }, async () => {
+  const rule = `tie-${RUN}`;
+  // Сохраняем обе версии до фонового слияния ReplacingMergeTree.
+  await ch().chCommand(`INSERT INTO rule_exceptions
+    (rule_id, field, value, reason, incident_id, created_by, created_at, active)
+    SETTINGS optimize_on_insert=0 VALUES
+    ('${rule}', 'src.ip', '192.0.2.1', 'добавили', 'INC-1', 'a', now(), 1),
+    ('${rule}', 'src.ip', '192.0.2.1', 'сняли', '', 'b', now(), 0),
+    ('${rule}', 'node', 'host-1', 'сняли', '', 'a', now(), 0),
+    ('${rule}', 'node', 'host-1', 'вернули', 'INC-2', 'b', now(), 1)`);
+  const rows = (await q().listExceptions()).filter((x) => x.rule_id === rule);
+  assert.deepEqual(rows.map((x) => [x.field, x.value, x.reason, x.incident_id, x.created_by]),
+    [["node", "host-1", "вернули", "INC-2", "b"]]);
+});
+
 test("журнал и поиск: лента, live-tail с курсором, поиск по индексам", { skip }, async () => {
   const f = parseJournalParams(new URLSearchParams(`source=${LIVE}&range=1h`));
   const page = await journal().journalSearch(f);

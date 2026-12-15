@@ -826,8 +826,10 @@ func (c *ClickHouse) InsertRuleException(ctx context.Context, ruleID, incidentID
 
 // Exceptions — активные исключения из правил (обратная связь «ложное»).
 func (c *ClickHouse) Exceptions(ctx context.Context) (map[string][]eval.Exception, error) {
-	out, err := c.do(ctx, `SELECT rule_id, field, value FROM rule_exceptions
-	    GROUP BY rule_id, field, value HAVING argMax(active, created_at) = 1 FORMAT JSONEachRow`, nil, nil)
+	// У created_at точность до секунды. При равных версиях берём последнюю
+	// строку по правилам ReplacingMergeTree и лишь затем проверяем active.
+	out, err := c.do(ctx, `SELECT rule_id, field, value FROM rule_exceptions FINAL
+	    WHERE active = 1 SETTINGS optimize_move_to_prewhere_if_final = 0 FORMAT JSONEachRow`, nil, nil)
 	if err != nil {
 		return nil, err
 	}

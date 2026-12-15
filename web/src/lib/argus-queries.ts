@@ -879,14 +879,13 @@ export async function deactivateException(ruleId: string, field: string, value: 
 }
 
 export async function listExceptions(): Promise<ExceptionRow[]> {
-  // max(created_at) нельзя назвать created_at — алиас попадает внутрь argMax
-  const rows = await chQuery<ExceptionRow & { created_max: string }>(
-    `SELECT rule_id, field, value, argMax(reason, created_at) AS reason, argMax(incident_id, created_at) AS incident_id,
-            argMax(created_by, created_at) AS created_by, max(created_at) AS created_max
-     FROM rule_exceptions GROUP BY rule_id, field, value HAVING argMax(active, created_at) = 1
-     ORDER BY created_max DESC LIMIT 200`,
+  // Как в движке, при равном created_at выбираем последнюю строку целиком.
+  return chQuery<ExceptionRow>(
+    `SELECT rule_id, field, value, reason, incident_id, created_by, created_at
+     FROM rule_exceptions FINAL WHERE active = 1
+     ORDER BY created_at DESC, rule_id, field, value LIMIT 200
+     SETTINGS optimize_move_to_prewhere_if_final = 0`,
   );
-  return rows.map((r) => ({ ...r, created_at: r.created_max }));
 }
 
 /* ===== Журнал действий оператора ===== */

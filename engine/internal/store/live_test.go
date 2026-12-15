@@ -449,6 +449,34 @@ func TestLiveResponsesSettingsDisksVerdictsExceptions(t *testing.T) {
 	}
 }
 
+func TestLiveExceptionsSameSecond(t *testing.T) {
+	c := liveStore(t)
+	applyMigrations(t, c)
+	rule := "rule.tie." + suffix(t)
+	// Две версии каждого ключа до фонового слияния. created_at имеет
+	// точность до секунды, последняя запись может быть снятием или возвратом.
+	exec(t, c, fmt.Sprintf(`INSERT INTO rule_exceptions
+		(rule_id, field, value, reason, incident_id, created_by, created_at, active)
+		SETTINGS optimize_on_insert=0 VALUES
+		('%[1]s','src.ip','192.0.2.1','добавили','INC-1','a',now(),1),
+		('%[1]s','src.ip','192.0.2.1','сняли','','b',now(),0),
+		('%[1]s','node','host-1','сняли','','a',now(),0),
+		('%[1]s','node','host-1','вернули','INC-2','b',now(),1)`, rule))
+	check := func() {
+		t.Helper()
+		exc, err := c.Exceptions(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := exc[rule]; len(got) != 1 || got[0].Field != "node" || got[0].Value != "host-1" {
+			t.Fatalf("исключения в одну секунду: %+v", got)
+		}
+	}
+	check()
+	exec(t, c, "OPTIMIZE TABLE rule_exceptions FINAL")
+	check()
+}
+
 func TestLiveRiskReport(t *testing.T) {
 	c := liveStore(t)
 	applyMigrations(t, c)

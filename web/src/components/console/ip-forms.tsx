@@ -2,17 +2,19 @@
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
-import { MessageSquarePlus, Pencil, Plus, Save } from "lucide-react";
+import { Check, MessageSquarePlus, Pencil, Plus, Save } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Field, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { IpGlyph } from "./ip-marker";
-import { IP_ICONS, type IpProfile } from "@/lib/shared/ip-profile";
+import { cn } from "@/lib/utils";
+import { displayIpIcon, IpGlyph } from "./ip-marker";
+import { IP_ICONS, type IpIconKey, type IpProfile } from "@/lib/shared/ip-profile";
 import { commentIpAction, saveIpAction } from "@/lib/ip-actions";
 import type { FormState } from "@/lib/actions";
 
 const initial: FormState = { error: null };
+const iconKeys = Object.keys(IP_ICONS) as IpIconKey[];
 const area = "block w-full resize-y rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-ring";
 type EditorProps = { ip: string; profile: IpProfile | null };
 
@@ -63,7 +65,8 @@ function EditorActions({ ip, existing, close }: { ip: string; existing: boolean;
 function EditForm({ ip, profile, close }: EditorProps & { close: () => void }) {
   const [display, setDisplay] = useState(profile?.display ?? "");
   const [tags, setTags] = useState(profile?.tags.join(", ") ?? "");
-  const [icon, setIcon] = useState<string>(profile?.icon ?? "network");
+  const originalIcon = displayIpIcon(profile?.icon);
+  const [icon, setIcon] = useState(originalIcon);
   const [note, setNote] = useState(profile?.note ?? "");
   const first = useRef<HTMLInputElement>(null);
   useEffect(() => first.current?.focus(), []);
@@ -76,7 +79,7 @@ function EditForm({ ip, profile, close }: EditorProps & { close: () => void }) {
     return res;
   }, initial);
   useDraftWarning(display !== (profile?.display ?? "") || tags !== (profile?.tags.join(", ") ?? "")
-    || icon !== (profile?.icon ?? "network") || note !== (profile?.note ?? ""));
+    || icon !== originalIcon || note !== (profile?.note ?? ""));
 
   return (
     // React resets the form after any resolved action, including a rejected edit.
@@ -93,13 +96,20 @@ function EditForm({ ip, profile, close }: EditorProps & { close: () => void }) {
         </Field>
         <FieldSet className="min-w-0">
           <FieldLegend variant="label" id="ip-icon-label">Иконка</FieldLegend>
-          <div className="grid grid-cols-2 gap-1.5 @min-[23rem]/field-group:grid-cols-3">
-            {Object.entries(IP_ICONS).map(([key, label]) => (
+          <div className="grid grid-cols-3 gap-1.5 @max-[15rem]/field-group:grid-cols-2">
+            {iconKeys.map((key) => (
               <FieldLabel key={key} htmlFor={"ip-icon-" + key}
-                className="w-full cursor-pointer items-center gap-1.5 rounded-md border border-border px-2 py-2 text-xs text-muted-foreground hover:bg-accent has-checked:border-ring has-checked:bg-accent has-checked:text-foreground has-focus-visible:outline-2 has-focus-visible:outline-ring">
+                className={cn(
+                  "relative min-h-11 w-full min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-md border border-border px-1 py-2 text-xs text-muted-foreground",
+                  "@min-[28rem]/field-group:flex-row @min-[28rem]/field-group:justify-start @min-[28rem]/field-group:gap-2 @min-[28rem]/field-group:pr-7 @min-[28rem]/field-group:pl-3",
+                  "hover:bg-accent has-disabled:cursor-wait has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring",
+                  icon === key && "border-ring bg-accent text-foreground [&_svg]:text-[var(--ring)]",
+                )}>
                 <input type="radio" name="icon" id={"ip-icon-" + key} value={key} checked={icon === key}
                   onChange={() => setIcon(key)} disabled={pending} className="sr-only" />
-                <IpGlyph icon={key as IpProfile["icon"]} />{label}
+                <IpGlyph icon={key} size={20} />
+                <span className="min-w-0 text-center [overflow-wrap:anywhere]">{IP_ICONS[key]}</span>
+                {icon === key && <Check aria-hidden className="absolute top-1 right-1 size-3.5 @min-[28rem]/field-group:top-1/2 @min-[28rem]/field-group:right-2 @min-[28rem]/field-group:-translate-y-1/2" />}
               </FieldLabel>
             ))}
           </div>

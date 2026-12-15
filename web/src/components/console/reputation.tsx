@@ -1,11 +1,11 @@
-import { ClockAlert, TriangleAlert } from "lucide-react";
+import { Clock3, TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { reputationLabel } from "@/lib/shared/ip-context";
 import { cn } from "@/lib/utils";
 
 /** Совпадение и давность списка требуют разных действий. Отрицательный ответ не означает безопасность. */
 export function Reputation({ value }: { value?: string }) {
-  const Icon = value === "listed" ? TriangleAlert : value === "stale" ? ClockAlert : null;
+  const Icon = value === "listed" ? TriangleAlert : value === "stale" ? Clock3 : null;
   if (!Icon) return <span className={value === "not_listed" ? undefined : "text-muted-foreground"}>{reputationLabel(value)}</span>;
   return (
     <Badge variant="outline" className={cn(

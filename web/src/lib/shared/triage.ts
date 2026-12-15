@@ -134,10 +134,11 @@ export type TriageSearchCheck =
 const DT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/;
 const toMinute = (ms: number) => new Date(ms).toISOString().slice(0, 16);
 
-/** Проверка поиска для токена triage-session. Возвращает границы окна, уже
- *  урезанные до разрешённого: from не раньше first_ts − 30 дней. */
-export function checkTriageSearch(scope: TriageScope, req: TriageSearchRequest, now = Date.now()): TriageSearchCheck {
-  const bad = (status: 400 | 403, error: "out_of_scope" | "invalid_value" | "missing_filter", detail: string): TriageSearchCheck => ({ ok: false, status, error, detail });
+type TriageSearchFailure = Extract<TriageSearchCheck, { ok: false }>;
+const bad = (status: 400 | 403, error: TriageSearchFailure["error"], detail: string): TriageSearchFailure => ({ ok: false, status, error, detail });
+
+/** Общие ограничения фильтров /api/search и /api/v1/log. У маршрутов разная точность времени. */
+export function checkTriageFilters(scope: TriageScope, req: Pick<TriageSearchRequest, "index" | "q" | "page" | "pageSize">): TriageSearchFailure | null {
   if (req.page * req.pageSize > TRIAGE_MAX_ROWS) return bad(403, "out_of_scope", `не больше ${TRIAGE_MAX_ROWS} строк на запрос`);
   const terms: Term[] = parseQuery(req.q);
   if (terms.length === 0) return bad(400, "missing_filter", "нужен фильтр по сущности инцидента");
@@ -162,7 +163,14 @@ export function checkTriageSearch(scope: TriageScope, req: TriageSearchRequest, 
   if (anchors.every((e) => e.weak) && new Set(anchors.map((e) => e.kind)).size < 2) {
     return bad(403, "out_of_scope", "частый субъект или узел — только вместе с другой сущностью инцидента (actor + node, src/dst …)");
   }
+  return null;
+}
 
+/** Проверка поиска для токена triage-session. Возвращает границы окна, уже
+ *  урезанные до разрешённого: from не раньше first_ts − 30 дней. */
+export function checkTriageSearch(scope: TriageScope, req: TriageSearchRequest, now = Date.now()): TriageSearchCheck {
+  const error = checkTriageFilters(scope, req);
+  if (error) return error;
   const floor = Date.parse(scope.searchFrom);
   let fromMs: number;
   let toMs: number | undefined;

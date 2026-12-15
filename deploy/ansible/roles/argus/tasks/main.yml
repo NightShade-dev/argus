@@ -124,10 +124,10 @@
   when: argus_user_rules_src | length > 0
 
 # Боевые карты идентичностей и CMDB живут вне checkout: git reset по тегу их не трогает,
-# а compose подхватывает docker-compose.override.yml сам. Запись in-place (unsafe_writes):
-# файлы примонтированы в движок как файлы, новый inode контейнер бы не увидел; содержимое
-# движок перечитывает по mtime, пересоздание нужно только при смене самого монтирования —
-# его делает docker compose up по изменившемуся override.
+# а compose подхватывает docker-compose.override.yml сам. copy заменяет файл
+# атомарно. Контрольные суммы попадают в labels сервиса в override. Поэтому
+# Compose увидит изменение даже при повторе после неудачного make deploy,
+# когда сами файлы уже скопированы и changed=false.
 - name: Каталог боевых конфигов
   ansible.builtin.file:
     path: "{{ argus_etc_dir }}"
@@ -144,7 +144,7 @@
     owner: root
     group: root
     mode: "0644"
-    unsafe_writes: true
+  register: argus_external_maps
   loop:
     - { name: identities.yml, src: "{{ argus_identities_src }}" }
     - { name: cmdb.yml, src: "{{ argus_cmdb_src }}" }

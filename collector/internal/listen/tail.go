@@ -57,6 +57,25 @@ func (t *TailFile) Run(ctx context.Context) {
 		f, reader = fh, bufio.NewReaderSize(fh, 1<<20)
 		slog.Info("tail", "path", t.Path, "from_end", seekEnd)
 	}
+	readAvailable := func() {
+		for ctx.Err() == nil {
+			chunk, err := reader.ReadString('\n')
+			if chunk != "" {
+				offset += int64(len(chunk))
+				pending += chunk
+			}
+			if strings.HasSuffix(pending, "\n") {
+				line := strings.TrimSpace(pending)
+				pending = ""
+				if line != "" {
+					Guard("tail "+t.Source, func() { t.Handle(line) })
+				}
+			}
+			if err != nil { // io.EOF — неполная строка остаётся в pending до следующего тика
+				break
+			}
+		}
+	}
 	open(!t.FromStart)
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
@@ -79,6 +98,11 @@ func (t *TailFile) Run(ctx context.Context) {
 		// чем был при прошлом опросе (truncate + быстрая дозапись до прежнего размера)
 		if st, err := os.Stat(t.Path); err == nil {
 			if ino := inodeOf(st); ino != inode || st.Size() < offset || st.Size() < lastSize {
+				if ino != inode {
+					// После rename добавленные между опросами строки ещё
+					// доступны на старом дескрипторе. open сбросит pending.
+					readAvailable()
+				}
 				open(false)
 				if f == nil {
 					continue
@@ -87,23 +111,7 @@ func (t *TailFile) Run(ctx context.Context) {
 				lastSize = st.Size()
 			}
 		}
-		for {
-			chunk, err := reader.ReadString('\n')
-			if chunk != "" {
-				offset += int64(len(chunk))
-				pending += chunk
-			}
-			if strings.HasSuffix(pending, "\n") {
-				line := strings.TrimSpace(pending)
-				pending = ""
-				if line != "" {
-					Guard("tail "+t.Source, func() { t.Handle(line) })
-				}
-			}
-			if err != nil { // io.EOF — неполная строка остаётся в pending до следующего тика
-				break
-			}
-		}
+		readAvailable()
 	}
 }
 

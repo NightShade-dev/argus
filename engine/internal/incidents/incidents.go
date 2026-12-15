@@ -80,6 +80,11 @@ type Incident struct {
 	// groupPending — group_key присвоен старому инциденту, но ещё не записан:
 	// Apply отдаёт инцидент на запись каждый цикл, пока движок не вызовет Persisted.
 	groupPending bool
+	// Граница подтверждённой сработки. Обновление в Apply предварительное:
+	// оператор мог завершить дело до того, как движок запишет новый снимок.
+	savedLastTS      string
+	pendingDetection *eval.Detection
+	timerClose       bool // только Sweep, явный close_on допустим и при работе оператора
 	// reviewNoted — ротация без подтверждения уже отмечена заметкой.
 	reviewNoted bool
 	// Review — причина пометки «закрыт автоматикой, нужна проверка» для
@@ -159,7 +164,8 @@ type Registry struct {
 	mu     sync.Mutex
 	next   int
 	open   map[string]*Incident
-	maxNew int // сколько новых инцидентов заводить за один Apply (0 — без предела)
+	replay []eval.Detection // конфликт с закрытием после Apply — повторить даже вне буфера
+	maxNew int              // сколько новых инцидентов заводить за один Apply (0 — без предела)
 }
 
 // SetMaxNew — предел новых инцидентов за цикл: шторм событий по одному
@@ -177,6 +183,7 @@ func NewRegistry(startFrom int, open []Incident) *Registry {
 		// Какие секреты утекли до рестарта, неизвестно (события не в памяти):
 		// close_match такой инцидент не закроет — только оператор.
 		inc.unmatchable = true
+		inc.savedLastTS = inc.LastTS
 		r.open[inc.regKey()] = &inc
 	}
 	return r
@@ -282,6 +289,8 @@ func (r *Registry) Apply(dets []eval.Detection, now time.Time) (created, updated
 			}
 			ex.EventCount, ex.LastTS, ex.Chain, ex.Sources, ex.Events = inc.EventCount, inc.LastTS, inc.Chain, inc.Sources, inc.Events
 			ex.refreshNetwork()
+			pending := d
+			ex.pendingDetection = &pending
 			ex.noteSecrets(d)
 			if inc.PII == 1 {
 				ex.PII = 1
@@ -325,13 +334,11 @@ func (r *Registry) Apply(dets []eval.Detection, now time.Time) (created, updated
 func (r *Registry) Persisted(incs []*Incident) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	ids := make(map[string]bool, len(incs))
-	for _, inc := range incs {
-		ids[inc.IncidentID] = true
-	}
-	for _, inc := range r.open {
-		if inc.groupPending && ids[inc.IncidentID] {
+	for _, written := range incs {
+		if inc := r.open[written.regKey()]; inc != nil && inc.IncidentID == written.IncidentID {
 			inc.groupPending = false
+			inc.savedLastTS = inc.LastTS
+			inc.pendingDetection = nil
 		}
 	}
 }
@@ -410,7 +417,56 @@ func ApplyOperator(inc *Incident, op Operator) {
 
 // Operator — то, что дежурный меняет из консоли.
 type Operator struct {
-	Status, Owner, Note, UpdatedAt string
+	Status, Owner, Note, UpdatedAt, LastTS string
+}
+
+// Оператор мог закрыть инцидент, пока Apply готовил его обновление.
+// Якорь дедупликации — последнее событие в БД, а не в отвергнутом снимке.
+func (r *Registry) operatorClosed(inc *Incident, op Operator) {
+	inc.groupPending = false
+	last := op.LastTS
+	if last == "" {
+		last = inc.savedLastTS
+	}
+	if last != "" {
+		if inc.pendingDetection != nil && inc.LastTS > last {
+			r.replay = append(r.replay, *inc.pendingDetection)
+		}
+		inc.LastTS = last
+	}
+	inc.pendingDetection = nil
+}
+
+// TakeReplay возвращает исходные события для повторной проверки с действующими
+// правилами и исключениями. Решение прошлого цикла могло уже устареть.
+func (r *Registry) TakeReplay() []eval.Detection {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	dets := r.replay
+	r.replay = nil
+	return dets
+}
+
+// SyncOperators применяет переходы из HTTP перед Apply. Сами снимки меняет
+// только главный цикл, HTTP-обработчик с ними не работает.
+func (r *Registry) SyncOperators(ops map[string]Operator) {
+	if len(ops) == 0 {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, inc := range r.open {
+		if op, ok := ops[inc.IncidentID]; ok {
+			inc.Status, inc.Owner, inc.Note = op.Status, op.Owner, op.Note
+			inc.timerClose = false
+			if op.UpdatedAt > inc.UpdatedAt {
+				inc.UpdatedAt = op.UpdatedAt
+			}
+			if isFinal(op.Status) {
+				r.operatorClosed(inc, op)
+			}
+		}
+	}
 }
 
 // Reconcile сверяет инциденты, которые движок собирается записать, с тем,
@@ -429,18 +485,23 @@ func (r *Registry) Reconcile(toWrite []*Incident, ops map[string]Operator, engin
 			out = append(out, inc)
 			continue
 		}
+		if isFinal(op.Status) {
+			inc.Status, inc.Owner, inc.Note = op.Status, op.Owner, op.Note
+			r.operatorClosed(inc, op)
+			continue
+		}
 		if engineClosed[inc.IncidentID] {
-			if isFinal(op.Status) || (inc.Status == StatusEscalated && op.Status != "" && op.Status != StatusNew) {
-				// Оператор закрыл сам — движку нечего добавить; эскалация
-				// тишиной не перебивает статус, который оператор уже поставил.
+			cancelClose := inc.timerClose && (op.Status == StatusInProgress || op.Status == StatusWaitingOwner)
+			cancelEscalation := inc.Status == StatusEscalated && op.Status != "" && op.Status != StatusNew
+			if cancelClose || cancelEscalation {
+				// Оператор успел изменить статус между Sweep и записью.
+				// Отменяем только действие автоматики, сохраняя новые события.
 				inc.Status, inc.Owner, inc.Note = op.Status, op.Owner, op.Note
-				if isFinal(op.Status) {
-					// Финальный статус оператора: повторять присвоение незачем. У
-					// открытого (escalated, in_progress…) ключ ещё не записан — повтор
-					// остаётся, иначе после рестарта инцидент снова окажется без ключа.
-					inc.groupPending = false
+				inc.timerClose = false
+				delete(engineClosed, inc.IncidentID)
+				if inc.pendingDetection == nil {
+					continue
 				}
-				continue
 			}
 			// Закрытие движком: заметка оператора остаётся, наша дописывается.
 			inc.Owner = op.Owner
@@ -449,13 +510,6 @@ func (r *Registry) Reconcile(toWrite []*Incident, ops map[string]Operator, engin
 			}
 		} else {
 			inc.Status, inc.Owner, inc.Note = op.Status, op.Owner, op.Note
-			if isFinal(op.Status) {
-				// Оператор закрыл — новые события заведут новый инцидент, а
-				// неподтверждённый group_key больше не повторяется (иначе каждый
-				// цикл сдвигал бы updated_at, и Prune инцидент не убрал бы).
-				inc.groupPending = false
-				continue
-			}
 		}
 		if op.UpdatedAt >= inc.UpdatedAt {
 			if t, err := time.Parse("2006-01-02 15:04:05", op.UpdatedAt); err == nil {
@@ -689,6 +743,7 @@ func (r *Registry) Sweep(policy func(ruleID string) AutoClose, now time.Time) (c
 			continue
 		}
 		inc.Status = StatusClosed
+		inc.timerClose = true
 		inc.Note = strings.TrimSpace(inc.Note + "\nзакрыт автоматикой: новых событий нет " + d.String())
 		inc.UpdatedAt = model.FormatTS(now)[:19]
 		closed = append(closed, inc)

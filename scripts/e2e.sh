@@ -12,7 +12,9 @@ export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-argus-e2e}"
 export ENGINE_POLL_INTERVAL=5s
 TIMEOUT="${E2E_TIMEOUT:-240}"
 COLLECTOR_PORT="${E2E_COLLECTOR_PORT:-8088}"; WEB_PORT="${E2E_WEB_PORT:-3001}"; MCP_PORT="${E2E_MCP_PORT:-8445}"
-dc() { docker compose --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml ${E2E_COMPOSE_OVERRIDE:+-f "$E2E_COMPOSE_OVERRIDE"} "$@"; }
+compose_args=(--env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml)
+if [ -n "${E2E_COMPOSE_OVERRIDE:-}" ]; then compose_args+=(-f "$E2E_COMPOSE_OVERRIDE"); fi
+dc() { docker compose "${compose_args[@]}" "$@"; }
 # shellcheck disable=SC2329  # вызывается через trap EXIT
 cleanup() { dc --profile mcp down -v --remove-orphans >/dev/null 2>&1 || true; }
 trap cleanup EXIT
@@ -118,6 +120,7 @@ while [ $SECONDS -lt $deadline ]; do
     q "SELECT incident_id, argMax(level,updated_at), argMax(rule_id,updated_at), argMax(actor_name,updated_at) FROM argus.incidents GROUP BY incident_id ORDER BY incident_id FORMAT PrettyCompactNoEscapes"
     ro_check
     api_smoke
+    ./scripts/health-check.sh "${compose_args[@]}"
     exit 0
   fi
   sleep 5

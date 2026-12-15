@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -36,8 +37,11 @@ func newFakeCH(t *testing.T) *fakeCH {
 	t.Helper()
 	f := &fakeCH{inserts: map[string][]string{}, selects: map[string]string{}, fail: map[string]bool{}}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body := make([]byte, 1<<20)
-		n, _ := r.Body.Read(body)
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+		if err != nil {
+			http.Error(w, "fake ClickHouse: request body read failed", http.StatusBadRequest)
+			return
+		}
 		q := r.URL.Query().Get("query")
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -47,14 +51,14 @@ func newFakeCH(t *testing.T) *fakeCH {
 				http.Error(w, "Code: 243. DB::Exception: fake insert failure", http.StatusInternalServerError)
 				return
 			}
-			for _, line := range strings.Split(strings.TrimSpace(string(body[:n])), "\n") {
+			for _, line := range strings.Split(strings.TrimSpace(string(body)), "\n") {
 				if line != "" {
 					f.inserts[table] = append(f.inserts[table], line)
 				}
 			}
 			return
 		}
-		q = string(body[:n])
+		q = string(body)
 		for sub, resp := range f.selects {
 			if strings.Contains(q, sub) {
 				_, _ = w.Write([]byte(resp))

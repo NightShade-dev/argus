@@ -57,6 +57,22 @@ function toAlias(r: AliasRow): Alias | null {
   };
 }
 
+// Для расчётов и изменения привязок нужна полная выборка. Обычный поиск
+// с result_overflow_mode=break молча отбрасывает хвост. Без SQL LIMIT
+// ClickHouse отличает ровно 100 000 строк (потолок argus_console) от переполнения.
+const ALIAS_SETTINGS = { ...SEARCH_SETTINGS, max_result_rows: 100_000, result_overflow_mode: "throw" } as const;
+
+async function queryAliases<T extends AliasRow = AliasRow>(sql: string, params: Record<string, string | number> = {}): Promise<T[]> {
+  try {
+    return await chQueryRaw<T>(sql, params, ALIAS_SETTINGS);
+  } catch (error) {
+    if (error instanceof ClickHouseError && error.code === 396) {
+      throw new ClickHouseError("Превышен лимит выборки алиасов (до 100 000 строк).", error.status, error.code);
+    }
+    throw error;
+  }
+}
+
 const aliasesOf = (rows: AliasRow[]): Alias[] => rows.map(toAlias).filter((a): a is Alias => a !== null);
 
 export async function getPerson(id: string): Promise<Person | null> {
@@ -65,13 +81,13 @@ export async function getPerson(id: string): Promise<Person | null> {
 }
 
 export async function personAliases(id: string): Promise<Alias[]> {
-  const rows = await chQuery<AliasRow>(`SELECT * FROM (${ALIASES_LATEST}) WHERE person_id = {id:String} ORDER BY alias_kind, valid_from`, { id });
+  const rows = await queryAliases(`SELECT * FROM (${ALIASES_LATEST}) WHERE person_id = {id:String} ORDER BY alias_kind, valid_from, alias_value`, { id });
   return aliasesOf(rows);
 }
 
-/** Все алиасы (таблица небольшая) — для пометки «неоднозначно» и непривязанных. */
+/** Полный справочник для подсчёта активности, неоднозначных и непривязанных учёток. */
 export async function allAliases(): Promise<Alias[]> {
-  return aliasesOf(await chQuery<AliasRow>(`SELECT * FROM (${ALIASES_LATEST}) ORDER BY person_id, alias_kind, valid_from LIMIT 100000`));
+  return aliasesOf(await queryAliases(`SELECT * FROM (${ALIASES_LATEST}) ORDER BY person_id, alias_kind, valid_from, alias_value`));
 }
 
 /** Персоны для выбора в форме привязки: только справочник, без подсчёта активности. */
@@ -264,13 +280,13 @@ export type Resolution = { status: ResolveStatus; matches: ResolveMatch[] };
  * выбирается. Удержанные алиасы (confidence < 0.5) персону не резолвят.
  */
 export async function resolveAlias(value: string, atMs = Date.now()): Promise<Resolution> {
-  const rows = await chQuery<AliasRow & { display: string; kind: string }>(
+  const rows = await queryAliases<AliasRow & { display: string; kind: string }>(
     `SELECT a.person_id, a.alias_kind, a.alias_value, a.valid_from, a.valid_to_raw, a.source, a.confidence, a.note, p.display AS display, p.kind AS kind
      FROM (${ALIASES_LATEST}) a LEFT JOIN (${PERSONS_LATEST}) p ON a.person_id = p.person_id
      WHERE a.alias_value IN ({v:String}, {lv:String}, {cv:String}, {pv:String})
        AND a.valid_from <= parseDateTime64BestEffort({at:String}, 3, 'UTC')
        AND (a.valid_to_raw IS NULL OR parseDateTime64BestEffort({at:String}, 3, 'UTC') < a.valid_to_raw)
-     ORDER BY a.person_id, a.alias_kind`,
+     ORDER BY a.person_id, a.alias_kind, a.valid_from, a.alias_value`,
     { v: value, lv: value.toLowerCase(), cv: canonicalIp(value) ?? value, pv: canonicalPhone(value) ?? value, at: chTs(atMs) },
   );
   // Один алиас может лежать в нескольких строках (yaml и event:<source>,
@@ -743,7 +759,7 @@ async function rewriteAliases(rows: Alias[], patch: (a: Alias) => Pick<Alias, "v
 async function aliasRows(personId: string, kind: string, value: string): Promise<Alias[]> {
   if (!isAliasKind(kind)) return [];
   const v = normalizeAliasValue(kind, value);
-  return aliasesOf(await chQuery<AliasRow>(
+  return aliasesOf(await queryAliases(
     `SELECT * FROM (${ALIASES_LATEST}) WHERE person_id = {id:String} AND alias_kind = {k:String} AND alias_value = {v:String}`,
     { id: personId, k: kind, v },
   ));

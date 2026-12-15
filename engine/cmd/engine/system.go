@@ -94,11 +94,10 @@ func rulesRejectedEvent(now time.Time, node, file, ruleID, reason string) *model
 
 // stormIncidents — по отброшенным сработкам: завести или дописать инцидент
 // «шторм» на правило, закрыть стихшие. Возвращает инциденты к записи.
-func (e *engine) stormIncidents(ctx context.Context, dropped map[string]int, now time.Time) []*incidents.Incident {
+func (e *engine) stormIncidents(dropped map[string]int, now time.Time) (out, created []*incidents.Incident) {
 	e.sysMu.Lock()
 	defer e.sysMu.Unlock()
 	ts := model.FormatTS(now)[:19]
-	var out []*incidents.Incident
 	ruleIDs := make([]string, 0, len(dropped))
 	for id := range dropped {
 		ruleIDs = append(ruleIDs, id)
@@ -137,9 +136,8 @@ func (e *engine) stormIncidents(ctx context.Context, dropped map[string]int, now
 		}
 		e.reg.AddSystem(inc)
 		e.storms[ruleID] = inc
-		e.m.incidentsCreated.Add(1)
+		created = append(created, inc)
 		slog.Error("storm", "id", id, "rule", ruleID, "dropped", n)
-		e.notifyAll(ctx, inc)
 		out = append(out, inc)
 	}
 	// стихло: 15 минут без отброшенных — закрываем
@@ -161,5 +159,5 @@ func (e *engine) stormIncidents(ctx context.Context, dropped map[string]int, now
 		e.m.incidentsClosed.Add(1)
 		out = append(out, inc)
 	}
-	return out
+	return out, created
 }

@@ -96,8 +96,8 @@ type Config struct {
 	Batch struct {
 		Size         int `yaml:"size"`
 		FlushMs      int `yaml:"flush_ms"`
-		PendingRows  int `yaml:"pending_rows"`  // потолок очереди батчей к ClickHouse по строкам (SINK_PENDING_ROWS)
-		PendingBytes int `yaml:"pending_bytes"` // и по байтам (SINK_PENDING_BYTES, 512 МБ)
+		PendingRows  int `yaml:"pending_rows"`  // ёмкость канала перед spool (SINK_PENDING_ROWS)
+		PendingBytes int `yaml:"pending_bytes"` // бюджет событий до записи в spool (SINK_PENDING_BYTES, 512 МиБ)
 	} `yaml:"batch"`
 	Falcon pull.FalconConfig `yaml:"falcon"`
 	S3     []pull.S3Config   `yaml:"s3"`
@@ -630,11 +630,11 @@ func main() {
 		slog.Error("IP_REPUTATION", "err", err)
 		os.Exit(1)
 	}
-	queue := make(chan queuedEvent, cfg.Batch.PendingRows)
+	queue := newPendingQueue(cfg.Batch.PendingRows, cfg.Batch.PendingBytes)
 	// emit всегда сам проставляет attrs.transport: значение из тела события
 	// (например, /ingest/events с "transport":"tls") доверять нельзя — по нему
 	// движок решает, можно ли автоблокировать.
-	emit := func(e model.Event, listener, transport string) {
+	emit := func(e model.Event, listener, transport string) error {
 		if e.Attrs == nil {
 			e.Attrs = map[string]string{}
 		}
@@ -652,16 +652,14 @@ func main() {
 		if transport != "udp" {
 			item.ack = make(chan error, 1)
 		}
-		select {
-		case queue <- item:
-			if item.ack == nil {
-				st.hit(e.Source, listener)
-				return
-			}
-		case <-ctx.Done():
+		if err := queue.enqueue(ctx, item); err != nil {
 			st.dropped.Add(1)
 			slog.Warn("остановка приёмника, событие не принято", "source", e.Source)
-			return
+			return err
+		}
+		if item.ack == nil {
+			st.hit(e.Source, listener)
+			return nil
 		}
 		select {
 		case err := <-item.ack:
@@ -671,8 +669,10 @@ func main() {
 				st.dropped.Add(1)
 				slog.Error("событие не записано в spool", "source", e.Source, "err", err)
 			}
+			return err
 		case <-ctx.Done():
 			st.dropped.Add(1)
+			return ctx.Err()
 		}
 	}
 	if cfg.Listeners.HTTP.Token == "" {
@@ -863,11 +863,14 @@ func main() {
 		Health: func() any {
 			network := networkHealth(asnDB, repDB, time.Now())
 			return map[string]any{"status": "ok", "asn_status": network.asn, "ip_reputation_status": network.reputation, "events_total": st.total.Load(), "dropped": st.dropped.Load(),
-				"queue": len(queue), "pending_rows": pq.Rows(), "pending_bytes": pq.Bytes(), "spool_bytes": pq.SpoolBytes(), "spool_capacity_bytes": pq.SpoolCapacityBytes(), "dead_letter": ws.DeadLetter.Load(), "panics": listen.Metrics.Panics.Load()}
+				"queue": len(queue.events), "queue_bytes": queue.used.Load(), "pending_rows": pq.Rows(), "pending_bytes": pq.Bytes(), "spool_bytes": pq.SpoolBytes(), "spool_capacity_bytes": pq.SpoolCapacityBytes(), "dead_letter": ws.DeadLetter.Load(), "panics": listen.Metrics.Panics.Load()}
 		},
 		Metrics: func(full bool) string {
-			return st.prometheus(len(queue), pq.Rows(), pq.Bytes(), ws, full) + networkHealth(asnDB, repDB, time.Now()).prometheus() + fmt.Sprintf("argus_collector_spool_bytes %d\nargus_collector_spool_capacity_bytes %d\nargus_collector_spool_head_stuck_seconds %d\nargus_collector_sink_stalled_passes_total %d\nargus_collector_undeclared_format_total %d\nargus_collector_unrecognized_record_total %d\nargus_collector_clock_skew_total %d\n",
-				pq.SpoolBytes(), pq.SpoolCapacityBytes(), int64(pq.StuckFor(time.Now()).Seconds()), ws.StalledPasses.Load(), undeclaredFormatTotal.Load(), unrecognizedRecordTotal.Load(), skew.total.Load())
+			return st.prometheus(len(queue.events), pq.Rows(), pq.Bytes(), ws, full) +
+				networkHealth(asnDB, repDB, time.Now()).prometheus() +
+				fmt.Sprintf("argus_collector_queue_bytes %d\nargus_collector_queue_capacity_bytes %d\n", queue.used.Load(), queue.limit) +
+				fmt.Sprintf("argus_collector_spool_bytes %d\nargus_collector_spool_capacity_bytes %d\nargus_collector_spool_head_stuck_seconds %d\nargus_collector_sink_stalled_passes_total %d\nargus_collector_undeclared_format_total %d\nargus_collector_unrecognized_record_total %d\nargus_collector_clock_skew_total %d\n",
+					pq.SpoolBytes(), pq.SpoolCapacityBytes(), int64(pq.StuckFor(time.Now()).Seconds()), ws.StalledPasses.Load(), undeclaredFormatTotal.Load(), unrecognizedRecordTotal.Load(), skew.total.Load())
 		},
 	}
 
@@ -923,7 +926,7 @@ func main() {
 		run("falcon", func() error { listen.Guard("falcon", func() { f.Run(ctx) }); return nil })
 	}
 	for _, sc := range cfg.S3 {
-		src := pull.NewS3(sc, func(e model.Event) { emit(e, "s3", "pull") })
+		src := pull.NewS3(sc, func(e model.Event) error { return emit(e, "s3", "pull") })
 		run("s3 "+sc.Name, func() error { listen.Guard("s3 "+sc.Name, func() { src.Run(ctx) }); return nil })
 	}
 	srv := &http.Server{Addr: cfg.Listeners.HTTP.Addr, Handler: handlers.Mux(), ReadHeaderTimeout: 5 * time.Second}
@@ -1019,15 +1022,10 @@ const forceExitLogWait = time.Second
 // drainIdle — тишина в queue, после которой при остановке считаем остаток вычитанным.
 const drainIdle = 100 * time.Millisecond
 
-type queuedEvent struct {
-	event model.Event
-	ack   chan error
-}
-
 // durableBatcher подтверждает источникам TCP/TLS/file/pull запись лишь после
 // fsync батча. UDP не имеет подтверждения на уровне протокола, но тоже попадает
 // в тот же spool до отправки в ClickHouse.
-func durableBatcher(ctx context.Context, queue <-chan queuedEvent, pq *sink.Queue, size int, flushEvery, drainTimeout time.Duration) {
+func durableBatcher(ctx context.Context, queue *pendingQueue, pq *sink.Queue, size int, flushEvery, drainTimeout time.Duration) {
 	if size <= 0 {
 		size = 2000
 	}
@@ -1035,6 +1033,7 @@ func durableBatcher(ctx context.Context, queue <-chan queuedEvent, pq *sink.Queu
 		flushEvery = 100 * time.Millisecond
 	}
 	batch := make([]any, 0, size)
+	var batchBytes int64
 	acks := make([]chan error, 0, size)
 	ticker := time.NewTicker(flushEvery)
 	defer ticker.Stop()
@@ -1058,27 +1057,34 @@ func durableBatcher(ctx context.Context, queue <-chan queuedEvent, pq *sink.Queu
 		if err != nil && !stopping && ctx.Err() != nil {
 			return
 		}
+		// В дисковой очереди теперь только метаданные. Отпускаем
+		// ссылки на события до того, как впустим следующую порцию.
+		rows := len(batch)
+		batch = make([]any, 0, size)
+		queue.release(batchBytes)
+		batchBytes = 0
 		for _, ack := range acks {
 			if ack != nil {
 				ack <- err
 			}
 		}
 		if err != nil {
-			slog.Error("spool: батч не сохранён", "rows", len(batch), "err", err)
+			slog.Error("spool: батч не сохранён", "rows", rows, "err", err)
 		}
-		batch = make([]any, 0, size)
+		clear(acks)
 		acks = acks[:0]
 	}
-	add := func(e queuedEvent, writeCtx context.Context, stopping bool) {
+	add := func(e *queuedEvent, writeCtx context.Context, stopping bool) {
 		batch = append(batch, e.event)
 		acks = append(acks, e.ack)
-		if len(batch) >= size {
+		batchBytes += e.bytes
+		if len(batch) >= size || batchBytes >= queue.limit {
 			flush(writeCtx, stopping)
 		}
 	}
 	for {
 		select {
-		case e := <-queue:
+		case e := <-queue.events:
 			add(e, ctx, false)
 		case <-ticker.C:
 			flush(ctx, false)
@@ -1091,7 +1097,7 @@ func durableBatcher(ctx context.Context, queue <-chan queuedEvent, pq *sink.Queu
 		drain:
 			for {
 				select {
-				case e := <-queue:
+				case e := <-queue.events:
 					add(e, writeCtx, true)
 					idle.Reset(drainIdle)
 				case <-idle.C:

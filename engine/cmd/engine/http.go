@@ -154,8 +154,9 @@ func (e *engine) handler() http.Handler {
 			return
 		}
 		var in workflowRequest
-		// 8 КиБ: причина до 2000 символов кириллицы (4 КиБ в UTF-8) плюс метка.
-		dec := json.NewDecoder(io.LimitReader(r.Body, 8192))
+		// В JSON 2000 символов могут занять 24 000 байт (по две
+		// последовательности \uXXXX на символ). Оставляем место для метки и автора.
+		dec := json.NewDecoder(io.LimitReader(r.Body, 32<<10))
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&in); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "некорректная операция"})

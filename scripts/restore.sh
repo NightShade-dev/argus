@@ -1,58 +1,115 @@
 #!/usr/bin/env bash
-# Восстановление из $BACKUP_DIR/<name>.zip (+ тома):
+# Восстановление на чистом стеке с одним запущенным ClickHouse.
 #   ./scripts/restore.sh argus-20260906T100000Z
-# web-auth расшифровывается age (BACKUP_AGE_IDENTITY=/path/key.txt) или
-# openssl с BACKUP_KEY — тем же способом, каким шифровал backup.sh.
-# До запуска остановите collector, engine, web и shipper: том очереди нельзя
-# заменять, пока коллектор держит в памяти ссылки на его файлы.
+# Для age задайте BACKUP_AGE_IDENTITY, для openssl — BACKUP_KEY.
 set -euo pipefail
 umask 077
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT"
+ENV_DIR="${BACKUP_DIR-}"
 [ -f .env ] && set -a && . ./.env && set +a
-BACKUP_DIR="${BACKUP_DIR:-/var/backups/argus}"
+BACKUP_DIR="${ENV_DIR:-${BACKUP_DIR:-/var/backups/argus}}"
 NAME="${1:?имя бэкапа, например argus-20260906T100000Z}"
 ALPINE="${REGISTRY_MIRROR:-docker.io}/library/alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc"
-[ -f "$BACKUP_DIR/$NAME.zip" ] || { echo "restore: нет $BACKUP_DIR/$NAME.zip" >&2; exit 1; }
+die() { echo "restore: $*" >&2; exit 1; }
+[[ $NAME =~ ^argus-[0-9]{8}T[0-9]{6}Z$ ]] || die "некорректное имя набора"
+base="$BACKUP_DIR/$NAME"
+[ -s "$base.zip" ] || die "нет архива $base.zip"
+if command -v flock >/dev/null 2>&1; then
+  exec 9<"$BACKUP_DIR"
+  flock -n 9 || die "идёт резервное копирование или восстановление"
+fi
+
+# Старые наборы без .complete допустимы только со всеми частями.
+for part in "$base"*.part; do
+  [ ! -e "$part" ] || die "незавершённый набор $NAME"
+done
+VOLUMES=(web-auth shipper-state collector-state)
+archive() {
+  local prefix="$base-$1.tar.gz" found="" suffix
+  for suffix in "" .age .enc; do
+    [ -f "$prefix$suffix" ] || continue
+    [ -z "$found" ] || die "несколько архивов $1"
+    found="$prefix$suffix"
+  done
+  [ -s "$found" ] || die "нет архива $1"
+  case "$found" in
+    *.age) [ -n "${BACKUP_AGE_IDENTITY:-}" ] || die "нужен BACKUP_AGE_IDENTITY" ;;
+    *.enc) [ -n "${BACKUP_KEY:-}" ] || die "нужен BACKUP_KEY" ;;
+    *) [ "$1" != collector-state ] || die "нужен зашифрованный архив $1" ;;
+  esac
+  echo "$found"
+}
+archives=()
+for vol in "${VOLUMES[@]}"; do
+  path="$(archive "$vol")"
+  archives+=("$path")
+done
+decrypt() {
+  case "$1" in
+    *.age) age -d -i "$BACKUP_AGE_IDENTITY" "$1" ;;
+    *.enc) openssl enc -d -aes-256-cbc -pbkdf2 -pass env:BACKUP_KEY -in "$1" ;;
+    *) cat "$1" ;;
+  esac
+}
 
 export CLICKHOUSE_PASSWORD="${CLICKHOUSE_PASSWORD:?CLICKHOUSE_PASSWORD не задан (.env)}"
 q() { docker compose exec -T -e CLICKHOUSE_PASSWORD clickhouse clickhouse-client --user "${CLICKHOUSE_USER:-argus}" --query "$1"; }
-
-docker compose cp "$BACKUP_DIR/$NAME.zip" "clickhouse:/var/lib/clickhouse/backups/$NAME.zip"
-echo "restore clickhouse ← $NAME.zip (существующие таблицы будут заменены)"
-q "RESTORE DATABASE argus FROM Disk('backups', '$NAME.zip') SETTINGS allow_non_empty_tables=true" >/dev/null
-docker compose exec -T clickhouse rm -f "/var/lib/clickhouse/backups/$NAME.zip"
-
 PROJECT="$(docker compose config --format json | python3 -c "import json,sys;print(json.load(sys.stdin)['name'])")"
-untarvol() { # имя тома ← tar.gz из stdin
-  docker run --rm -i -v "${PROJECT}_$1:/v" "$ALPINE" sh -c 'rm -rf /v/* /v/..?* /v/.[!.]* 2>/dev/null; tar xzf - -C /v'
+targets=()
+for vol in "${VOLUMES[@]}"; do
+  targets+=(-v "${PROJECT}_$vol:/dest/$vol")
+done
+check_empty() {
+  local services tables
+  services="$(docker compose ps --status running --services)"
+  [ "$services" = clickhouse ] || die "должен работать только clickhouse"
+  tables="$(q "SELECT count() FROM system.tables WHERE database = 'argus' FORMAT TSVRaw")"
+  [ "$tables" = 0 ] || die "для восстановления требуется пустая база argus"
+  docker run --rm --network none "${targets[@]}" "$ALPINE" sh -ec '
+    for dir in /dest/*; do
+      entries=$(ls -A "$dir")
+      [ -z "$entries" ] || { echo "restore: том ${dir##*/} не пуст" >&2; exit 1; }
+    done'
 }
+check_empty
 
-if [ -f "$BACKUP_DIR/$NAME-web-auth.tar.gz.age" ]; then
-  [ -n "${BACKUP_AGE_IDENTITY:-}" ] || { echo "restore: нужен BACKUP_AGE_IDENTITY (файл ключа age)" >&2; exit 1; }
-  age -d -i "$BACKUP_AGE_IDENTITY" "$BACKUP_DIR/$NAME-web-auth.tar.gz.age" | untarvol web-auth
-  echo "volume web-auth восстановлен (age)"
-elif [ -f "$BACKUP_DIR/$NAME-web-auth.tar.gz.enc" ]; then
-  [ -n "${BACKUP_KEY:-}" ] || { echo "restore: нужен BACKUP_KEY" >&2; exit 1; }
-  openssl enc -d -aes-256-cbc -pbkdf2 -pass env:BACKUP_KEY -in "$BACKUP_DIR/$NAME-web-auth.tar.gz.enc" | untarvol web-auth
-  echo "volume web-auth восстановлен (openssl)"
-elif [ -f "$BACKUP_DIR/$NAME-web-auth.tar.gz" ]; then
-  untarvol web-auth <"$BACKUP_DIR/$NAME-web-auth.tar.gz"
-  echo "volume web-auth восстановлен (старый незашифрованный формат)"
-fi
-if [ -f "$BACKUP_DIR/$NAME-shipper-state.tar.gz" ]; then
-  untarvol shipper-state <"$BACKUP_DIR/$NAME-shipper-state.tar.gz"
-  docker run --rm -v "${PROJECT}_shipper-state:/v" "$ALPINE" chown -R 65532:65532 /v
-  echo "volume shipper-state восстановлен"
-fi
-if [ -f "$BACKUP_DIR/$NAME-collector-state.tar.gz.age" ]; then
-  [ -n "${BACKUP_AGE_IDENTITY:-}" ] || { echo "restore: нужен BACKUP_AGE_IDENTITY (файл ключа age)" >&2; exit 1; }
-  age -d -i "$BACKUP_AGE_IDENTITY" "$BACKUP_DIR/$NAME-collector-state.tar.gz.age" | untarvol collector-state
-  docker run --rm -v "${PROJECT}_collector-state:/v" "$ALPINE" chown -R 65532:65532 /v
-  echo "volume collector-state восстановлен (age)"
-elif [ -f "$BACKUP_DIR/$NAME-collector-state.tar.gz.enc" ]; then
-  [ -n "${BACKUP_KEY:-}" ] || { echo "restore: нужен BACKUP_KEY" >&2; exit 1; }
-  openssl enc -d -aes-256-cbc -pbkdf2 -pass env:BACKUP_KEY -in "$BACKUP_DIR/$NAME-collector-state.tar.gz.enc" | untarvol collector-state
-  docker run --rm -v "${PROJECT}_collector-state:/v" "$ALPINE" chown -R 65532:65532 /v
-  echo "volume collector-state восстановлен (openssl)"
-fi
-echo "готово; перезапустите web, shipper и collector: docker compose restart web shipper collector"
+# Временный том изолирован от рабочих данных. Любая ошибка, включая
+# поздний отказ дешифратора после выдачи всех байтов, отменяет установку.
+stage=""
+staged_zip=""
+cleanup() {
+  if [ -n "$staged_zip" ]; then
+    docker compose exec -T clickhouse rm -f "$staged_zip" || echo "restore: проверьте $staged_zip" >&2
+  fi
+  if [ -n "$stage" ]; then
+    docker volume rm "$stage" >/dev/null || echo "restore: не удалось удалить временный том $stage" >&2
+  fi
+}
+trap cleanup EXIT
+stage="$(docker volume create)"
+[ -n "$stage" ] || die "не создан временный том"
+for i in "${!VOLUMES[@]}"; do
+  # Дочитываем gzip до конца, даже если tar остановился на конце архива.
+  decrypt "${archives[$i]}" | docker run --rm -i --network none -v "$stage:/stage" "$ALPINE" sh -eo pipefail -c '
+    mkdir "/stage/$1"
+    gzip -dc | { tar xf - -C "/stage/$1" && cat >/dev/null; }
+  ' sh "${VOLUMES[$i]}"
+done
+
+check_empty
+file="restore-$NAME-$$-$RANDOM.zip"
+staged_zip="/var/lib/clickhouse/backups/$file"
+docker compose cp "$base.zip" "clickhouse:$staged_zip"
+echo "restore clickhouse ← $NAME.zip"
+q "RESTORE DATABASE argus FROM Disk('backups', '$file')" >/dev/null
+
+docker run --rm --network none -v "$stage:/stage:ro" "${targets[@]}" "$ALPINE" sh -ec '
+  for dir in /dest/*; do
+    entries=$(ls -A "$dir")
+    [ -z "$entries" ] || exit 1
+    cp -a "/stage/${dir##*/}/." "$dir/"
+  done
+  chown -R 65532:65532 /dest/shipper-state /dest/collector-state
+  chmod 700 /dest/shipper-state /dest/collector-state
+'
+echo "готово; запустите стек обычной командой make up или make deploy"

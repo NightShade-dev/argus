@@ -222,7 +222,11 @@ async function chFetchWithSlot(sql: string, params: Record<string, string | numb
   let contentType = "text/plain";
   const isInsert = /^\s*INSERT\b/i.test(sql);
   const withParams = new URL(url);
-  for (const [key, value] of encoded) withParams.searchParams.set(key, value);
+  // У URL.searchParams.set каждая вставка заново сериализует весь URL.
+  // Большие массивы алиасов собираем отдельно за одну сериализацию.
+  const search = new URLSearchParams(url.search);
+  for (const [key, value] of encoded) search.set(key, value);
+  withParams.search = search.toString();
   const fitsUrl = urlFits(withParams);
   // В multipart уходят только query и param_*: настройки и поля CLICKHOUSE_URL остаются в
   // URL, и он сам должен помещаться (log_comment из 15 000 иероглифов — 135 КБ в URL).

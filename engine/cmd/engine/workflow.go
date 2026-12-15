@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/devitex-soft/argus/engine/internal/eval"
 	"github.com/devitex-soft/argus/engine/internal/incidents"
 	"github.com/devitex-soft/argus/engine/internal/store"
 	"github.com/devitex-soft/argus/engine/internal/webhook"
@@ -19,7 +21,13 @@ type workflowRequest struct {
 	Owner  string `json:"owner"`
 	Reason string `json:"reason"`
 	// Label — ответ человека, только при завершении (closed, false_positive).
-	Label *closureLabel `json:"label,omitempty"`
+	Label      *closureLabel    `json:"label,omitempty"`
+	Exceptions []eval.Exception `json:"exceptions,omitempty"`
+}
+
+type workflowResult struct {
+	store.IncidentStateEvent
+	ConfirmedExceptions []string `json:"confirmed_exceptions,omitzero"`
 }
 
 var errIncidentMissing = errors.New("инцидент не найден")
@@ -44,6 +52,18 @@ func workflowDecision(inc *incidents.Incident, in workflowRequest) (status, owne
 	}
 	if in.Kind != "status" && in.Label != nil {
 		return "", "", workflowUserError("метка ставится только при завершении")
+	}
+	if len(in.Exceptions) > 0 {
+		if in.Kind != "status" || in.Status != incidents.StatusFalsePositive || inc.RuleID == "" {
+			return "", "", workflowUserError("исключения допустимы только при ложном срабатывании правила")
+		}
+		seen := make(map[string]bool)
+		for _, x := range in.Exceptions {
+			if !eval.ExceptionFieldAllowed(x.Field) || seen[x.Field] || strings.TrimSpace(x.Value) == "" {
+				return "", "", workflowUserError("некорректное исключение")
+			}
+			seen[x.Field] = true
+		}
 	}
 	switch in.Kind {
 	case "take":
@@ -92,22 +112,47 @@ func workflowDecision(inc *incidents.Incident, in workflowRequest) (status, owne
 	}
 }
 
-func (e *engine) transitionIncident(ctx context.Context, id string, in workflowRequest) (store.IncidentStateEvent, error) {
+func (e *engine) transitionIncident(ctx context.Context, id string, in workflowRequest) (workflowResult, error) {
 	e.workflowMu.Lock()
 	defer e.workflowMu.Unlock()
 	inc, err := e.ch.CurrentIncident(ctx, id)
 	if err != nil {
-		return store.IncidentStateEvent{}, err
+		return workflowResult{}, err
 	}
 	status, owner, err := workflowDecision(inc, in)
 	if err != nil {
-		return store.IncidentStateEvent{}, err
+		return workflowResult{}, err
 	}
 	event, err := e.ch.AppendIncidentState(ctx, id, in.Actor, in.Kind, status, owner, strings.TrimSpace(in.Reason), storeLabel(inc, in.Label))
-	if err == nil && status == incidents.StatusEscalated && inc.Status != incidents.StatusEscalated {
+	if err != nil {
+		return workflowResult{}, err
+	}
+	result := workflowResult{IncidentStateEvent: event}
+	// Без исключений сохраняем прежний ответ. Пустой массив означает,
+	// что исключения запрошены, но ни одно не подтверждено.
+	if len(in.Exceptions) > 0 {
+		result.ConfirmedExceptions = make([]string, 0, len(in.Exceptions))
+	}
+	// Не выпускаем workflowMu до завершения всех попыток. Корреляция увидит
+	// закрытие только после записи исключений. Сбой отдельной записи не
+	// отменяет уже подтверждённый переход, консоль покажет пропущенные поля.
+	for _, x := range in.Exceptions {
+		if err := e.ch.InsertRuleException(ctx, inc.RuleID, id, in.Actor, x); err != nil {
+			slog.Warn("incident exception unconfirmed", "id", id, "field", x.Field, "err", err)
+			continue
+		}
+		result.ConfirmedExceptions = append(result.ConfirmedExceptions, x.Field)
+	}
+	// В очередь попадают только подтверждённые переходы. Для повторной
+	// классификации новых событий важен last_ts исходного снимка.
+	if e.operatorChanges == nil {
+		e.operatorChanges = make(map[string]incidents.Operator)
+	}
+	e.operatorChanges[id] = incidents.Operator{Status: status, Owner: owner, Note: inc.Note, LastTS: inc.LastTS, UpdatedAt: event.ChangedAt}
+	if status == incidents.StatusEscalated && inc.Status != incidents.StatusEscalated {
 		esc := *inc
 		esc.Status, esc.Owner = status, owner
 		e.hooks.Notify(webhook.EventEscalated, &esc)
 	}
-	return event, err
+	return result, nil
 }

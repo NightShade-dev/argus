@@ -15,8 +15,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"os"
-	"sort"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -42,11 +40,10 @@ type S3Config struct {
 type S3 struct {
 	cfg  S3Config
 	http *http.Client
-	Emit func(model.Event)
+	Emit func(model.Event) error // nil только после подтверждения записи в spool
 	// Объект, чтение которого оборвалось: сколько строк уже выдано и сколько было
 	// попыток. Повтор пропускает выданные строки — событие не дублируется.
-	retryKey   string
-	retryDone  int
+	progress   s3Progress
 	retryCount int
 	// Skipped — объектов, брошенных из-за битого содержимого (gzip, CRC, строка
 	// длиннее 32 МиБ) или после s3MaxAttempts неудачных чтений.
@@ -65,7 +62,7 @@ func s3ContentError(err error) bool {
 	return errors.Is(err, gzip.ErrHeader) || errors.Is(err, gzip.ErrChecksum) || errors.Is(err, bufio.ErrTooLong)
 }
 
-func NewS3(cfg S3Config, emit func(model.Event)) *S3 {
+func NewS3(cfg S3Config, emit func(model.Event) error) *S3 {
 	if cfg.Region == "" {
 		cfg.Region = "ru-central1"
 	}
@@ -91,17 +88,9 @@ func (s *S3) sign(req *http.Request, payloadHash string) {
 	for _, h := range signed {
 		canonHeaders.WriteString(h + ":" + strings.TrimSpace(req.Header.Get(h)) + "\n")
 	}
-	q := req.URL.Query()
-	keys := make([]string, 0, len(q))
-	for k := range q {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	var canonQuery []string
-	for _, k := range keys {
-		canonQuery = append(canonQuery, url.QueryEscape(k)+"="+url.QueryEscape(q.Get(k)))
-	}
-	canonical := strings.Join([]string{req.Method, req.URL.EscapedPath(), strings.Join(canonQuery, "&"),
+	// get уже подготовил канонические путь и query. Подписываем тот же
+	// request-target, который отправит HTTP-клиент, без повторного escape.
+	canonical := strings.Join([]string{req.Method, req.URL.EscapedPath(), req.URL.RawQuery,
 		canonHeaders.String(), strings.Join(signed, ";"), payloadHash}, "\n")
 	scope := date + "/" + s.cfg.Region + "/s3/aws4_request"
 	toSign := strings.Join([]string{"AWS4-HMAC-SHA256", amzDate, scope, hexSHA(canonical)}, "\n")
@@ -126,14 +115,17 @@ func hmacSHA(key []byte, data string) []byte {
 }
 
 func (s *S3) get(ctx context.Context, path string, query url.Values) (*http.Response, error) {
-	u := strings.TrimRight(s.cfg.Endpoint, "/") + "/" + s.cfg.Bucket + path
-	if len(query) > 0 {
-		u += "?" + query.Encode()
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.cfg.Endpoint, nil)
 	if err != nil {
 		return nil, err
 	}
+	// В ключе S3 значимы и пустые сегменты, и точки. Не используем JoinPath.
+	// SigV4 оставляет только unreserved и / в пути, пробел кодирует как %20.
+	// QueryEscape кодирует буквальный + как %2B, а буквальный % как %25.
+	u := req.URL
+	u.Path = strings.TrimRight(u.Path, "/") + "/" + s.cfg.Bucket + path
+	u.RawPath = strings.ReplaceAll(strings.ReplaceAll(url.QueryEscape(u.Path), "+", "%20"), "%2F", "/")
+	u.RawQuery = strings.ReplaceAll(query.Encode(), "+", "%20")
 	s.sign(req, hexSHA(""))
 	resp, err := s.http.Do(req)
 	if err != nil {
@@ -196,6 +188,7 @@ func (s *S3) Run(ctx context.Context) {
 		interval = time.Minute
 	}
 	last := s.loadState()
+	s.progress = s.loadProgress()
 	for ctx.Err() == nil {
 		lr, err := s.list(ctx, last)
 		if err != nil {
@@ -206,29 +199,38 @@ func (s *S3) Run(ctx context.Context) {
 					last = obj.Key
 					continue
 				}
-				skip := 0
-				if obj.Key == s.retryKey {
-					skip = s.retryDone
-				}
-				done, n, err := s.fetchFrom(ctx, obj.Key, skip)
+				done, n, err := s.fetchFrom(ctx, obj.Key)
 				var st *s3StatusError
-				if errors.As(err, &st) && st.code != http.StatusNotFound {
-					// Тела нет — доступ или сеть: повтор на следующем цикле без счёта попыток.
+				if errors.As(err, &st) && !st.isNotFound() {
 					slog.Warn("s3 fetch", "key", obj.Key, "err", err)
 					break
 				}
-				if err != nil && !st.isNotFound() && ctx.Err() == nil && !s3ContentError(err) {
-					if obj.Key != s.retryKey {
-						s.retryKey, s.retryCount = obj.Key, 0
+				if err != nil && !st.isNotFound() {
+					s.progress.Done = done
+					if ctx.Err() != nil {
+						s.saveProgress()
+						return
 					}
-					s.retryDone, s.retryCount = done, s.retryCount+1
-					if s.retryCount < s3MaxAttempts {
-						slog.Warn("s3 fetch: повтор на следующем цикле", "key", obj.Key, "events", n, "attempt", s.retryCount, "err", err)
+					// Неподтверждённая строка не означает, что объект испорчен.
+					// Повторяем её без лимита, ключ и счётчик попыток не двигаем.
+					if errors.Is(err, errS3Unconfirmed) {
+						// Между попытками объект могут заменить. Без версии
+						// безопаснее повторить префикс, чем пропустить данные.
+						if !s.progress.strongETag() {
+							s.progress.Done = 0
+						}
+						s.saveProgress()
+						slog.Warn("s3: очередь не подтвердила приём", "key", obj.Key, "err", err)
 						break
 					}
-				}
-				if err != nil && ctx.Err() != nil {
-					return // остановка посреди объекта — дочитаем после рестарта, курсор не двигаем
+					if !s3ContentError(err) {
+						s.retryCount++
+						if s.retryCount < s3MaxAttempts {
+							s.saveProgress()
+							slog.Warn("s3 fetch: повтор на следующем цикле", "key", obj.Key, "events", n, "attempt", s.retryCount, "err", err)
+							break
+						}
+					}
 				}
 				if err != nil {
 					s.Skipped.Add(1)
@@ -236,9 +238,10 @@ func (s *S3) Run(ctx context.Context) {
 				} else {
 					slog.Info("s3 object", "name", s.cfg.Name, "key", obj.Key, "events", n)
 				}
-				s.retryKey, s.retryDone, s.retryCount = "", 0, 0
+				if !s.commitKey(ctx, obj.Key, interval) {
+					return
+				}
 				last = obj.Key
-				s.saveState(last)
 			}
 		}
 		select {
@@ -251,23 +254,30 @@ func (s *S3) Run(ctx context.Context) {
 
 // fetch — все события объекта (без пропуска уже выданных).
 func (s *S3) fetch(ctx context.Context, key string) (int, error) {
-	_, n, err := s.fetchFrom(ctx, key, 0)
+	_, n, err := s.fetchFrom(ctx, key)
 	return n, err
 }
 
-// fetchFrom выдаёт события объекта, пропуская первые skip непустых строк (уже
-// выданные прошлой попыткой). done — сколько непустых строк пройдено всего (для
-// следующей попытки), n — сколько событий выдано в этот раз.
-func (s *S3) fetchFrom(ctx context.Context, key string, skip int) (done, n int, err error) {
-	resp, err := s.get(ctx, "/"+strings.TrimLeft(key, "/"), nil)
+var errS3Unconfirmed = errors.New("s3: нет подтверждения записи")
+
+// done — число пройденных непустых строк, n — число подтверждённых в этот раз.
+func (s *S3) fetchFrom(ctx context.Context, key string) (done, n int, err error) {
+	resp, err := s.get(ctx, "/"+key, nil)
 	if err != nil {
 		var st *s3StatusError
 		if !errors.As(err, &st) {
 			err = &s3StatusError{msg: err.Error(), err: err}
 		}
-		return skip, 0, err
+		return 0, 0, err
 	}
 	defer resp.Body.Close()
+	// Сверяем версию с самим GET: объект мог смениться после листинга.
+	tag := resp.Header.Get("ETag")
+	if s.progress.Key != key || s.progress.ETag != tag {
+		s.progress = s3Progress{Key: key, ETag: tag}
+		s.retryCount = 0
+	}
+	skip := s.progress.Done
 	// Экспорт в бакет бывает сжатым (*.json.gz): распознаём по магическим байтам,
 	// а не по имени ключа — иначе такой объект молча давал бы 0 событий.
 	br := bufio.NewReader(resp.Body)
@@ -313,7 +323,12 @@ func (s *S3) fetchFrom(ctx context.Context, key string, skip int) (done, n int, 
 			delete(e.Attrs, k)
 		}
 		e.Ensure()
-		s.Emit(e)
+		if ctx.Err() != nil {
+			return done - 1, n, ctx.Err()
+		}
+		if err := s.Emit(e); err != nil {
+			return done - 1, n, fmt.Errorf("%w: %w", errS3Unconfirmed, err)
+		}
 		n++
 		lastEmitted = true
 	}
@@ -326,20 +341,6 @@ func (s *S3) fetchFrom(ctx context.Context, key string, skip int) (done, n int, 
 		return max(done, skip), n, err
 	}
 	return max(done, skip), n, nil
-}
-
-func (s *S3) loadState() string {
-	if s.cfg.StateFile == "" {
-		return ""
-	}
-	b, _ := os.ReadFile(s.cfg.StateFile)
-	return strings.TrimSpace(string(b))
-}
-
-func (s *S3) saveState(key string) {
-	if s.cfg.StateFile != "" {
-		_ = os.WriteFile(s.cfg.StateFile, []byte(key), 0o600)
-	}
 }
 
 /* ===== Yandex Cloud Audit Trails: одна запись = одна строка JSON =====

@@ -49,7 +49,7 @@ func TestPR110Round3S3NDJSONCannotSupplyPeerIdentity(t *testing.T) {
 			s := NewS3(S3Config{
 				Name: "fixture.s3", Endpoint: "https://storage.example.invalid", Bucket: "fixture-bucket",
 				Format: "events", AccessKey: "dummy-access-key", SecretKey: "dummy-secret-key",
-			}, func(e model.Event) { emitted = append(emitted, e) })
+			}, func(e model.Event) error { emitted = append(emitted, e); return nil })
 			requests := 0
 			s.http = &http.Client{Transport: pr110Round3S3Transport(func(r *http.Request) (*http.Response, error) {
 				requests++

@@ -6,13 +6,14 @@ import { authorize, listUsers } from "./auth";
 import type { FormState } from "./actions";
 import {
   EXCEPTION_FIELDS,
-  addException,
   addIncidentComment,
   audit,
   deactivateException,
   incidentGet,
   incidentTransition,
   IncidentWorkflowError,
+  type IncidentRow,
+  type WorkflowException,
   requestReanalyze,
   requestBlockIp,
   requestUnblockIp,
@@ -24,7 +25,7 @@ import {
 import { GROUP_ACTION_MAX, isSubnetKey, parseIncidentIds } from "./shared/scan-groups";
 import { isIncidentStatus } from "./shared/incidents";
 import { parseIncidentRanges } from "./shared/page-filters";
-import { closureLabelText, isOpsIncident, parseClosureLabel, type ClosureLabel } from "./shared/closure-label";
+import { closureLabelText, closureReasonError, isOpsIncident, parseClosureLabel, type ClosureLabel } from "./shared/closure-label";
 
 const INCIDENT_ID_RE = /^INC-\d{1,9}$/;
 const FINAL_STATUSES = new Set(["closed", "false_positive"]);
@@ -53,44 +54,63 @@ export async function setIncidentStatusAction(
   const reason = String(formData.get("reason") ?? "").trim();
   if (!INCIDENT_ID_RE.test(id)) return { error: "Некорректный идентификатор инцидента" };
   if (!isIncidentStatus(status) || status === "new" || status === "waiting_owner") return { error: "Неизвестный статус" };
+  let inc;
+  let label: ClosureLabel | undefined;
+  let exceptions: WorkflowException[] = [];
+  let confirmed: string[] | void;
   try {
-    const inc = await incidentGet(id);
+    inc = await incidentGet(id);
     if (!inc) return { error: "Инцидент не найден" };
     if (inc.owner !== s.user || inc.status === "new" || inc.status === "waiting_owner") {
       return { error: "Сначала возьмите инцидент на себя" };
     }
     if (FINAL_STATUSES.has(inc.status)) return { error: "Инцидент уже завершён" };
-    if (FINAL_STATUSES.has(status) && (reason.length < 10 || reason.length > 2000)) return { error: "Для завершения укажите причину от 10 до 2000 символов" };
     // Метка ответа обязательна при завершении: по свободной причине не обучить и
     // не посчитать долю ложных срабатываний. Набор полей — по типу правила.
-    let label: ClosureLabel | undefined;
     if (FINAL_STATUSES.has(status)) {
+      const error = closureReasonError(reason);
+      if (error) return { error };
       const parsed = parseClosureLabel((name) => String(formData.get(name) ?? ""), { ops: isOpsIncident(inc.tags), status });
       if (typeof parsed === "string") return { error: parsed };
       label = parsed;
     }
-    // Сначала исключения, потом статус: если статус записался, а исключения
-    // нет, движок заведёт тот же инцидент снова. Обратный порядок безопасен —
-    // исключение без статуса лишь подавит правило, а статус можно поставить ещё раз.
-    if (status === "false_positive") {
-      const values: Record<string, string> = { "actor.name": inc.actor_name, node: inc.node };
-      for (const field of EXCEPTION_FIELDS) {
-        if (formData.get(`exc_${field}`) !== "1") continue;
-        const value = String(formData.get(`excv_${field}`) ?? values[field] ?? "").trim();
-        if (!value) continue;
-        await addException({ rule_id: inc.rule_id, field, value, reason: "ложное срабатывание", incident_id: id, created_by: s.user });
-        await audit(s.user, "rule.exception", inc.rule_id, `${field} = ${value} (из ${id})`);
-      }
-    }
-    await incidentTransition({ id, kind: "status", status, reason, actor: s.user, role: s.role, label });
-    const labelText = label ? closureLabelText(label) : "";
-    await audit(s.user, "incident.status", id, `${inc.status} → ${status} · ${s.user}${labelText ? ` · ${labelText}` : ""}${reason ? ` · ${reason}` : ""}`);
+    // Движок применяет исключения вместе с закрытием до следующей корреляции.
+    if (status === "false_positive") exceptions = requestedExceptions(formData, inc);
+    confirmed = await incidentTransition({
+      id, kind: "status", status, reason, actor: s.user, role: s.role, label,
+      ...(exceptions.length ? { exceptions } : {}),
+    });
   } catch (err) {
-	if (err instanceof IncidentWorkflowError) return { error: err.message };
+    if (err instanceof IncidentWorkflowError) return { error: err.message };
+    if (exceptions.length) {
+      console.error("incident.status: нет подтверждения перехода и исключений", id);
+      return { error: "Не удалось подтвердить результат операции. Обновите карточку и проверьте статус инцидента и исключения из правил перед повтором." };
+    }
     return { error: shortError("incident.status", err) };
   }
+  const labelText = label ? closureLabelText(label) : "";
+  await audit(s.user, "incident.status", id, `${inc.status} → ${status} · ${s.user}${labelText ? ` · ${labelText}` : ""}${reason ? ` · ${reason}` : ""}`);
+  const unconfirmed: string[] = [];
+  for (const { field, value } of exceptions) {
+    if (confirmed?.includes(field)) await audit(s.user, "rule.exception", inc.rule_id, `${field} = ${value} (из ${id})`);
+    else unconfirmed.push(field);
+  }
   refreshIncident(id);
+  if (unconfirmed.length) {
+    return { error: null, ok: true, warning: `Инцидент завершён. Не удалось подтвердить запись исключений по полям ${unconfirmed.join(", ")}. Правило может сработать снова.` };
+  }
   return { error: null, ok: true };
+}
+
+function requestedExceptions(formData: FormData, inc: IncidentRow): WorkflowException[] {
+  const values: Record<string, string> = { "actor.name": inc.actor_name, node: inc.node };
+  const exceptions: WorkflowException[] = [];
+  for (const field of EXCEPTION_FIELDS) {
+    if (formData.get(`exc_${field}`) !== "1") continue;
+    const value = String(formData.get(`excv_${field}`) ?? values[field] ?? "").trim();
+    if (value) exceptions.push({ field, value });
+  }
+  return exceptions;
 }
 
 export async function takeIncidentAction(_prev: FormState, formData: FormData): Promise<FormState> {
@@ -278,11 +298,17 @@ export async function reopenTriageAction(_prev: FormState, formData: FormData): 
   if (!a.ok) return { error: a.error };
   const id = String(formData.get("incident_id") ?? "");
   if (!INCIDENT_ID_RE.test(id)) return { error: "Некорректный идентификатор инцидента" };
+  const sessionId = formData.get("session_id");
+  const rawEpoch = formData.get("epoch");
+  const epoch = Number(rawEpoch);
+  const stale = { error: "Отметка изменилась или уже снята. Обновите карточку инцидента." };
+  if (typeof sessionId !== "string" || !sessionId || !Number.isSafeInteger(epoch) || epoch < 0 || rawEpoch !== String(epoch)) return stale;
   try {
     const claim = await triageVerdictClaim(id);
-    if (!claim) return { error: "Записанного вердикта агента нет" };
-    await saveTriageVerdict({ incidentId: id, state: "reopened", sessionId: claim.session_id, actor: a.session.user });
-    await audit(a.session.user, "triage.reopen", id, `повторный разбор разрешён: отметка сессии ${claim.session_id} снята`);
+    if (!claim || claim.session_id !== sessionId || claim.epoch !== epoch) return stale;
+    const saved = await saveTriageVerdict({ incidentId: id, state: "reopened", sessionId, epoch, actor: a.session.user });
+    if (!saved) return stale;
+    await audit(a.session.user, "triage.reopen", id, "повторный разбор разрешён");
   } catch (err) {
     return { error: shortError("triage.reopen", err) };
   }
@@ -325,7 +351,8 @@ export async function scanGroupAction(_prev: FormState, formData: FormData): Pro
   const owner = String(formData.get("owner") ?? "").trim();
   if (op === "close") {
     if (status !== "closed" && status !== "false_positive") return { error: "Выберите статус завершения" };
-    if (reason.length < 10 || reason.length > 2000) return { error: "Для завершения укажите причину от 10 до 2000 символов" };
+    const error = closureReasonError(reason);
+    if (error) return { error };
     const parsed = parseClosureLabel((name) => String(formData.get(name) ?? ""), { ops: false, status });
     if (typeof parsed === "string") return { error: parsed };
     label = parsed;

@@ -310,6 +310,20 @@ test("activityPlan: классы по слоту, значению и интер
   assert.ok(plan.who.startsWith("arrayDistinct(") && plan.who.includes("hits"));
 });
 
+test("activityPlan: ClickHouse получает каждую часть большого справочника в выражении один раз", () => {
+  const aliases = Array.from({ length: 4000 }, (_, i) => alias({ kind: "login", value: `account-${i}`.padEnd(64, "a") }));
+  const plan = activityPlan([{ id: "staff", aliases }], rangeWindow("24h", NOW));
+  assert.ok(Object.hasOwn(plan.params, "ap_k1_1"), "ключи разбиты на части");
+  assert.equal(plan.owners.length, aliases.length);
+  assert.equal(Number(plan.params.ap_vf), NOW - DAY, "единая граница начала передаётся скаляром");
+  assert.equal(Number(plan.params.ap_vt), NOW, "единая граница конца передаётся скаляром");
+  assert.ok(!Object.keys(plan.params).some((k) => k.startsWith("ap_os")), "одному владельцу не нужны отрезки");
+  const sql = plan.hits + " " + plan.who;
+  for (const name of Object.keys(plan.params)) {
+    assert.equal(sql.split("{" + name + ":").length - 1, 1, name);
+  }
+});
+
 test("arrayParam: короткий массив — один параметр, длинный — частями и arrayConcat", () => {
   const params: Record<string, string | number> = {};
   assert.equal(arrayParam(params, "x", "Array(String)", ["'a'", "'b'"]), "{x:Array(String)}");

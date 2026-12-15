@@ -21,6 +21,11 @@ test("полный справочник алиасов для активност
     const url = new URL(input instanceof Request ? input.url : String(input));
     url.searchParams.set("database", database);
     url.searchParams.set("max_block_size", "8192");
+    // Ограничиваем именно чтение активности. Три события с большим
+    // справочником раньше упирались в память ещё до чтения первой строки.
+    if (asConsole && String(init?.body).includes("GROUP BY hits")) {
+      url.searchParams.set("max_memory_usage", String(512 * 1024 * 1024));
+    }
     const headers = new Headers(init?.headers);
     if (asConsole) headers.set("Authorization", "Basic " + Buffer.from(`${user}:${password}`).toString("base64"));
     return nativeFetch(url, { ...init, headers });

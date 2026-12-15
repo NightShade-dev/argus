@@ -44,14 +44,16 @@ elif command -v collector >/dev/null 2>&1; then
   rows=$(collector reputation-check "${check[@]}")
 elif cid=$(docker compose --project-directory "$root" ps -q collector 2>/dev/null) && [[ -n $cid ]]; then
   img=$(docker inspect -f '{{.Image}}' "$cid")
-  mounts=(-v "$tmp:/check.jsonl:ro")
+  # A shared filesystem may cache the inode for drop.jsonl after rename.
+  # Read the previous file on the host. Only mount the unique candidate.
+  input=/dev/null
   check=(/check.jsonl --drop)
   if [[ -s $dest ]]; then
-    mounts+=(-v "$dest:/current.jsonl:ro")
-    check+=(--current /current.jsonl)
+    input=$dest
+    check+=(--current -)
   fi
-  rows=$(docker run --rm --network none --read-only -e IP_REPUTATION_MAX_AGE \
-    "${mounts[@]}" "$img" reputation-check "${check[@]}")
+  rows=$(docker run --rm -i --network none --read-only -e IP_REPUTATION_MAX_AGE \
+    -v "$tmp:/check.jsonl:ro" "$img" reputation-check "${check[@]}" < "$input")
 else
   echo "Укажите COLLECTOR_BIN или запустите контейнер collector" >&2
   exit 2

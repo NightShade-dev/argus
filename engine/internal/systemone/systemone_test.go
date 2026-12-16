@@ -169,8 +169,8 @@ func TestFromEnvOffByDefault(t *testing.T) {
 		t.Fatal("Jev без ключа выключен")
 	}
 	laya, jev = FromEnv(envs(map[string]string{"ARGUS_JEV_ENABLED": "1", "ARGUS_JEV_API_KEY": "k", "ARGUS_LAYA_ENDPOINT": "http://laya:8080/v1/systemone"}))
-	if jev == nil || jev.Endpoint != "https://openrouter.ai/api/alpha/decisions" || jev.Model != "typesafe/jev-1.13" {
-		t.Fatalf("Jev: %+v", jev)
+	if jev == nil || jev.Endpoint != "https://openrouter.ai/api/v1/decisions" || jev.Model != "typesafe/jev-1.13" {
+		t.Fatal("ожидается typesafe/jev-1.13 на OpenRouter Decisions v1")
 	}
 	if laya == nil || laya.Model != "laya-multilingual" || laya.Name != "laya" {
 		t.Fatalf("Laya: %+v", laya)
@@ -191,5 +191,20 @@ func TestOptionsAfterJSONRoundTrip(t *testing.T) {
 		if len(back.Options()) != len(q.Options()) || len(q.Options()) == 0 {
 			t.Fatalf("%s: %v против %v", q.Type, back.Options(), q.Options())
 		}
+	}
+}
+
+func TestJevEnvOverridesAndGenericKeyIsolation(t *testing.T) {
+	env := map[string]string{"ARGUS_JEV_ENABLED": "1", "API_KEY": "unrelated"}
+	get := func(k string) string { return env[k] }
+	if _, c := FromEnv(get); c != nil {
+		t.Fatal("общий API_KEY не должен включать облачного клиента")
+	}
+	env["ARGUS_JEV_API_KEY"] = "fixture"
+	env["ARGUS_JEV_ENDPOINT"] = " https://decisions.example.invalid/v1/systemone "
+	env["ARGUS_JEV_MODEL"] = " jev-custom "
+	_, c := FromEnv(get)
+	if c == nil || c.Endpoint != "https://decisions.example.invalid/v1/systemone" || c.Model != "jev-custom" {
+		t.Fatal("явная конфигурация Jev должна иметь приоритет над OpenRouter")
 	}
 }

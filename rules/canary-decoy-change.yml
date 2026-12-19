@@ -6,7 +6,7 @@
 title: "Canary: приманка изменена или удалена"
 id: a41c-decoy-093
 level: critical
-tags: [argus.deception, attack.impact, attack.t1486, attack.t1070.004]
+tags: [argus.deception, attack.impact, attack.t1486]
 
 detection:
   selection:

@@ -1,0 +1,26 @@
+# Canary Guard перестал видеть приманки: переполнилась очередь fanotify (sensor.overflow,
+# часть событий потеряна), наблюдатель остановлен (sensor.stopped), файл или его
+# каталог пропали (file.unavailable, file.parent_lost). Пока это так, чтение и
+# запись приманок не детектируются. Смотрите `canary status` (local_files[].armed)
+# и `docker logs canary-watch` на узле.
+title: "Canary: датчик приманок не наблюдает"
+id: a41c-ops-095
+level: medium
+tags: [argus.deception, ops.availability]
+
+detection:
+  selection:
+    source: canary.guard
+    action: [canary.sensor.overflow, canary.sensor.stopped, canary.file.unavailable,
+             canary.file.parent_lost]
+  threshold:
+    kind: count
+    count: 1
+    window: 30m
+    group_by: node
+  condition: selection and threshold
+
+auto_close: 6h
+
+analyst:
+  profile: mock             # разбор не нужен: состояние датчика видно в canary status

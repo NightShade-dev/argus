@@ -641,7 +641,7 @@ test("поиск: результаты, фасеты, пагинация; инд
   await auth.createSession("viewer1", "viewer");
   routes = [
     { when: (s) => s.includes("FROM events WHERE") && s.includes("OFFSET"), rows: () => [{ time: NOW, severity: 8, source: "linux.auth", action: "login", outcome: "failure", actor_name: "root", node: "bastion", src_ip: "203.0.113.5", object: "", raw: "{\"a\":1}" }] },
-    { when: (s) => s.includes("toStartOfInterval(ts"), rows: () => [{ bucket: NOW, low: "30", medium: "10", high: "15", critical: "5" }] },
+    { when: (s) => s.includes("toStartOfInterval(ts"), rows: () => [{ bucket: NOW, low: "40", medium: "10", high: "15", critical: "5" }] },
     { when: (s) => s.includes("arrayJoin(arrayConcat"), rows: () => [{ field: "source", value: "linux.auth", count: 60 }] },
   ];
   let text = await pageText(await search.default(props({}, { q: "root", range: "7d", index: "events", from: "2026-10-28T00:00", page: "2" })));

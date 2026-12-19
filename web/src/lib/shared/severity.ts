@@ -54,15 +54,46 @@ export const STATUS_TONE: Record<string, Tone> = {
 
 export const toneFor = (map: Record<string, Tone>, key: string): Tone => map[key.toLowerCase()] ?? "muted";
 
-/** Конечные статусы, цвет которых важнее уровня. */
+/** Конечные статусы, цвет которых важнее уровня (бейдж уровня у них гаснет). */
 export const STATE_OVERRIDE: Record<string, Tone> = { false_positive: "ok", closed: "info" };
+/** Открытые статусы, которые тоже важнее уровня: эскалация — всегда тревога. */
+const OPEN_OVERRIDE: Record<string, Tone> = { escalated: "err" };
 
 /**
  * Цвет инцидента там, где показано его состояние (строка очереди, лента,
- * иконка): «ложное» — зелёный, «закрыт» — синий, иначе — уровень.
+ * иконка): «ложное» — зелёный, «закрыт» — синий, «эскалация» — красный,
+ * иначе — уровень. Регистр статуса не важен.
  */
-export const incidentStateTone = (level: string, status: string): Tone =>
-  STATE_OVERRIDE[status.toLowerCase()] ?? toneFor(LEVEL_TONE, level);
+export const incidentStateTone = (level: string, status: string): Tone => {
+  const s = status.toLowerCase();
+  return STATE_OVERRIDE[s] ?? OPEN_OVERRIDE[s] ?? toneFor(LEVEL_TONE, level);
+};
+
+/**
+ * Строка ленты инцидентов (обзор): тон бейджа и иконки — по состоянию;
+ * подсветка строки — у открытых критических, высоких и эскалированных;
+ * статус в подписи — когда он, а не уровень, задаёт цвет.
+ */
+export function incidentFeedView(level: string, status: string): { tone: Tone; hot: boolean; final: boolean; showStatus: boolean } {
+  const s = status.toLowerCase();
+  const final = s in STATE_OVERRIDE;
+  const escalated = s in OPEN_OVERRIDE;
+  const lvl = level.toLowerCase();
+  return {
+    tone: incidentStateTone(level, s),
+    hot: !final && (escalated || lvl === "critical" || lvl === "high"),
+    final,
+    showStatus: final || escalated,
+  };
+}
+
+/** Итог витрины CVE: тон по самой тяжёлой активной ступени; активных нет — «в порядке». */
+export function worstActiveTone(c: { critical: number; high: number; medium: number; active: number }): Tone {
+  if (c.critical > 0) return "err";
+  if (c.high > 0) return "high";
+  if (c.medium > 0) return "warn";
+  return c.active > 0 ? "neutral" : "ok";
+}
 
 /** Тон бейджа уровня рядом со статусом: у закрытого и ложного уровень не тревожит. */
 export const incidentLevelTone = (level: string, status?: string): Tone =>
@@ -91,6 +122,12 @@ export function severityBands(t: SeverityThresholds, max: number): SeverityLegen
 
 /* ===== Ряд гистограммы по ступеням — общий для обзора, поиска и журнала ===== */
 
+/**
+ * Точка ряда — контракт GET /api/search: low — всё ниже высокой (как до
+ * появления средней ступени), medium — подмножество low (средняя), так что
+ * сумма low + high + critical по-прежнему число строк. Рисовать — через
+ * seriesBands: «низкая» = low − medium.
+ */
 export type SeriesPoint = { bucket: string } & Record<SeverityBand, number>;
 
 /**
@@ -99,7 +136,7 @@ export type SeriesPoint = { bucket: string } & Record<SeverityBand, number>;
  * колонки из определения индекса, не ввод пользователя.
  */
 export const severitySeriesColumns = (col: string): string =>
-  `countIf(${col} < {medium:UInt8}) AS low,
+  `countIf(${col} < {high:UInt8}) AS low,
             countIf(${col} >= {medium:UInt8} AND ${col} < {high:UInt8}) AS medium,
             countIf(${col} >= {high:UInt8} AND ${col} < {critical:UInt8}) AS high,
             countIf(${col} >= {critical:UInt8}) AS critical`;
@@ -115,4 +152,9 @@ export const toSeriesPoint = (r: { bucket: string; low?: unknown; medium?: unkno
   critical: Number(r.critical ?? 0),
 });
 
-export const pointTotal = (p: Record<SeverityBand, number>): number => p.low + p.medium + p.high + p.critical;
+/** Число строк в точке: medium входит в low и не прибавляется. */
+export const pointTotal = (p: Record<SeverityBand, number>): number => p.low + p.high + p.critical;
+
+/** Непересекающиеся ступени для графика и легенды: низкая — low без средней. */
+export const seriesBands = (p: Record<SeverityBand, number>): Record<SeverityBand, number> =>
+  ({ critical: p.critical, high: p.high, medium: p.medium, low: Math.max(0, p.low - p.medium) });

@@ -386,7 +386,7 @@ function vulnConds(f: VulnFilters, params: Record<string, string | number>): { w
   return { where, having };
 }
 
-export type VulnSummary = { total: number; active: number; critical: number; high: number; solved: number };
+export type VulnSummary = { total: number; active: number; critical: number; high: number; medium: number; solved: number };
 
 /**
  * Честные итоги витрины CVE: агрегат по тем же группам (CVE × пакет × агент)
@@ -397,11 +397,12 @@ export type VulnSummary = { total: number; active: number; critical: number; hig
 export async function vulnSummary(f: VulnFilters = {}): Promise<VulnSummary> {
   const params: Record<string, string | number> = {};
   const { where, having } = vulnConds(f, params);
-  const [row] = await chQuery<{ total: string; active: string; critical: string; high: string }>(
+  const [row] = await chQuery<{ total: string; active: string; critical: string; high: string; medium?: string }>(
     `SELECT count() AS total,
             countIf(status != 'Solved') AS active,
             countIf(status != 'Solved' AND severity = 'Critical') AS critical,
-            countIf(status != 'Solved' AND severity = 'High') AS high
+            countIf(status != 'Solved' AND severity = 'High') AS high,
+            countIf(status != 'Solved' AND severity = 'Medium') AS medium
      FROM (
        SELECT vuln_cve AS v_cve,
               argMax(vuln_severity, timestamp) AS severity,
@@ -418,7 +419,7 @@ export async function vulnSummary(f: VulnFilters = {}): Promise<VulnSummary> {
   );
   const total = Number(row?.total ?? 0);
   const active = Number(row?.active ?? 0);
-  return { total, active, critical: Number(row?.critical ?? 0), high: Number(row?.high ?? 0), solved: total - active };
+  return { total, active, critical: Number(row?.critical ?? 0), high: Number(row?.high ?? 0), medium: Number(row?.medium ?? 0), solved: total - active };
 }
 
 export async function vulnList(f: VulnFilters = {}): Promise<VulnRow[]> {

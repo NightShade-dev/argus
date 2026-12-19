@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/chart";
 import type { SeriesPoint, TacticCount, TopRule } from "@/lib/queries";
 import { fmtNum, formatAxisTs, formatTs } from "@/lib/shared/time";
-import { BAND_COLOR, SEVERITY, SEVERITY_MAX, severityBands } from "@/lib/shared/severity";
+import { BAND_COLOR, SEVERITY, SEVERITY_MAX, seriesBands, severityBands } from "@/lib/shared/severity";
 
 // Серии по шкале важности (lib/shared/severity): низкая — серым, средняя —
 // жёлтым, высокая — оранжевым, критичная — красным. Подписи и границы — из
@@ -42,7 +42,7 @@ export function AlertsSeriesChart({
 }) {
   return (
     <ChartContainer config={severityConfig} className="h-72 w-full" role="img" aria-label="Алерты по времени и серьёзности">
-      <BarChart data={data} margin={{ left: 0, right: 8, top: 8 }}>
+      <BarChart data={data.map((p) => ({ bucket: p.bucket, ...seriesBands(p) }))} margin={{ left: 0, right: 8, top: 8 }}>
         <CartesianGrid vertical={false} stroke="var(--border)" strokeOpacity={0.5} />
         <XAxis
           dataKey="bucket"

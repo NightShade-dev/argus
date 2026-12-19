@@ -367,7 +367,7 @@ test("гистограмма: на узком экране выбор по не�
 });
 
 test("journal: гистограмма с подписями и ссылками корзин, raw-блок JSON/текст/пусто, лента с инцидентами и фильтры", () => {
-  const bar = (startMs: number, total: number, critical = 0, high = 0, medium = 0) => ({ bucket: NOW, low: total - critical - high - medium, medium, high, critical, total, startMs, endMs: startMs + 60_000, from: "2026-10-29T10:00", to: "2026-10-29T10:01" });
+  const bar = (startMs: number, total: number, critical = 0, high = 0, medium = 0) => ({ bucket: NOW, low: total - critical - high, medium, high, critical, total, startMs, endMs: startMs + 60_000, from: "2026-10-29T10:00", to: "2026-10-29T10:01" });
   const hg = html(h(histogram.TimeHistogram, { bars: [bar(0, 10, 2, 3, 1), bar(60_000, 0), bar(120_000, 5)], hrefFor: (b: { from: string }) => `/events?from=${b.from}`, bucketMinutes: 1, scale: SEVERITY.events, scaleMax: SEVERITY_MAX.events }));
   assert.match(hg, /aria-label="События по времени"/);
   assert.match(hg, /href="\/events\?from=2026-10-29T10:00"/);

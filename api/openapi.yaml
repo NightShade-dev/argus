@@ -1513,13 +1513,13 @@ components:
       type: object
       description: |
         Корзина гистограммы по ступеням серьёзности, пороги индекса — как у бейджей консоли
-        (`events`: средняя 3, высокая 5, критичная 8; `alerts`: 4, 7, 12). Ступени не пересекаются,
-        сумма четырёх — число строк в корзине.
-      required: [bucket, low, medium, high, critical]
+        (`events`: средняя 3, высокая 5, критичная 8; `alerts`: 4, 7, 12). Число строк в корзине —
+        `low + high + critical`; `medium` — подмножество `low` и в сумму не прибавляется.
+      required: [bucket, low, high, critical]
       properties:
         bucket: { $ref: "#/components/schemas/ChTimestamp" }
-        low: { type: integer, description: Ниже средней. }
-        medium: { type: integer, description: "Средняя: от порога средней до высокой, не включая её." }
+        low: { type: integer, description: "Всё ниже высокой (включая среднюю, см. `medium`)." }
+        medium: { type: integer, description: "Средняя — подмножество `low`: от порога средней до высокой, не включая её. Низкая без средней — `low − medium`." }
         high: { type: integer, description: "Высокая: от порога высокой до критичной, не включая её." }
         critical: { type: integer, description: Критичная и выше. }
     SearchRow:

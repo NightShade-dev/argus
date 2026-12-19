@@ -18,8 +18,7 @@ import { sourceStatusPhrase, splitByStatus } from "@/lib/shared/source-status";
 import { incidentLevelLabel } from "@/lib/shared/labels";
 import { Ago } from "@/components/console/ago";
 import { FeedDay, FeedList, FeedRow } from "@/components/console/feed";
-import { incidentStateTone } from "@/lib/shared/severity";
-import { isFinalStatus } from "@/lib/shared/incident-view";
+import { incidentFeedView } from "@/lib/shared/severity";
 import { INCIDENT_STATUSES, isIncidentStatus } from "@/lib/shared/incidents";
 import { Button } from "@/components/ui/button";
 import {
@@ -268,17 +267,17 @@ function RecentIncidents({ rows, total, now }: { rows: IncidentRow[]; total: num
           {groupFeedByDay(rows, (i) => i.created_at, now).map((g) => (
             <FeedDay key={g.key} heading={g.heading}>
               {g.items.map((i) => {
-                // Конечный статус важнее уровня: закрытый — синим, ложное — зелёным, без подсветки строки.
-                const final = isFinalStatus(i.status);
-                const tone = incidentStateTone(i.level, i.status);
-                const hot = !final && (i.level === "critical" || i.level === "high");
-                const label = final && isIncidentStatus(i.status) ? `${incidentLevelLabel(i.level)} · ${INCIDENT_STATUSES[i.status]}` : incidentLevelLabel(i.level);
+                // Статус важнее уровня: закрытый — синим, ложное — зелёным (без подсветки строки),
+                // эскалация — красным с подсветкой; в подписи тогда и уровень, и статус.
+                const status = i.status.toLowerCase();
+                const { tone, hot, final, showStatus } = incidentFeedView(i.level, status);
+                const label = showStatus && isIncidentStatus(status) ? `${incidentLevelLabel(i.level)} · ${INCIDENT_STATUSES[status]}` : incidentLevelLabel(i.level);
                 return (
                   <FeedRow
                     key={i.incident_id}
                     icon={LEVEL_ICON[i.level] ?? CircleAlert}
                     title={i.rule_title || i.rule_id}
-                    badge={{ label, tone: hot || final || i.level === "medium" ? tone : "muted" }}
+                    badge={{ label, tone }}
                     meta={incidentMeta(i)}
                     time={<Ago ts={i.created_at} now={now} />}
                     flagged={hot}

@@ -10,10 +10,12 @@ import { installNextMocks } from "./_next-mock";
 import { html } from "./_render";
 import {
   BAND_COLOR, BAND_TONE, LEVEL_TONE, SEVERITY, STATUS_TONE, VULN_TONE,
-  incidentLevelTone, incidentStateTone, pointTotal, severityBand, severityParams,
-  severitySeriesColumns, severityTone, toSeriesPoint,
+  incidentFeedView, incidentLevelTone, incidentStateTone, worstActiveTone, pointTotal, severityBand, severityParams,
+  seriesBands, severitySeriesColumns, severityTone, toSeriesPoint,
 } from "../src/lib/shared/severity";
 import { INCIDENT_STATUSES } from "../src/lib/shared/incidents";
+import { isFinalStatus } from "../src/lib/shared/incident-view";
+import * as shared from "../src/lib/shared/actor-trace";
 
 installNextMocks();
 
@@ -23,6 +25,7 @@ const h = React.createElement;
 const tone = require("../src/components/console/tone") as typeof import("../src/components/console/tone");
 const badges = require("../src/components/console/incident-badges") as typeof import("../src/components/console/incident-badges");
 const row = require("../src/components/console/incidents/incident-row") as typeof import("../src/components/console/incidents/incident-row");
+const trace = require("../src/components/console/actor-trace") as typeof import("../src/components/console/actor-trace");
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 test("шкала: ступени по порогам индекса, у каждой ступени свой тон", () => {
@@ -55,10 +58,19 @@ test("состояние инцидента: конечный статус ва�
   assert.equal(incidentStateTone("high", "FALSE_POSITIVE"), "ok");
   assert.equal(incidentStateTone("critical", "in_progress"), "err");
   assert.equal(incidentStateTone("high", "new"), "high");
-  assert.equal(incidentStateTone("medium", "escalated"), "warn", "эскалация открытого — его уровень, не статус");
+  assert.equal(incidentStateTone("medium", "escalated"), "err", "эскалация важнее уровня");
+  assert.equal(incidentStateTone("low", "Escalated"), "err");
   assert.equal(incidentLevelTone("critical", "closed"), "plain", "бейдж уровня у закрытого не тревожит");
   assert.equal(incidentLevelTone("critical"), "err", "без статуса — чистая важность");
   assert.equal(incidentLevelTone("medium", "new"), "warn");
+  assert.equal(incidentLevelTone("medium", "escalated"), "warn", "бейдж уровня — чистая важность, статус рядом своим бейджем");
+});
+
+test("регистр статуса нормализуется одинаково: isFinalStatus и цвета", () => {
+  for (const s of ["closed", "Closed", "CLOSED", "False_Positive"]) assert.equal(isFinalStatus(s), true, s);
+  assert.equal(isFinalStatus("in_progress"), false);
+  assert.equal(incidentStateTone("critical", "Closed"), "info");
+  assert.equal(incidentLevelTone("critical", "Closed"), "plain");
 });
 
 test("бейдж уровня: со статусом закрыт — нейтральный, без статуса — шкала важности", () => {
@@ -86,15 +98,16 @@ test("строка очереди: закрытый — синяя иконка 
   assert.doesNotMatch(medium, /inset_2px_0_0/, "средний — без полосы срочности");
 });
 
-test("ряд гистограммы: четыре ступени без пересечений, пропущенный столбец — ноль", () => {
+test("ряд гистограммы: low — всё ниже высокой, medium — его подмножество, пропущенный столбец — ноль", () => {
   const sql = severitySeriesColumns("severity");
   for (const a of ["AS low", "AS medium", "AS high", "AS critical"]) assert.ok(sql.includes(a), a);
-  assert.match(sql, /severity < \{medium:UInt8\}\) AS low/);
+  assert.match(sql, /severity < \{high:UInt8\}\) AS low/, "low — всё ниже высокой, как в контракте API");
   assert.match(sql, /severity >= \{medium:UInt8\} AND severity < \{high:UInt8\}\) AS medium/);
   assert.deepEqual(severityParams(SEVERITY.alerts), { medium: 4, high: 7, critical: 12 });
-  const p = toSeriesPoint({ bucket: "b", low: "3", high: "2", critical: 1 });
-  assert.deepEqual(p, { bucket: "b", low: 3, medium: 0, high: 2, critical: 1 });
-  assert.equal(pointTotal({ ...p, medium: 4 }), 10);
+  const p = toSeriesPoint({ bucket: "b", low: "7", high: "2", critical: 1 });
+  assert.deepEqual(p, { bucket: "b", low: 7, medium: 0, high: 2, critical: 1 });
+  assert.equal(pointTotal({ ...p, medium: 4 }), 10, "medium ⊂ low — в сумму не прибавляется");
+  assert.deepEqual(seriesBands({ ...p, medium: 4 }), { critical: 1, high: 2, medium: 4, low: 3 }, "на графике низкая = low − medium");
 });
 
 /* ===== Контраст токенов (WCAG AA, текст 4.5:1) ===== */
@@ -129,4 +142,38 @@ test("тона важности и статусов: текст ≥ 4.5:1 на �
   // Каждый тон шкалы отображается в свой токен — нет двух ступеней одного цвета.
   const colors = (["err", "high", "warn", "plain"] as const).map((t) => tone.TONE_COLOR[t]);
   assert.equal(new Set(colors).size, 4);
+});
+
+test("трасса сессий паспорта: закрытый критический — без красной заливки и лампы, открытый — с лампой", () => {
+  const ts = "2026-11-20 08:00:00.000";
+  const rows = [{ section: "login" as const, origin: "10.8.0.5", target: "pve125", target_kind: "node" as const, dst_port: 0, source: "sshd", action: "auth.ssh", count: 1, fails: 0, first_ts: ts, last_ts: ts }];
+  const render = (status: string) => {
+    const t = shared.buildTrace(rows);
+    shared.attachIncidents(t.sessions, [{ id: "INC-7", level: "critical", status, rule_id: "r", rule_title: "t", created_at: ts }], t.gapMs);
+    return html(h(trace.ActorTraceView, { trace: t }));
+  };
+  const closed = render("closed");
+  assert.match(closed, /INC-7/);
+  assert.doesNotMatch(closed, /В сеансе есть инцидент/, "закрытый инцидент не зажигает лампу");
+  assert.doesNotMatch(closed, /bg-\[var\(--status-err\)\]/, "закрытый критический — без красной заливки");
+  const open = render("in_progress");
+  assert.match(open, /В сеансе есть инцидент/);
+  assert.match(open, /bg-\[var\(--status-err\)\]/);
+});
+
+test("лента обзора: открытый низкий — читаемый нейтральный, эскалация — красная с подсветкой и статусом, закрытый — синий без подсветки", () => {
+  assert.deepEqual(incidentFeedView("low", "new"), { tone: "plain", hot: false, final: false, showStatus: false });
+  assert.deepEqual(incidentFeedView("medium", "in_progress"), { tone: "warn", hot: false, final: false, showStatus: false });
+  assert.deepEqual(incidentFeedView("medium", "escalated"), { tone: "err", hot: true, final: false, showStatus: true });
+  assert.deepEqual(incidentFeedView("high", "new"), { tone: "high", hot: true, final: false, showStatus: false });
+  assert.deepEqual(incidentFeedView("critical", "Closed"), { tone: "info", hot: false, final: true, showStatus: true });
+  assert.deepEqual(incidentFeedView("critical", "false_positive"), { tone: "ok", hot: false, final: true, showStatus: true });
+});
+
+test("итог CVE: тон самой тяжёлой активной ступени, только средние — жёлтый", () => {
+  assert.equal(worstActiveTone({ critical: 1, high: 3, medium: 5, active: 9 }), "err");
+  assert.equal(worstActiveTone({ critical: 0, high: 1, medium: 5, active: 6 }), "high");
+  assert.equal(worstActiveTone({ critical: 0, high: 0, medium: 2, active: 4 }), "warn");
+  assert.equal(worstActiveTone({ critical: 0, high: 0, medium: 0, active: 4 }), "neutral");
+  assert.equal(worstActiveTone({ critical: 0, high: 0, medium: 0, active: 0 }), "ok");
 });

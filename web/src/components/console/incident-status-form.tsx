@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useState, useTransition } from "react";
 import { CheckCheck } from "lucide-react";
+import { useRouter } from "next/navigation";
 import Link from "@/components/console/link";
 import { toast } from "sonner";
 import type { FormState } from "@/lib/actions";
@@ -296,6 +297,7 @@ export function IncidentFinishDialog({ incidentId, status, ops, attack, exceptio
   const [outcome, setOutcome] = useState<FinishOutcome | "">("");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const router = useRouter();
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!outcome || pending) return;
@@ -311,7 +313,14 @@ export function IncidentFinishDialog({ incidentId, status, ops, attack, exceptio
           toast.error(result.text);
           return;
         }
-        if (result.kind === "warning") toast.warning(`${incidentId} завершён с оговоркой`, { description: result.text, duration: Infinity });
+        // Оговорка (исключения не подтверждены) — тост не исчезает сам и ведёт к исключениям:
+        // диалог закрывается, а форма в карточке этого ответа не видела.
+        if (result.kind === "warning") {
+          toast.warning(`${incidentId} завершён с оговоркой`, {
+            description: result.text, duration: Infinity,
+            action: { label: "Проверить исключения", onClick: () => router.push("/settings?tab=exceptions") },
+          });
+        }
         else toast.success(result.text);
         setOpen(false);
       } catch (err) {

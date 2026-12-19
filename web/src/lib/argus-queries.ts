@@ -27,7 +27,7 @@ function engineError(scope: string, err: unknown): string {
 export { INCIDENT_STATUSES, EXCEPTION_FIELDS, isIncidentStatus, type IncidentStatus } from "./shared/incidents";
 import { isIncidentStatus, type IncidentStatus } from "./shared/incidents";
 import type { ClosureLabel } from "./shared/closure-label";
-import { SOURCES_SHOWN, type RequestSourceScope } from "./shared/incident-sources";
+import { SOURCES_SHOWN, type RequestSourceScope, type ScopeColumn } from "./shared/incident-sources";
 import { addrSQL, blockState, GROUP_ROWS_PAGE, GROUPS_PAGE, isSubnetKey, levelOfRank, SCAN_GROUP_RULES, subnetSQL, type BlockRow, type BlockState } from "./shared/scan-groups";
 import { AGENT_VERDICT_SESSION_ORDER } from "./shared/triage-verdict";
 import { INCIDENT_LEVELS, numConditions, ordinalConditions, timeCondition, toChParam, type NumRange, type TimeFilter } from "./shared/filters";
@@ -545,40 +545,70 @@ export async function incidentFirstResponse(id: string): Promise<string | null> 
 }
 
 export type IncidentRequestSources = {
-  /** Адреса по убыванию числа событий, не больше SOURCES_SHOWN. */
+  /** Адреса клиентов по убыванию числа событий, не больше SOURCES_SHOWN. */
   rows: { ip: string; n: number }[];
-  /** Всего различных адресов в окне. */
+  /** Всего различных непустых адресов в окне. */
   ips: number;
-  /** Всего событий с адресом в окне. */
+  /** Цели (object событий) по убыванию числа событий. */
+  targets: { target: string; n: number }[];
+  /** Всего различных непустых целей. */
+  targetCount: number;
+  /** Всего событий выборки. */
   events: number;
 };
 
+/** group_by правила, по которому движок собрал инцидент (incidents, миграция 0039);
+ *  "" — строка старше миграции. incidents_current его не выводит. */
+export async function incidentGroupBy(id: string): Promise<string> {
+  const rows = await chQuery<{ group_by: string }>(
+    `SELECT argMax(group_by, (updated_at, event_count, last_ts)) AS group_by FROM incidents WHERE incident_id = {id:String}`,
+    { id }, { max_execution_time: 5 },
+  );
+  return rows[0]?.group_by ?? "";
+}
+
+const SCOPE_SQL: Record<ScopeColumn, string> = {
+  src_ip: "src_ip = {v{i}:String}",
+  dst_ip: "dst_ip = {v{i}:String}",
+  actor_name: "actor_name = {v{i}:String}",
+  // lowerUTF8(node) входит в idx_actor_keys — так bloom-индекс применяется.
+  node: "lowerUTF8(node) = lowerUTF8({v{i}:String})",
+};
+
 /**
- * Откуда шли запросы инцидента: топ src_ip событий его субъекта (или узла) в
- * окне инцидента ±5 минут по его источникам. events — миллиарды строк с
- * сортировкой по ts: окно всегда ограничено (requestSourceScope, не больше
- * суток), субъект и адрес попадают в bloom-индексы, ответ — LIMIT строк.
+ * Откуда шли запросы инцидента и куда: топ src_ip и object событий его группы
+ * (requestSourceScope) одним проходом (GROUPING SETS). events — миллиарды строк
+ * с сортировкой по ts: окно всегда ограничено (не больше 6 ч), фильтры группы
+ * попадают в bloom-индексы, ответ — LIMIT строк на набор, потолок 5 с.
  */
-export async function incidentRequestSources(scope: Exclude<RequestSourceScope, { by: "ip" }>): Promise<IncidentRequestSources> {
-  const sources = scope.sources.slice(0, 20);
+export async function incidentRequestSources(scope: RequestSourceScope): Promise<IncidentRequestSources> {
   const params: Record<string, string | number> = {
-    from: toChParam(scope.fromMs), to: toChParam(scope.toMs + 999), value: scope.value, limit: SOURCES_SHOWN,
-    ...Object.fromEntries(sources.map((s, i) => [`src${i}`, s])),
+    from: toChParam(scope.fromMs), to: toChParam(scope.toMs + 999), limit: SOURCES_SHOWN + 1,
+    // Array(String) параметром — литерал массива (как ids в actors.ts).
+    sources: `[${scope.sources.map((x) => `'${x.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`).join(",")}]`,
+    ...Object.fromEntries(scope.filters.map((f, i) => [`v${i}`, f.value])),
   };
-  const match = scope.by === "actor" ? "actor_name = {value:String}" : "node = {value:String}";
-  const rows = await chQuery<{ ip: string; n: string | number; ips: string | number; events: string | number }>(
-    `SELECT src_ip AS ip, count() AS n, count() OVER () AS ips, sum(n) OVER () AS events
+  const match = scope.filters.map((f, i) => SCOPE_SQL[f.column].replace("{i}", String(i))).join(" AND ");
+  const rows = await chQuery<{ gi: number | string; ip: string; target: string; n: string | number; distinct_n: string | number; total: string | number }>(
+    `SELECT GROUPING(src_ip) AS gi, src_ip AS ip, object AS target, count() AS n,
+            sum(if(gi = 0, ip != '', target != '')) OVER (PARTITION BY gi) AS distinct_n,
+            sum(n) OVER (PARTITION BY gi) AS total
      FROM events
      WHERE ts >= toDateTime64({from:String}, 3, 'UTC') AND ts <= toDateTime64({to:String}, 3, 'UTC')
-       AND source IN (${sources.map((_, i) => `{src${i}:String}`).join(", ")})
-       AND ${match} AND src_ip != ''
-     GROUP BY src_ip ORDER BY n DESC, ip LIMIT {limit:UInt32}`,
-    params, { max_execution_time: 10 },
+       AND has({sources:Array(String)}, source) AND ${match}
+     GROUP BY GROUPING SETS ((src_ip), (object))
+     ORDER BY gi, if(gi = 0, ip, target) = '', n DESC, ip, target LIMIT {limit:UInt32} BY gi`,
+    params, { max_execution_time: 5 },
   );
+  // GROUPING(src_ip) = 0 — набор (src_ip), 1 — (object). Пустые значения — не адрес и не цель.
+  const ips = rows.filter((r) => Number(r.gi) === 0);
+  const objs = rows.filter((r) => Number(r.gi) === 1);
   return {
-    rows: rows.map((r) => ({ ip: r.ip, n: Number(r.n) })),
-    ips: rows[0] ? Number(rows[0].ips) : 0,
-    events: rows[0] ? Number(rows[0].events) : 0,
+    rows: ips.filter((r) => r.ip !== "").slice(0, SOURCES_SHOWN).map((r) => ({ ip: r.ip, n: Number(r.n) })),
+    ips: ips[0] ? Number(ips[0].distinct_n) : 0,
+    targets: objs.filter((r) => r.target !== "").slice(0, SOURCES_SHOWN).map((r) => ({ target: r.target, n: Number(r.n) })),
+    targetCount: objs[0] ? Number(objs[0].distinct_n) : 0,
+    events: ips[0] ? Number(ips[0].total) : 0,
   };
 }
 

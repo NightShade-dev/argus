@@ -10,7 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createElement, type ReactElement } from "react";
 import { formData, installNextMocks, loadAuth } from "./_next-mock";
-import { html, stripTags } from "./_render";
+import { html, resolveServer, stripTags } from "./_render";
 import { FINISH_OUTCOMES, finishResultText } from "../src/lib/shared/closure-label";
 import { attackFormOptions } from "../src/lib/shared/attack";
 
@@ -36,7 +36,7 @@ const incident = {
   ],
   enrichment: [], similar: [],
 };
-const render = async () => html(await card({ params: Promise.resolve({ id: "INC-7" }) }), "/incidents/INC-7");
+const render = async () => html(await resolveServer(await card({ params: Promise.resolve({ id: "INC-7" }) })), "/incidents/INC-7");
 const closeFields = {
   incident_id: "INC-7", status: "closed", disposition: "benign_authorized", escalate: "no", severity_level: "2",
   attack_tactic: "other", attack_technique: "other", reason: "Проверено: вход сотрудника из командировки",
@@ -105,37 +105,65 @@ test("исходы диалога — статусы, которые прини�
   assert.equal(finishResultText("INC-7", "false_positive", { error: null, ok: true, warning: "исключения не подтверждены" } as never).kind, "warning");
 });
 
-test("«Откуда запросы»: адреса клиентов со ссылками на карточку IP и журнал, «ещё N», цели из цепочки", async () => {
+test("карточка не ждёт выборку журнала: блок адресов — под Suspense с заглушкой", async () => {
+  let release!: () => void;
+  mocks.queries.incidentGroupBy = () => new Promise((r) => { release = () => r("actor.name"); });
+  const markup = html(await card({ params: Promise.resolve({ id: "INC-7" }) }), "/incidents/INC-7");
+  assert.match(markup, /Откуда запросы: загрузка/);
+  assert.match(stripTags(markup), /Завершить инцидент/);
+  release();
+});
+
+test("«Откуда запросы»: группировка по субъекту — адреса со ссылками на карточку IP и журнал, «ещё N», цели из событий", async () => {
   const scopes: unknown[] = [];
+  mocks.queries.incidentGroupBy = async () => "actor.name,node";
   mocks.queries.incidentRequestSources = async (scope) => {
     scopes.push(scope);
-    return { rows: [{ ip: "78.140.245.78", n: 5902 }, { ip: "203.0.113.9", n: 3 }], ips: 3, events: 5906 };
+    return {
+      rows: [{ ip: "78.140.245.78", n: 5902 }, { ip: "2001:DB8::5", n: 3 }, { ip: "not-an-ip", n: 1 }], ips: 4,
+      targets: [{ target: "cctv.gateway.example/api/profiles", n: 99 }, { target: "CkAzZTkwNDYz", n: 5 }], targetCount: 170, events: 5906,
+    };
   };
   const markup = await render();
   const text = stripTags(markup);
+  const plain = markup.replace(/&amp;/g, "&");
   assert.equal(scopes.length, 1);
-  assert.equal((scopes[0] as { by: string; value: string }).by, "actor");
-  assert.match(text, /Откуда запросы/);
+  assert.equal((scopes[0] as { kind: string }).kind, "actor_node");
+  assert.match(text, /события субъекта на узле/);
   assert.match(markup, /href="\/network\?ip=78\.140\.245\.78"/);
-  assert.match(markup.replace(/&amp;/g, "&"), /href="\/events\?source=proxy\.netbird&from=[^"]*&q=clientip%3A78\.140\.245\.78"/);
+  // Адрес в канонической форме; не-адрес — текстом, без ссылок.
+  assert.match(markup, /href="\/network\?ip=2001%3Adb8%3A%3A5"/);
+  assert.doesNotMatch(markup, /ip=not-an-ip/);
+  assert.match(text, /not-an-ip/);
+  assert.match(plain, /href="\/events\?source=proxy\.netbird&from=[^"]*&q=actor%3ACkAzZTkwNDYz\+node%3Acctv\.gateway\.example\+clientip%3A78\.140\.245\.78"/);
   assert.match(text, /5 902 событи/);
-  assert.match(text, /ещё 1 адрес/);
-  assert.match(text, /Куда запросы/);
-  assert.match(text, /cctv\.gateway\.example\/api\/profiles ×2/);
+  assert.match(text, /ещё 1 адрес · все события этой выборки в журнале/);
+  assert.match(text, /Цели запросов/);
+  assert.match(text, /cctv\.gateway\.example\/api\/profiles 99 событий/);
+  assert.match(text, /ещё 168 целей/);
+  assert.doesNotMatch(text, /CkAzZTkwNDYz 5 событий/, "цель, равная субъекту, не показывается");
 });
 
-test("субъект — адрес: показан без запроса к журналу; сбой выборки — не молча", async () => {
-  let called = 0;
-  mocks.queries.incidentRequestSources = async () => { called++; return { rows: [], ips: 0, events: 0 }; };
-  mocks.queries.incidentGet = async () => ({ ...incident, actor_name: "198.51.100.4" });
-  const markup = await render();
-  assert.equal(called, 0);
-  assert.match(markup, /href="\/network\?ip=198\.51\.100\.4"/);
-  assert.match(stripTags(markup), /субъект инцидента/);
+test("адрес-цель (group_by dst.ip) — подписан как цель, а не «субъект-клиент»; без группировки — «нельзя определить»", async () => {
+  mocks.queries.incidentGet = async () => ({ ...incident, rule_id: "custom-dst", actor_name: "198.51.100.4" });
+  mocks.queries.incidentGroupBy = async () => "dst.ip";
+  const scopes: { kind: string }[] = [];
+  mocks.queries.incidentRequestSources = async (scope) => { scopes.push(scope); return { rows: [{ ip: "203.0.113.9", n: 4 }], ips: 1, targets: [], targetCount: 0, events: 4 }; };
+  const text = stripTags(await render());
+  assert.equal(scopes[0].kind, "target");
+  assert.match(text, /кто обращался к адресу-цели/);
+  assert.match(text, /Цель: 198\.51\.100\.4/);
+  assert.doesNotMatch(text, /субъект инцидента/);
 
-  mocks.queries.incidentGet = async () => ({ ...incident });
+  mocks.queries.incidentGroupBy = async () => "";
+  let called = 0;
+  mocks.queries.incidentRequestSources = async () => { called++; return { rows: [], ips: 0, targets: [], targetCount: 0, events: 0 }; };
+  assert.match(stripTags(await render()), /Нельзя определить: группировка правила не записана/);
+  assert.equal(called, 0, "без надёжной группировки журнал не запрашивается");
+});
+
+test("сбой выборки — не молча", async () => {
+  mocks.queries.incidentGroupBy = async () => "actor.name";
   mocks.queries.incidentRequestSources = async () => { throw new Error("timeout"); };
-  const failed = stripTags(await render());
-  assert.match(failed, /Адреса клиентов временно недоступны/);
-  assert.match(failed, /Не удалось загрузить:.*адреса клиентов/);
+  assert.match(stripTags(await render()), /Адреса клиентов временно недоступны/);
 });

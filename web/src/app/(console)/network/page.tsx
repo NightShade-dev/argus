@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import Link from "@/components/console/link";
 import { ArrowUpRight, ChevronDown, RotateCcw, Search, SearchX, Tags } from "lucide-react";
 import { Copyable } from "@/components/console/copyable";
@@ -13,7 +14,8 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { requirePageSession } from "@/lib/auth";
-import { safeQuery } from "@/lib/clickhouse";
+import { cacheNow, safeQuery } from "@/lib/clickhouse";
+import { StatRowSkeleton, TableSkeleton } from "@/components/console/skeletons";
 import { ipComments, ipIncidents, ipProfile, ipMarks, recentIpMarks, IP_INCIDENTS_SHOWN } from "@/lib/ip-profiles";
 import { getPerson } from "@/lib/actors";
 import { LevelBadge, StatusBadge } from "@/components/console/incident-badges";
@@ -193,8 +195,9 @@ async function Recent({ f, term }: { f: NetworkFilters; term: string }) {
   );
 }
 
-async function Traffic({ f, readMarks }: { f: NetworkFilters; readMarks: boolean }) {
-  const r = await safeQuery(() => networkTraffic(f));
+async function Traffic({ f, readMarks, cacheScope }: { f: NetworkFilters; readMarks: boolean; cacheScope: string }) {
+  // Окно — от начала кванта кэша: повторный заход в пределах кванта не идёт в ClickHouse.
+  const r = await safeQuery(() => networkTraffic(f, { now: cacheNow(), cacheScope }));
   if (!r.ok) return <StorageUnavailable reason={r.error} />;
   const { counts, services, addresses } = r.data;
   if (!Number(counts.total)) return (
@@ -232,7 +235,10 @@ export default async function NetworkPage({ searchParams }: PageProps<"/network"
       <Filters f={f} rawIp={rawIp} key={f.errorField === "ip" ? rawIp : networkHref(f)} />
       {!f.error && <>
         {readMarks && (f.ip ? <Profile ip={f.ip} admin={session.role === "admin"} range={f.range} /> : <Recent f={f} term={term} />)}
-        <Traffic f={f} readMarks={readMarks} />
+        {/* Карточка и пометки видны сразу; счётчики трафика догружаются своей частью. */}
+        <Suspense fallback={<><StatRowSkeleton /><TableSkeleton label="Сервисы" rows={4} /></>}>
+          <Traffic f={f} readMarks={readMarks} cacheScope={`console:${session.role}`} />
+        </Suspense>
       </>}
     </div>
   );

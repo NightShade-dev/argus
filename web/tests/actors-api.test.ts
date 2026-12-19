@@ -8,6 +8,7 @@ import fs from "node:fs";
 import { summaryRows } from "./_summary-mock";
 import { installNextMocks, loadAuth } from "./_next-mock";
 import { classifyEvent } from "../src/lib/shared/actors";
+import { chTs } from "../src/lib/shared/log-query";
 
 const auth = loadAuth();
 const mocks = installNextMocks();
@@ -300,11 +301,15 @@ test("токен сессии разбора: только субъект сво
   assert.equal(tl.params.get("param_bn0"), "runner-07");
   assert.ok(tl.params.get("param_from")! >= "2026-09-12 04:01", `окно не раньше first_ts − 30 дней: ${tl.params.get("param_from")}`);
   // Привязка и окно — на все части отчёта, не только таймлайн.
-  for (const marker of ["ARRAY JOIN [('class'"]) {
+  // Сводка и гистограмма читают строки субъекта (actorHourlyInput): начало окна — в
+  // точном часе (ri_from) или в часах свёртка/events (ri_rf, ri_uf — секунды/мс).
+  const windowStart = (p: URLSearchParams) => p.get("param_ri_from")
+    ?? chTs(p.get("param_ri_uf") ? Number(p.get("param_ri_uf")) : Number(p.get("param_ri_rf")) * 1000);
+  for (const marker of ["ARRAY JOIN [('class'", "GROUP BY h, section"]) {
     const q = calls.slice(from).find((c) => c.sql.includes(marker))!;
     assert.ok(q, marker);
     assert.match(q.sql, bound, `${marker}: привязка строк`);
-    assert.ok(q.params.get("param_from")! >= "2026-09-12 04:01", `${marker}: окно области`);
+    assert.ok(windowStart(q.params) >= "2026-09-12 04:01", `${marker}: окно области`);
   }
   assert.deepEqual(body.incidents.map((i: { id: string }) => i.id), ["INC-7"], "только свой инцидент и связанные (INC-8 того же субъекта — нет)");
   const incQ = calls.slice(from).find((c) => c.sql.includes("FROM incidents_current WHERE ("))!;
@@ -400,7 +405,7 @@ test("список персон: один проход по ключам стр�
   assert.match(ev.sql, /transform\(lowerUTF8\(actor_name\), \{ap_k1:Array\(String\)\}/, "поиск по ключу строки");
   assert.ok((ev.params.get("param_ap_k1") ?? "").includes("'project_7_bot'"), "значения алиасов — массивом-параметром");
   // Предфильтр в WHERE: без него поиск шёл бы по всему окну (100+ млн строк за 7 суток).
-  assert.match(ev.sql, /WITH hasAny\(\[actor_name, lowerUTF8\(actor_name\), src_ip, lowerUTF8\(node\)\], \{pf_keys:Array\(String\)\}\)/, "мало значений — предфильтр по индексу ключей алиасов");
+  assert.match(ev.sql, /AND hasAny\(\[actor_name, lowerUTF8\(actor_name\), src_ip, lowerUTF8\(node\)\], \{pf_keys:Array\(String\)\}\)/, "мало значений — предфильтр по индексу ключей алиасов");
   const allVals = [...ev.params.entries()].map(([, v]) => v).join(" ");
   assert.ok(allVals.includes("'project_7_bot'"));
   assert.ok(!allVals.includes("held_bot"), "удержанный алиас не фильтрует и не считается");
@@ -422,7 +427,8 @@ test("большой архив без проекции: смежные сутк
     if (sql.includes("FROM system.parts")) return rows([{ raw_rows: "1000000000" }]);
     if (sql.includes("GROUP BY hits")) {
       const params = new URL(String(input)).searchParams;
-      windows.push([params.get("param_from")!, params.get("param_to")!]);
+      // Свёртка нет (rollup_state пуст) — полные часы партии из events: ri_uf/ri_ut, мс.
+      windows.push([chTs(Number(params.get("param_ri_uf"))), chTs(Number(params.get("param_ri_ut")))]);
       if (windows.length === 2) return new Response("Code: 241. DB::Exception: Memory limit exceeded", { status: 500 });
       return rows([{ p: 1, n: 2, last_ts: windows.at(-1)![0] }]);
     }

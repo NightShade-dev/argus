@@ -6,7 +6,7 @@ import { after, before, test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { ch, liveSkip as skip, migrationStatements, serializeLiveFile } from "./_ch-live";
-import { aliasPredicate, parseAliasInput, rangeWindow, type Alias, type AliasKind } from "../src/lib/shared/actors";
+import { aliasPredicate, parseAliasInput, rangeWindow, type Alias, type AliasKind, SECTION_SQL } from "../src/lib/shared/actors";
 import { chTs } from "../src/lib/shared/log-query";
 
 serializeLiveFile({ before, after });
@@ -168,7 +168,8 @@ test("PR #70: count/last, границы [from,to), виды, удаления �
       const list = await actors().listPersons("7d", now);
       const queries = requests.slice(start).filter((request) => /\bFROM events\b/.test(request.sql));
       assert.equal(queries.length, 1, "события всех персон читаются одним запросом");
-      assert.ok(queries[0].sql.length < 3000);
+      // Длина без SECTION_SQL (раздел строки источника — константа) не растёт с алиасами.
+      assert.ok(queries[0].sql.replaceAll(SECTION_SQL, "").length < 6000);
       if (count === 32) assert.match(queries[0].sql, /hasAny\(/);
       else { assert.doesNotMatch(queries[0].sql, /hasAny\(/); assert.match(queries[0].sql, / IN \{pf_in\d:Array\(String\)\}/); }
       assert.ok(!queries[0].sql.includes(literal), "значение не становится SQL");

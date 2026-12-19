@@ -7,6 +7,7 @@ import { beforeEach, test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { installNextMocks, loadAuth } from "./_next-mock";
 import { html } from "./_render";
+import { activityWindow } from "./_actor-window";
 
 const mocks = installNextMocks();
 const auth = loadAuth();
@@ -69,8 +70,7 @@ test("субъекты: period=30d задаёт 30 дней активности
   await actors.default(props({ period: "30d" }));
   const activity = sent.find((q) => q.sql.includes("FROM events") && q.sql.includes("GROUP BY hits"));
   assert.ok(activity, "должен выполняться реальный запрос активности списка");
-  const from = activity.params.get("param_from");
-  const to = activity.params.get("param_to");
+  const [from, to] = activityWindow(activity.params);
   assert.ok(from && to);
   const ms = (v: string) => Date.parse(v.replace(" ", "T") + "Z");
   assert.equal(ms(to) - ms(from), 30 * 86_400_000,

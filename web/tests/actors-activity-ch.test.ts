@@ -13,12 +13,13 @@ import { randomBytes } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { MIGRATIONS_DIR, ch, liveSkip as skip, migrationStatements, serializeLiveFile } from "./_ch-live";
 import { chTs } from "../src/lib/shared/log-query";
-import { aliasPredicate, aliasPrefilter, clampWindow, rangeWindow, type Alias } from "../src/lib/shared/actors";
+import { aliasPredicate, aliasPrefilter, clampWindow, rangeWindow, SECTION_SQL, type Alias } from "../src/lib/shared/actors";
 
 serializeLiveFile({ before, after });
 
 /* eslint-disable @typescript-eslint/no-require-imports -- ClickHouse env установлен _ch-live до загрузки actors */
 const actors = () => require("../src/lib/actors") as typeof import("../src/lib/actors");
+const rollup = () => require("../src/lib/actor-rollup") as typeof import("../src/lib/actor-rollup");
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 const DAY = 86_400_000;
@@ -96,10 +97,13 @@ test("listPersons: 200+ алиасов и 100 персон — один прох
     const q = captured[0];
     // OR — только между IN по колонкам (не больше четырёх), не по алиасам; при сотнях
     // значений hasAny не ставится: он сравнивал бы каждую строку с каждым значением.
-    assert.ok((q.sql.match(/ OR /g) ?? []).length <= 3, "без OR по алиасам");
+    // OR внутри SECTION_SQL (раздел строки источника) — константа, не ветки по алиасам;
+    // остальные — IN по колонкам в events (до трёх) и (slot, key) в свёртке (до трёх).
+    const own = q.sql.replaceAll(SECTION_SQL, "");
+    assert.ok((own.match(/ OR /g) ?? []).length <= 6, "без OR по алиасам");
     assert.ok(!q.sql.includes("hasAny("), "больше PREFILTER_INDEX_MAX значений — не hasAny");
     assert.match(q.sql, /lowerUTF8\(actor_name\) IN \{pf_in\d:Array\(String\)\}/, "предфильтр — IN по колонке вида алиаса");
-    assert.ok(q.sql.length < 3000, `размер SQL не зависит от числа алиасов: ${q.sql.length}`);
+    assert.ok(own.length < 6000, `размер SQL не зависит от числа алиасов: ${own.length}`);
 
     // Эталон — прежний предикат по каждой персоне.
     const aliasesOf = (person: string): Alias[] => aliasRows.filter((r) => r.person_id === person).map((r) => ({
@@ -143,10 +147,24 @@ test("listPersons: 200+ алиасов и 100 персон — один прох
     assert.deepEqual({ ...row, sources: row.sources.sort() }, {
       actor_name: "ownerless", count: 4, first_ts: at(start), last_ts: at(end - 1), sources: ["a", "b"],
     });
-    for (const query of [q, captured.at(-1)!]) {
-      const plan = await ch().chQuery<{ explain: string }>(`EXPLAIN ${query.sql}`, query.params);
-      assert.match(plan.map((r) => r.explain).join("\n"), /p_actor_hour/, "полные часы читаются из проекции");
-    }
+
+    // Тот же список, когда прошлое заполнено (rollup_state.backfill_from): полные часы — из
+    // свёртка 0046, края окна и смены алиасов внутри часа — из events. Счётчики и последние
+    // метки совпадают со списком по одним events, а запрос читает свёрток по ключу.
+    await ch().chCommand("INSERT INTO rollup_state (name, key, at) VALUES ('events_actor_hourly', 'backfill_from', toDateTime64(0, 3, 'UTC'))");
+    rollup().resetRollupState();
+    const before = captured.length;
+    const viaRollup = await actors().listPersons("7d", now);
+    assert.deepEqual(viaRollup, list, "свёрток даёт те же события и последние метки");
+    const rq = captured.slice(before).find((c) => c.sql.includes("GROUP BY hits"))!;
+    assert.match(rq.sql, /FROM events_actor_hourly/);
+    assert.match(rq.sql, /slot = 2 AND key IN \{rl_k2:Array\(String\)\}/, "свёрток — (slot, key) по первичному ключу");
+    assert.ok((rq.sql.replaceAll(SECTION_SQL, "").match(/ OR /g) ?? []).length <= 7, "и со свёртком без OR по алиасам");
+    const rplan = (await ch().chQuery<{ explain: string }>(`EXPLAIN indexes = 1 ${rq.sql}`, rq.params)).map((r) => r.explain).join("\n");
+    assert.match(rplan, /ReadFromMergeTree \([^)]*events_actor_hourly\)[\s\S]*?PrimaryKey[\s\S]*?Keys:[\s\S]*?slot/, `свёрток читается по первичному ключу:\n${rplan}`);
+    const unboundRollup = await actors().unboundSubjectsPage({ fromMs: start, toMs: end });
+    assert.deepEqual(unboundRollup.rows.map((r) => ({ ...r, sources: r.sources.sort() })), unbound.rows.map((r) => ({ ...r, sources: r.sources.sort() })), "учётки без владельца — те же");
+    rollup().resetRollupState();
 
     // Отсечения по idx_actor_keys при сотнях значений нет: у bloom_filter(0.01) группа
     // гранул «может содержать» хотя бы одно из n значений с вероятностью 1 − 0,99ⁿ

@@ -5,15 +5,16 @@ import "server-only";
 // по updated_at, deleted = 0), срез событий по алиасам с учётом интервалов
 // действия, инциденты субъекта, резолв сырого значения в персону. Все
 // значения — только параметрами, окно по ts обязательно и не шире 30 дней.
-import { ClickHouseError, chCommand, chQuery as chQueryRaw, safeQuery } from "./clickhouse";
+import { ClickHouseError, chCommand, chQuery as chQueryRaw, chQueryCached, safeQuery } from "./clickhouse";
+import { actorHourlyInput, rollupCoverage } from "./actor-rollup";
 import { SEARCH_SETTINGS } from "./search";
 import { chTs, LOG_COLUMNS, toLogItem, type LogItem } from "./shared/log-query";
 import type { TriageBinding } from "./shared/triage";
 import { buildTrace, TRACE_BUCKET_SEC, TRACE_NETWORK_TOP, TRACE_ROWS_MAX, type ActorTrace, type TraceRow } from "./shared/actor-trace";
 import {
-  activityPlan, formEncodedBytes,
-  ACTOR_KEYS_EXPR, ACTOR_KINDS, activeAliases, aliasColumn, aliasColumnExpr, aliasInterval, aliasPredicate, aliasPrefilter, aliasActiveAt, aliasMatches, aliasKey, ambiguousAliases, bucketEvents, canonicalIp, canonicalPhone, chStringArray, clampWindow, SECTION_LABELS, SECTION_SQL, SECTIONS, CONFIRMED_NOTE_PREFIX, HOLD_CONFIDENCE, HOLD_NOTE_PREFIX, isAliasKind, isHeld, LOWERCASE_KINDS, normalizeAliasValue, rangeWindow, resolveStatus,
-  type ActorIncident, type ActorRange, type ActorReport, type Alias, type AliasInput, type ClassCount, type IpStat, type NodeStat, type Person, type PersonInput, type ResolveMatch, type ResolveStatus, type SourceCoverage, type Window,
+  activityPlan, activeHours, formEncodedBytes, recentFromMs, rollupLookup,
+  ACTOR_KEYS_EXPR, ACTOR_KINDS, activeAliases, aliasColumnExpr, aliasInterval, aliasPredicate, aliasPrefilter, aliasActiveAt, aliasMatches, aliasKey, ambiguousAliases, bucketEvents, canonicalIp, canonicalPhone, chStringArray, clampWindow, SECTION_LABELS, SECTION_SQL, SECTIONS, CONFIRMED_NOTE_PREFIX, HOLD_CONFIDENCE, HOLD_NOTE_PREFIX, isAliasKind, isHeld, LOWERCASE_KINDS, normalizeAliasValue, rangeWindow, resolveStatus,
+  type ActorIncident, type ActorRange, type HourCount, type ActorReport, type Alias, type AliasInput, type ClassCount, type IpStat, type NodeStat, type Person, type PersonInput, type ResolveMatch, type ResolveStatus, type SourceCoverage, type Window,
 } from "./shared/actors";
 
 const chQuery = <T,>(sql: string, params: Record<string, string | number> = {}): Promise<T[]> => chQueryRaw<T>(sql, params, SEARCH_SETTINGS);
@@ -111,51 +112,40 @@ const PERSONS_PER_QUERY = 100;
 /** SQL одного запроса инцидентов не длиннее стольких байт (текст SQL — ASCII). */
 const INCIDENT_SQL_MAX = 64 * 1024;
 
-// Проекция 0041 хранит count/min/max по ключам субъектов и часу. Внутри
-// полного часа достаточно последней метки, если владелец каждого ключа
-// постоянен. Неполные часы и смены владельца читаем с точностью DateTime64(3).
-function actorEventRows(w: Window, keys: string[], filter: string, boundaries: Iterable<number>) {
-  const hourMs = 3_600_000;
-  const hour = "intDiv(toUnixTimestamp64Milli(ts), 3600000)";
-  const rawHours = new Set<number>();
-  let changesWithinWindow = false;
-  for (const ms of [w.fromMs, ...boundaries, w.toMs]) {
-    if (w.fromMs < ms && ms < w.toMs) changesWithinWindow = true;
-    if (ms >= w.fromMs && ms <= w.toMs && ms % hourMs !== 0) rawHours.add(Math.floor(ms / hourMs));
-  }
-  const keyList = keys.join(", ");
-  const from = "parseDateTime64BestEffort({from:String}, 3, 'UTC')";
-  const to = "parseDateTime64BestEffort({to:String}, 3, 'UTC')";
-  const params = {
-    from: chTs(w.fromMs), to: chTs(w.toMs), firstHour: Math.floor(w.fromMs / hourMs),
-    lastHour: Math.ceil(w.toMs / hourMs), rawHours: `[${[...rawHours].join(",")}]`,
-  };
-  const selects: string[] = [];
-  if (params.lastHour - params.firstHour > rawHours.size) {
-    selects.push(`SELECT ${keyList}, countIf(ts = ts) AS weight, min(ts) AS first_seen, max(ts) AS last_seen
-      FROM events WHERE event_hour >= {firstHour:Int64} AND event_hour < {lastHour:Int64}
-      AND event_hour NOT IN {rawHours:Array(Int64)} AND candidate GROUP BY ${changesWithinWindow ? "event_hour, " : ""}${keyList}`);
-  }
-  if (rawHours.size || !selects.length) {
-    selects.push(`SELECT ${keyList}, toUInt64(1) AS weight, ts AS first_seen, ts AS last_seen
-      FROM events WHERE ts >= ${from} AND ts < ${to} AND event_hour IN {rawHours:Array(Int64)} AND candidate`);
-  }
-  return { sql: `WITH ${filter} AS candidate, ${hour} AS event_hour ${selects.join(" UNION ALL ")}`, params };
-}
-
 const DAY_MS = 86_400_000;
 
-/** Пока старые части ещё без p_actor_hour, недельный запрос может читать
- * миллиард событий. Оцениваем верхнюю границу по метаданным активных частей.
- * Для большого архива запрашиваем сутки за раз. */
-async function activityBatchMs(w: Window): Promise<number> {
+/** Запрос паспорта: с областью кэша — через короткий кэш (clickhouse.ts), без неё — напрямую. */
+function q<T>(sql: string, params: Record<string, string | number>, scope: string | undefined): Promise<T[]> {
+  return scope ? chQueryCached<T>(sql, params, SEARCH_SETTINGS, { scope }) : chQuery<T>(sql, params);
+}
+
+/** Где кэшировать: область видимости смотрящего (роль консоли, сессия разбора). Без неё
+ *  результаты не кэшируются — общий кэш включает только вызывающий, знающий, кто смотрит. */
+export type CacheOptions = { cacheScope?: string };
+
+/** Часы, ещё не покрытые свёртком (до заполнения прошлого), читаются из events с
+ * группировкой по часу. Больше суток таких часов в большом архиве — сутками за запрос:
+ * недельный запрос иначе читал бы миллиард событий. Верхняя граница — по метаданным
+ * активных частей events. */
+async function activityBatchMs(w: Window, cover: number | null): Promise<number> {
   const duration = w.toMs - w.fromMs;
-  if (duration <= DAY_MS) return DAY_MS;
+  const uncovered = cover === null ? duration : Math.max(0, Math.min(w.toMs, cover) - w.fromMs);
+  if (uncovered <= DAY_MS) return duration;
   const [parts] = await chQuery<{ raw_rows: string | number }>(
-    `SELECT sum(rows) AS raw_rows FROM system.parts WHERE database = currentDatabase()
-     AND table = 'events' AND active AND NOT has(projections, 'p_actor_hour')`,
+    `SELECT sum(rows) AS raw_rows FROM system.parts WHERE database = currentDatabase() AND table = 'events' AND active`,
   );
   return Number(parts?.raw_rows) > 100_000_000 ? DAY_MS : duration;
+}
+
+/** Границы интервалов действия алиасов внутри окна: часы с ними читаются из events точно. */
+function aliasBoundaries(aliases: Alias[], w: Window, into = new Set<number>()): Set<number> {
+  for (const a of aliases) {
+    const interval = aliasInterval(a, w);
+    if (!interval || isHeld(a)) continue;
+    into.add(interval.fromMs);
+    into.add(interval.toMs);
+  }
+  return into;
 }
 
 /**
@@ -167,7 +157,7 @@ async function activityBatchMs(w: Window): Promise<number> {
  * партиями по PERSONS_PER_QUERY персон (incidents_current невелик).
  */
 /** Сводка персон за период: ключ пресета или точное окно (не шире 30 дней — clampWindow). */
-export async function listPersons(range: ActorRange | Window, now = Date.now()): Promise<PersonSummary[]> {
+export async function listPersons(range: ActorRange | Window, now = Date.now(), opts: CacheOptions = {}): Promise<PersonSummary[]> {
   const w = clampWindow(typeof range === "string" ? rangeWindow(range, now) : range);
   const [persons, aliases] = await Promise.all([
     chQuery<PersonRow>(`${PERSONS_LATEST} ORDER BY display, person_id LIMIT 5000`),
@@ -181,38 +171,33 @@ export async function listPersons(range: ActorRange | Window, now = Date.now()):
   }
   const events = new Map<string, { events: number; last_ts: string | null }>();
   const incidents = new Map<string, number>();
-  const plan = activityPlan(persons.map((p) => ({ id: p.person_id, aliases: byPerson.get(p.person_id) ?? [] })), w);
+  // at — время строки источника actorHourlyInput: ts в точных часах, начало часа в остальных.
+  const plan = activityPlan(persons.map((p) => ({ id: p.person_id, aliases: byPerson.get(p.person_id) ?? [] })), w, "ap_", "at");
   const eventsQuery = plan.persons.length ? (async () => {
     // Предфильтр: до PREFILTER_INDEX_MAX значений — hasAny по idx_actor_keys, больше — IN.
+    // В свёртке — (slot, key) по первичному ключу.
     const candidates: Alias[] = [];
-    const boundaries = new Set<number>();
-    for (const p of persons) {
-      for (const a of byPerson.get(p.person_id) ?? []) {
-        const interval = aliasInterval(a, w);
-        if (!interval || isHeld(a)) continue;
-        candidates.push(a);
-        boundaries.add(interval.fromMs);
-        boundaries.add(interval.toMs);
-      }
-    }
+    for (const p of persons) candidates.push(...(byPerson.get(p.person_id) ?? []).filter((a) => !isHeld(a) && aliasInterval(a, w)));
+    const boundaries = aliasBoundaries(candidates, w);
     const pf = aliasPrefilter(candidates);
-    const keys = new Set(candidates.map((a) => aliasColumn(a.kind)));
+    const lookup = rollupLookup(candidates);
+    const cover = await rollupCoverage("events_actor_hourly");
     const readActivity = (slice: Window) => {
-      const input = actorEventRows(slice, [...keys], pf.sql, boundaries);
+      const input = actorHourlyInput({ window: slice, boundaries, coverFromMs: cover, lookup, eventsFilter: pf });
       // Внутренний GROUP BY — по набору классов (наборов бывает больше, чем персон: 300 uid ×
       // 300 узлов дают 90 000), внешний раскрывает наборы в персоны (plan.who) и сводит до
       // персон: строк в ответе не больше, чем персон, и предел max_result_rows с break
       // (действует только на итог) обрезать их не может.
-      return chQuery<{ p: string | number; n: string | number; last_ts: string }>(
+      return q<{ p: string | number; n: string | number; last_ts: string }>(
         `SELECT p, sum(n) AS n, toString(max(last)) AS last_ts
-         FROM (SELECT hits, sum(weight) AS n, max(ts) AS last
-               FROM (SELECT last_seen AS ts, weight, ${plan.hits} AS hits FROM (${input.sql}))
+         FROM (SELECT hits, sum(weight) AS n, max(last_seen) AS last
+               FROM (SELECT weight, last_seen, ${plan.hits} AS hits FROM (${input.sql}))
                WHERE notEmpty(hits) GROUP BY hits)
          ARRAY JOIN ${plan.who} AS p GROUP BY p`,
-        { ...input.params, ...pf.params, ...plan.params },
+        { ...input.params, ...plan.params }, opts.cacheScope,
       );
     };
-    let step = await activityBatchMs(w);
+    let step = await activityBatchMs(w, cover);
     for (let fromMs = w.fromMs; fromMs < w.toMs;) {
       const toMs = Math.min(fromMs + step, w.toMs);
       let rows;
@@ -434,8 +419,8 @@ export type UnboundSubject = { actor_name: string; count: number; first_ts: stri
 /** Топ actor_name за период без действующего (на момент последней активности) субъектного алиаса. */
 // Системные субъекты (actor_kind system: телеметрия самого ARGUS, сторожа) людям не
 // принадлежат и в список не попадают; сервисные учётки остаются — их заводят персонами вида service.
-export async function unboundSubjects(range: ActorRange | Window, limit = 30, now = Date.now()): Promise<UnboundSubject[]> {
-  return (await unboundSubjectsPage(range, limit, now)).rows;
+export async function unboundSubjects(range: ActorRange | Window, limit = 30, now = Date.now(), opts: CacheOptions = {}): Promise<UnboundSubject[]> {
+  return (await unboundSubjectsPage(range, limit, now, opts)).rows;
 }
 
 /**
@@ -443,16 +428,20 @@ export async function unboundSubjects(range: ActorRange | Window, limit = 30, no
  * больше, чем показано (нашлось больше limit или исчерпан пул кандидатов из
  * топа по числу событий). Итог тогда — нижняя граница, а не точное число.
  */
-export async function unboundSubjectsPage(range: ActorRange | Window, limit = 30, now = Date.now()): Promise<{ rows: UnboundSubject[]; more: boolean }> {
+export async function unboundSubjectsPage(range: ActorRange | Window, limit = 30, now = Date.now(), opts: CacheOptions = {}): Promise<{ rows: UnboundSubject[]; more: boolean }> {
   const w = clampWindow(typeof range === "string" ? rangeWindow(range, now) : range);
   const pool = Math.max(limit * 3, 30);
-  const input = actorEventRows(w, ["actor_name", "source"], "actor_name != '' AND actor_kind != 'system'", []);
+  // Слот 1 свёртка — непустой actor_name как есть: каждый набор измерений там один раз.
+  const input = actorHourlyInput({
+    window: w, coverFromMs: await rollupCoverage("events_actor_hourly"),
+    lookup: { sql: "slot = 1", params: {} }, eventsFilter: { sql: "actor_name != ''", params: {} }, rowFilter: "actor_kind != 'system'",
+  });
   const [top, aliases] = await Promise.all([
-    chQuery<{ actor_name: string; count: string | number; first_ts: string; last_ts: string; sources: string[] }>(
+    q<{ actor_name: string; count: string | number; first_ts: string; last_ts: string; sources: string[] }>(
       `SELECT actor_name, sum(weight) AS count, toString(min(first_seen)) AS first_ts, toString(max(last_seen)) AS last_ts, groupUniqArray(5)(source) AS sources
        FROM (${input.sql})
        GROUP BY actor_name ORDER BY count DESC LIMIT {limit:UInt32}`,
-      { ...input.params, limit: pool },
+      { ...input.params, limit: pool }, opts.cacheScope,
     ),
     allAliases(),
   ]);
@@ -482,7 +471,7 @@ export type ReportOptions = {
   /** false — не запрашивать выборки по разделам (sections — раскладка таймлайна,
    *  sections_skipped: true). По умолчанию — запрашивать (API, экспорт). */
   sections?: boolean;
-};
+} & CacheOptions;
 
 /** Сводка паспорта: классы источников, узлы, адреса, покрытие источников. */
 export type SummaryAggregates = { classes: ClassCount[]; nodes: NodeStat[]; ips: IpStat[]; sources: SourceCoverage[] };
@@ -491,37 +480,51 @@ const EMPTY_SUMMARY: SummaryAggregates = { classes: [], nodes: [], ips: [], sour
 /** Пределы частей сводки (как у прежних отдельных запросов); классов — все. */
 const SUMMARY_LIMITS = { node: 50, ip: 50, source: 100 } as const;
 
+/** Строки событий субъекта за окно (форма actorHourlyInput) с точным предикатом по
+ *  алиасам и, у сессии разбора, привязкой — общий источник сводки и гистограммы. */
+export type SubjectRows = { sql: string; params: Record<string, string | number> };
+
+export async function subjectRows(aliases: Alias[], w: Window, bind?: TriageBinding): Promise<SubjectRows> {
+  const input = actorHourlyInput({
+    window: w, boundaries: aliasBoundaries(aliases, w), coverFromMs: await rollupCoverage("events_actor_hourly"),
+    lookup: rollupLookup(aliases), eventsFilter: aliasPrefilter(aliases),
+  });
+  const pred = aliasPredicate(aliases, w, "h_", "at");
+  const params: Record<string, string | number> = { ...input.params, ...pred.params };
+  const bindSql = bind ? ` AND ${bindPredicate(bind, params)}` : "";
+  return { sql: `SELECT * FROM (${input.sql}) WHERE ${pred.sql}${bindSql}`, params };
+}
+
 /**
- * Четыре агрегата сводки одним проходом по events: раньше это
- * были четыре запроса, и каждый читал всё окно субъекта заново. Результат —
- * тот же, что у прежних запросов: классы — все, узлы и адреса — топ-50 без
- * пустых, источники — топ-100; порядок — по убыванию числа событий (при
- * равенстве — по ключу, чтобы срез был стабильным).
+ * Четыре агрегата сводки одним проходом по строкам субъекта (subjectRows: свёрток по
+ * часам, края окна — из events). Результат — тот же, что у прежних запросов по events:
+ * классы — все, узлы и адреса — топ-50 без пустых, источники — топ-100; порядок — по
+ * убыванию числа событий (при равенстве — по ключу, чтобы срез был стабильным).
  * Каждая строка размножается ARRAY JOIN в четыре ключа (класс, узел, адрес,
  * источник+класс) и агрегируется одним GROUP BY: чтение одно. Топ-N частей —
  * groupArraySorted(N) (частичная сортировка с ограниченной памятью), а не
  * row_number() по всем группам: оконная сортировка в 24.8 идёт без limit. GROUPING SETS
  * не взят: на 24.8 раз из нескольких прогонов grouping() терял класс в сводке.
  */
-export async function summaryAggregates(where: string, params: Record<string, string | number>): Promise<SummaryAggregates> {
+export async function summaryAggregates(rows: SubjectRows, opts: CacheOptions = {}): Promise<SummaryAggregates> {
   // Кортеж части: (−count, ключи…) — по нему groupArraySorted берёт топ-N без полной сортировки.
   type Part = [neg: string | number, source_class: string, node: string, src_ip: string, source: string, count: string | number, first_ts: string, last_ts: string];
   type Row = { c: Part[]; n: Part[]; i: Part[]; s: Part[] };
-  const rows = await chQuery<Row>(
+  const res = await q<Row>(
     `SELECT groupArrayIf(r, k = 'class') AS c,
             groupArraySortedIf(${SUMMARY_LIMITS.node})(r, k = 'node' AND node != '') AS n,
             groupArraySortedIf(${SUMMARY_LIMITS.ip})(r, k = 'ip' AND src_ip != '') AS i,
             groupArraySortedIf(${SUMMARY_LIMITS.source})(r, k = 'source') AS s
      FROM (
        SELECT p.1 AS k, p.2 AS source, p.3 AS source_class, p.4 AS node, p.5 AS src_ip,
-              tuple(-toInt64(count()), source_class, node, src_ip, source, count(), toString(min(e_ts)), toString(max(e_ts))) AS r
-       FROM (SELECT ts AS e_ts, source AS e_src, source_class AS e_cls, node AS e_node, src_ip AS e_ip FROM events WHERE ${where})
+              tuple(-toInt64(sum(e_n)), source_class, node, src_ip, source, sum(e_n), toString(min(e_first)), toString(max(e_last))) AS r
+       FROM (SELECT weight AS e_n, first_seen AS e_first, last_seen AS e_last, source AS e_src, source_class AS e_cls, node AS e_node, src_ip AS e_ip FROM (${rows.sql}))
        ARRAY JOIN [('class', '', e_cls, '', ''), ('node', '', '', e_node, ''), ('ip', '', '', '', e_ip), ('source', e_src, e_cls, '', '')] AS p
        GROUP BY p
      )`,
-    params,
+    rows.params, opts.cacheScope,
   );
-  const row = rows[0] ?? { c: [], n: [], i: [], s: [] };
+  const row = res[0] ?? { c: [], n: [], i: [], s: [] };
   const byCount = (a: Part, b: Part) => Number(a[0]) - Number(b[0]) || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0);
   const out: SummaryAggregates = {
     classes: [...row.c].sort(byCount).map((r) => ({ source_class: r[1], count: Number(r[5]) })),
@@ -530,6 +533,15 @@ export async function summaryAggregates(where: string, params: Record<string, st
     sources: row.s.map((r) => ({ source: r[4], source_class: r[1], count: Number(r[5]), first_ts: r[6], last_ts: r[7] })),
   };
   return out;
+}
+
+/** Число событий субъекта по часам и разделам — для узкого окна сырых строк и часов трассы. */
+export async function subjectHistogram(rows: SubjectRows, opts: CacheOptions = {}): Promise<HourCount[]> {
+  const res = await q<{ h: string | number; section: string; n: string | number }>(
+    `SELECT toUnixTimestamp(hour) AS h, section, sum(weight) AS n FROM (${rows.sql}) GROUP BY h, section`,
+    rows.params, opts.cacheScope,
+  );
+  return res.map((r) => ({ hourMs: Number(r.h) * 1000, section: r.section, n: Number(r.n) }));
 }
 
 function bindPredicate(bind: TriageBinding, params: Record<string, string | number>): string {
@@ -581,23 +593,34 @@ export async function actorReport(person: Person, aliases: Alias[], range: Actor
   }
   const tlParams: Record<string, string | number> = { ...params, limit };
 
+  // Сводка и гистограмма — по строкам субъекта (свёрток по часам). Гистограмма сужает
+  // окно сырых выборок до часов, где набираются последние limit событий: ORDER BY ts DESC
+  // LIMIT по всему окну читал все гранулы субъекта за период. Не прочиталась — всё окно.
+  const rowsP = subjectRows(aliases, w, opts.bind);
+  const histP = safeQuery(async () => subjectHistogram(await rowsP, opts));
+  const narrow = async (section?: string) => {
+    const hist = await histP;
+    return { ...tlParams, from: chTs(hist.ok ? recentFromMs(hist.data, limit, w, section) : w.fromMs) };
+  };
+  const recent = (where: string, p: Record<string, string | number>) =>
+    q<Record<string, unknown>>(`SELECT ${LOG_COLUMNS} FROM events WHERE ${where} ORDER BY ts DESC LIMIT {limit:UInt32}`, p, opts.cacheScope);
+
   // Разделы — своей выборкой каждый: в общей ленте частый раздел вытеснял бы остальные.
   const shown = SECTIONS.filter((s) => s !== "other");
-  // Пять выборок по разделам — самые тяжёлые запросы паспорта; страница их не
-  // запрашивает, пока список не открыт явно (opts.sections === false).
+  // Пять выборок по разделам; страница их не запрашивает, пока список не открыт явно
+  // (opts.sections === false).
   const withSections = opts.sections !== false;
-  const secP = withSections ? Promise.all(shown.map((s) => safeQuery(() => chQuery<Record<string, unknown>>(
-    `SELECT ${LOG_COLUMNS} FROM events WHERE ${base} AND ${SECTION_SQL} = {section:String} ORDER BY ts DESC LIMIT {limit:UInt32}`,
-    { ...tlParams, section: s })))) : Promise.resolve(null);
+  const secP = withSections ? Promise.all(shown.map((s) => safeQuery(async () =>
+    recent(`${base} AND ${SECTION_SQL} = {section:String}`, { ...(await narrow(s)), section: s })))) : Promise.resolve(null);
   const [summary, incRows, tl, amb] = await Promise.all([
-    safeQuery(() => summaryAggregates(base, params)),
+    safeQuery(async () => summaryAggregates(await rowsP, opts)),
     // Алиасы created_s/first_s: одноимённый алиас затенял бы колонку в WHERE (String против DateTime).
     safeQuery(() => incParts.length === 0 ? Promise.resolve([]) : chQuery<IncidentRaw>(
       `SELECT incident_id AS id, level, status, rule_id, rule_title, toString(created_at) AS created_s, actor_name, toString(first_ts) AS first_s
        FROM incidents_current WHERE (${incParts.join(" OR ")})${incScope}
          AND created_at >= parseDateTimeBestEffort({from:String}) AND created_at < parseDateTimeBestEffort({to:String})
        ORDER BY created_at DESC LIMIT 200`, incParams)),
-    safeQuery(() => chQuery<Record<string, unknown>>(`SELECT ${LOG_COLUMNS} FROM events WHERE ${base} ORDER BY ts DESC LIMIT {limit:UInt32}`, tlParams)),
+    safeQuery(async () => recent(base, await narrow())),
     safeQuery(() => allAliases()),
   ]);
 
@@ -654,7 +677,7 @@ const TRACE_FAIL_SQL = `countIf(match(lowerUTF8(outcome), 'fail|deny|denied|erro
  * назначения на корзину и источник: NetFlow — основной объём событий и иначе
  * вытеснил бы всё остальное. Свежие корзины — первыми, потолок строк общий.
  */
-export async function actorTrace(aliases: Alias[], range: ActorRange, opts: { now?: number; window?: Window } = {}): Promise<ActorTrace> {
+export async function actorTrace(aliases: Alias[], range: ActorRange, opts: { now?: number; window?: Window } & CacheOptions = {}): Promise<ActorTrace> {
   const now = opts.now ?? Date.now();
   const w = clampWindow(opts.window ?? rangeWindow(range, now));
   const bucketSec = TRACE_BUCKET_SEC[range];
@@ -662,12 +685,21 @@ export async function actorTrace(aliases: Alias[], range: ActorRange, opts: { no
   const pf = aliasPrefilter(aliases);
   const params: Record<string, string | number> = { ...pred.params, ...pf.params, from: chTs(w.fromMs), to: chTs(w.toMs), b: bucketSec, cap: TRACE_ROWS_MAX, top: TRACE_NETWORK_TOP };
   const base = `ts >= parseDateTime64BestEffort({from:String}, 3, 'UTC') AND ts < parseDateTime64BestEffort({to:String}, 3, 'UTC') AND ${pf.sql} AND ${pred.sql}`;
+  // Только часы, где у субъекта есть события своей части (гистограмма по свёртку, тот же
+  // предикат): toStartOfHour(ts) IN … сужает чтение по первичному ключу. Остальные часы
+  // строк не дают, так что результат тот же. Гистограмма не прочиталась — всё окно.
+  const hist = await safeQuery(async () => subjectHistogram(await subjectRows(aliases, w), opts));
+  const hoursSql = (net: boolean) => {
+    if (!hist.ok) return "";
+    params[net ? "hn" : "ha"] = `[${activeHours(hist.data, net).map((ms) => `'${chTs(ms).slice(0, 19)}'`).join(",")}]`;
+    return ` AND toStartOfHour(ts) IN {${net ? "hn" : "ha"}:Array(DateTime('UTC'))}`;
+  };
   const inner = (net: boolean) => `
     SELECT toStartOfInterval(ts, toIntervalSecond({b:UInt32})) AS bucket, ${SECTION_SQL} AS section, src_ip AS origin,
            ${TRACE_TARGET_SQL} AS tgt, tgt.1 AS target, tgt.2 AS target_kind, ${net ? "dst_port" : "toUInt16(0)"} AS port,
            source, action, actor_name AS actor, topKIf(5, 3, 'counts')(object, section = 'host' AND object != '') AS details, count() AS count, ${TRACE_FAIL_SQL} AS fails, toString(min(ts)) AS first_ts, toString(max(ts)) AS last_ts,
            toString(minIf(ts, NOT match(lowerUTF8(outcome), 'fail|deny|denied|error'))) AS first_ok_ts
-    FROM events WHERE ${base} AND ${net ? "" : "NOT "}(${SECTION_SQL} = 'network')
+    FROM events WHERE ${base}${hoursSql(net)} AND ${net ? "" : "NOT "}(${SECTION_SQL} = 'network')
     GROUP BY bucket, section, origin, tgt, port, source, action, actor`;
   const cols = "section, origin, target, target_kind, port AS dst_port, source, action, actor, details, count, fails, first_ts, last_ts, first_ok_ts";
   // Сеть: топ назначений (а не строк «назначение × действие») на корзину и источник —
@@ -675,9 +707,10 @@ export async function actorTrace(aliases: Alias[], range: ActorRange, opts: { no
   const netRanked = `
     SELECT *, dense_rank() OVER (PARTITION BY bucket, origin ORDER BY dst_total DESC, target, port) AS dst_rank FROM (
       SELECT *, sum(count) OVER (PARTITION BY bucket, origin, target, target_kind, port) AS dst_total FROM (${inner(true)}))`;
+  // Пустой список часов — пустой набор диапазонов ключа: ClickHouse не читает ни одной гранулы.
   const [act, net] = await Promise.all([
-    chQuery<TraceRow>(`SELECT ${cols} FROM (${inner(false)}) ORDER BY bucket DESC, count DESC LIMIT {cap:UInt32}`, params),
-    chQuery<TraceRow>(`SELECT ${cols} FROM (${netRanked}) WHERE dst_rank <= {top:UInt32} ORDER BY bucket DESC, count DESC LIMIT {cap:UInt32}`, params),
+    q<TraceRow>(`SELECT ${cols} FROM (${inner(false)}) ORDER BY bucket DESC, count DESC LIMIT {cap:UInt32}`, params, opts.cacheScope),
+    q<TraceRow>(`SELECT ${cols} FROM (${netRanked}) WHERE dst_rank <= {top:UInt32} ORDER BY bucket DESC, count DESC LIMIT {cap:UInt32}`, params, opts.cacheScope),
   ]);
   return buildTrace([...act, ...net], { bucketSec, truncated: act.length >= TRACE_ROWS_MAX || net.length >= TRACE_ROWS_MAX });
 }

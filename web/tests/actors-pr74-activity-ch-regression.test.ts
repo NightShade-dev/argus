@@ -40,8 +40,11 @@ async function withDatabase(t: TestContext, run: () => Promise<void>) {
     await ch().chCommand(`CREATE TABLE identity_aliases (person_id String, alias_kind LowCardinality(String),
       alias_value String, valid_from DateTime64(3, 'UTC'), valid_to Nullable(DateTime64(3, 'UTC')),
       source LowCardinality(String), confidence Float32, note String, updated_at DateTime64(3, 'UTC'), deleted UInt8) ENGINE = Memory`);
+    // Колонки, которые читает источник строк listPersons (actorHourlyInput): ключи,
+    // измерения и раздел.
     await ch().chCommand(`CREATE TABLE events (ts DateTime64(3, 'UTC'), actor_name String,
-      src_ip String, node String) ENGINE = Memory`);
+      src_ip String, node String, actor_kind LowCardinality(String), source LowCardinality(String),
+      source_class LowCardinality(String), action LowCardinality(String), outcome LowCardinality(String)) ENGINE = Memory`);
     await ch().chCommand(`CREATE TABLE incidents_current (actor_name String,
       first_ts DateTime64(3, 'UTC'), created_at DateTime('UTC')) ENGINE = Memory`);
     await run();

@@ -9,8 +9,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { installNextMocks, isRedirect, loadAuth } from "./_next-mock";
 import type React from "react";
-import { html, pageText, stripTags } from "./_render";
+import { html, pageText, resolveServer, stripTags } from "./_render";
 import { summaryRows } from "./_summary-mock";
+import { activityWindow } from "./_actor-window";
 import { TRACE_ROWS_MAX, type TraceRow } from "../src/lib/shared/actor-trace";
 
 const auth = loadAuth();
@@ -171,7 +172,7 @@ test("список: плитки про риск, персоны по риску
   assert.equal(evs.length, 1, "события всех персон — одним проходом");
   assert.match(evs[0], /transform\(lowerUTF8\(actor_name\), \{ap_k1:Array\(String\)\}/, "login сравнивается без регистра");
   assert.ok(!evs[0].includes("ivan@corp.local"), "значения — параметрами, не в тексте SQL");
-  assert.ok(fetched.some((s) => s.includes("FROM events") && s.includes("parseDateTime64BestEffort({from:String}")), "окно периода параметрами");
+  assert.ok(fetched.some((s) => s.includes("FROM events") && s.includes("parseDateTime64BestEffort({ri_from:String}")), "окно периода параметрами");
 });
 
 test("список: один период на всю страницу — учётки без владельца считаются за выбранный период", async () => {
@@ -367,7 +368,7 @@ test("PR130: другой uid сохраняет подпись, даже есл
   assert.match(text, /как alice/, "uid Alice и uid alice — разные учётные записи");
 });
 
-test("паспорт: обычное открытие — 4 запроса к events (сводка одним проходом, таймлайн, 2 трассы), разделы — только по ?raw=1", async () => {
+test("паспорт: обычное открытие — сводка одним проходом, гистограмма, таймлайн, 2 трассы; разделы — только по ?raw=1", async () => {
   await auth.createSession("analyst1", "analyst");
   const events = (from: number) => fetched.slice(from).filter((s) => /\bFROM events\b/.test(s));
   let n = fetched.length;
@@ -375,7 +376,12 @@ test("паспорт: обычное открытие — 4 запроса к ev
   const plain = events(n);
   assert.equal(plain.filter((s) => s.includes("{section:String}")).length, 0, "выборки разделов не запрашиваются");
   assert.equal(plain.filter((s) => s.includes("ARRAY JOIN [('class'")).length, 1, "сводка — один запрос");
-  assert.equal(plain.length, 4, plain.map((s) => s.slice(0, 80)).join("\n"));
+  // Гистограмма по часам — у отчёта (узкое окно таймлайна) и у трассы (часы с событиями):
+  // SQL и параметры одинаковы, на странице второй вызов отдаёт короткий кэш (в тестах выключен).
+  const hist = plain.filter((s) => s.includes("GROUP BY h, section"));
+  assert.equal(hist.length, 2, "гистограмма — тот же запрос у отчёта и трассы");
+  assert.equal(new Set(hist).size, 1);
+  assert.equal(plain.length - hist.length, 4, plain.map((s) => s.slice(0, 80)).join("\n"));
   assert.match(text, /Показать события по разделам/);
   assert.doesNotMatch(text, /Входы · 1/);
   assert.match(text, /10 событий за 7 дней/, "сводка из одного прохода — те же числа");
@@ -496,8 +502,7 @@ test("список: пороги событий/инцидентов сужаю�
   routes = routes.map((r) => (r.when("GROUP BY hits FROM events") ? { ...r, rows: (p: URLSearchParams) => { seen.push(p); return r.rows(p); } } : r));
   text = await pageText(await actorsPage.default(props({}, { from: "2026-10-28T00:00", to: "2026-10-29T00:00" })));
   assert.match(text, /Персоны · 2026-10-28 00:00 — 2026-10-29 00:00 UTC/);
-  assert.equal(seen[0]?.get("param_from"), "2026-10-28 00:00:00.000");
-  assert.equal(seen[0]?.get("param_to"), "2026-10-29 00:00:00.000");
+  assert.deepEqual(activityWindow(seen[0]!), ["2026-10-28 00:00:00.000", "2026-10-29 00:00:00.000"]);
 });
 
 
@@ -548,7 +553,7 @@ test("PR131: смена вкладки сохраняет окно с задан
   const activity = routes.find((r) => r.when("GROUP BY hits FROM events"))!;
   const original = activity.rows;
   activity.rows = (p) => {
-    windows.push([p.get("param_from"), p.get("param_to")]);
+    windows.push(activityWindow(p));
     return original(p);
   };
   const tree = await actorsPage.default(props({}, {
@@ -573,7 +578,7 @@ test("PR131: вкладка сохраняет окно с одним to без 
   const activity = routes.find((r) => r.when("GROUP BY hits FROM events"))!;
   const original = activity.rows;
   activity.rows = (p) => {
-    windows.push([p.get("param_from"), p.get("param_to")]);
+    windows.push(activityWindow(p));
     return original(p);
   };
 
@@ -623,7 +628,8 @@ const pr130TraceRow = (over: Partial<TraceRow> = {}): TraceRow => ({
 
 async function pr130VisiblePassport(): Promise<string> {
   const tree = await actorPage.default(props({ id: "i.petrov" }));
-  return stripTags(html(tree as Parameters<typeof html>[0]));
+  // Части паспорта — async внутри <Suspense>: раскрываем, как это делает потоковый рендер.
+  return stripTags(html(await resolveServer(tree as Parameters<typeof html>[0])));
 }
 
 test("PR130: последняя активность включает более позднее сетевое событие", async () => {

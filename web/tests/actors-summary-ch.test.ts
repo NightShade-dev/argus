@@ -11,6 +11,7 @@ serializeLiveFile({ before, after, setup: applyAllMigrations });
 
 /* eslint-disable @typescript-eslint/no-require-imports -- ClickHouse env установлен _ch-live до загрузки actors */
 const actors = () => require("../src/lib/actors") as typeof import("../src/lib/actors");
+const rollup = () => require("../src/lib/actor-rollup") as typeof import("../src/lib/actor-rollup");
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 // Прежние запросы actorReport — дословно (до перехода на один проход).
@@ -46,7 +47,16 @@ test("сводка одним проходом совпадает с прежн�
     const params = { pfx };
     const q = ch().chQuery;
     const [classes, nodes, ips, sources] = await Promise.all([q<{ source_class: string; count: string }>(OLD.classes(where), params), q<{ node: string; count: string; first_ts: string; last_ts: string }>(OLD.nodes(where), params), q<{ src_ip: string; count: string; first_ts: string; last_ts: string }>(OLD.ips(where), params), q<{ source: string; source_class: string; count: string; first_ts: string; last_ts: string }>(OLD.sources(where), params)]);
-    const got = await actors().summaryAggregates(where, params);
+    // Те же строки двумя путями источника: целиком из events (свёртка нет) и из свёртка
+    // 0046 (строки фикстуры MV записал при вставке) — оба равны прежним запросам.
+    const window = { fromMs: t0 - 3_600_000, toMs: t0 + (k + 1) * 1000 };
+    const rowsVia = (coverFromMs: number | null) => {
+      const input = rollup().actorHourlyInput({ window, coverFromMs, lookup: { sql: "1", params: {} }, eventsFilter: { sql: "1", params: {} }, rowFilter: where });
+      return { sql: `SELECT * FROM (${input.sql})`, params: { ...input.params, ...params } };
+    };
+    const got = await actors().summaryAggregates(rowsVia(null));
+    const viaRollup = await actors().summaryAggregates(rowsVia(0));
+    assert.deepEqual(viaRollup, got, "свёрток даёт те же части сводки, что и events");
     const again = await q<{ source_class: string; count: string }>(OLD.classes(where), params);
     assert.deepEqual(num(again), num(classes), "данные фикстуры не менялись между запросами");
     assert.deepEqual(got.classes, num(classes));

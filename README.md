@@ -473,6 +473,15 @@ LLM-аналитик: профили в `engine/argus.analyst.yml`, ключи �
 считает точность и калибровку по слепой отложенной части. Jev — облако: инциденты с ПДн ему
 не отправляются.
 
+Для сравнения с Jev передайте процессу экспорта `ARGUS_JEV_ENABLED=1` и ключ
+OpenRouter в `ARGUS_JEV_API_KEY`, затем выберите `--models jev` или `--models laya,jev`.
+По умолчанию клиент вызывает `typesafe/jev-1.13` через
+[OpenRouter Decisions v1](https://openrouter.ai/typesafe/jev-1.13?view=api)
+по адресу `https://openrouter.ai/api/v1/decisions`. Явные `ARGUS_JEV_MODEL`
+и `ARGUS_JEV_ENDPOINT` имеют приоритет. Указывайте только доверенный адрес,
+поскольку клиент передаёт ему ключ и обезличенное описание инцидента.
+Выбор Jev при экспорте не меняет профиль рабочего аналитика.
+
 ## Хранилище: отдельный диск
 
 Данные ClickHouse держите на отдельном разделе — так же, как `/var/ossec` у

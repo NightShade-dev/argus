@@ -111,7 +111,7 @@ test("исходы диалога — статусы, которые прини�
 
 test("карточка не ждёт выборку журнала: блок адресов — под Suspense с заглушкой", async () => {
   let release!: () => void;
-  mocks.queries.incidentGroupBy = () => new Promise((r) => { release = () => r("actor.name"); });
+  mocks.queries.incidentGrouping = () => new Promise((r) => { release = () => r({ groupBy: "actor.name", groupKey: "" }); });
   const markup = html(await card({ params: Promise.resolve({ id: "INC-7" }) }), "/incidents/INC-7");
   assert.match(markup, /Откуда запросы: загрузка/);
   assert.match(stripTags(markup), /Завершить инцидент/);
@@ -120,7 +120,7 @@ test("карточка не ждёт выборку журнала: блок а�
 
 test("«Откуда запросы»: группировка по субъекту — адреса со ссылками на карточку IP и журнал, «ещё N», цели из событий", async () => {
   const scopes: unknown[] = [];
-  mocks.queries.incidentGroupBy = async () => "actor.name,node";
+  mocks.queries.incidentGrouping = async () => ({ groupBy: "actor.name,node", groupKey: "" });
   mocks.queries.incidentRequestSources = async (scope) => {
     scopes.push(scope);
     return {
@@ -150,7 +150,7 @@ test("«Откуда запросы»: группировка по субъек�
 
 test("адрес-цель (group_by dst.ip) — подписан как цель, а не «субъект-клиент»; без группировки — «нельзя определить»", async () => {
   mocks.queries.incidentGet = async () => ({ ...incident, rule_id: "custom-dst", actor_name: "198.51.100.4" });
-  mocks.queries.incidentGroupBy = async () => "dst.ip";
+  mocks.queries.incidentGrouping = async () => ({ groupBy: "dst.ip", groupKey: "" });
   const scopes: { kind: string }[] = [];
   mocks.queries.incidentRequestSources = async (scope) => { scopes.push(scope); return { rows: [{ ip: "203.0.113.9", n: 4 }], ips: 1, targets: [], targetCount: 0, events: 4 }; };
   const text = stripTags(await render());
@@ -159,7 +159,7 @@ test("адрес-цель (group_by dst.ip) — подписан как цель
   assert.match(text, /Цель: 198\.51\.100\.4/);
   assert.doesNotMatch(text, /субъект инцидента/);
 
-  mocks.queries.incidentGroupBy = async () => "";
+  mocks.queries.incidentGrouping = async () => ({ groupBy: "", groupKey: "" });
   let called = 0;
   mocks.queries.incidentRequestSources = async () => { called++; return { rows: [], ips: 0, targets: [], targetCount: 0, events: 0 }; };
   assert.match(stripTags(await render()), /Нельзя определить: группировка правила не записана/);
@@ -167,7 +167,7 @@ test("адрес-цель (group_by dst.ip) — подписан как цель
 });
 
 test("сбой выборки — не молча", async () => {
-  mocks.queries.incidentGroupBy = async () => "actor.name";
+  mocks.queries.incidentGrouping = async () => ({ groupBy: "actor.name", groupKey: "" });
   mocks.queries.incidentRequestSources = async () => { throw new Error("timeout"); };
   assert.match(stripTags(await render()), /Адреса клиентов временно недоступны/);
 });

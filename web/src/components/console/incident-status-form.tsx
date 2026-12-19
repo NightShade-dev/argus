@@ -42,7 +42,14 @@ export function TakeForm({ incidentId }: { incidentId: string }) {
 }
 
 function AssignForm({ incidentId, owner, users }: { incidentId: string; owner: string; users: { name: string; role: string }[] }) {
-  const [state, action, pending] = useActionState(assignIncidentAction, initial);
+  // После назначения неуправляемый Select сохранил бы прежний выбор: новый key сбрасывает его.
+  const [resetKey, setResetKey] = useState(0);
+  const submit = async (previous: FormState, data: FormData) => {
+    const result = await assignIncidentAction(previous, data);
+    if (result.ok) setResetKey((k) => k + 1);
+    return result;
+  };
+  const [state, action, pending] = useActionState(submit, initial);
   // Аналитики и администраторы, кроме текущего ответственного; наблюдателям не назначают.
   const analysts = users.filter((u) => (u.role === "analyst" || u.role === "admin") && u.name !== owner);
   if (analysts.length === 0) {
@@ -55,7 +62,7 @@ function AssignForm({ incidentId, owner, users }: { incidentId: string; owner: s
     <FieldGroup><Field data-disabled={pending}>
     <FieldLabel htmlFor="assign-owner">Назначить или передать аналитику</FieldLabel>
     <div className="flex flex-wrap items-center gap-2">
-      <Select name="owner" required disabled={pending}>
+      <Select key={resetKey} name="owner" required disabled={pending}>
         <SelectTrigger id="assign-owner" className="h-10 min-w-44"><SelectValue placeholder="Выберите сотрудника" /></SelectTrigger>
         <SelectContent>
           {analysts.map((u) => <SelectItem key={u.name} value={u.name}>{u.name}{u.role === "admin" ? " (администратор)" : ""}</SelectItem>)}

@@ -4,7 +4,7 @@ import { IpMarker } from "@/components/console/ip-marker";
 import { Skeleton } from "@/components/ui/skeleton";
 import { safeQuery } from "@/lib/clickhouse";
 import { ipMarks } from "@/lib/ip-profiles";
-import { incidentGroupBy, incidentRequestSources, type IncidentRequestSources } from "@/lib/argus-queries";
+import { incidentGrouping, incidentRequestSources, type IncidentRequestSources } from "@/lib/argus-queries";
 import { requestSourceScope, scopeJournalParams, type RequestSourceScope } from "@/lib/shared/incident-sources";
 import { profileIp, type IpMark } from "@/lib/shared/ip-profile";
 import { toDtParam } from "@/lib/shared/filters";
@@ -37,7 +37,8 @@ export function RequestSourcesSkeleton() {
 export async function RequestSourcesSection({ inc, http, actorIp, canEdit }: {
   inc: IncidentLike; http: boolean; actorIp: string | null; canEdit: boolean;
 }) {
-  const gr = http ? { ok: true as const, data: "" } : await safeQuery(() => incidentGroupBy(inc.incident_id));
+  // group_by нужен и HTTP-правилам: «http.client_ip,node» сужается ещё и узлом.
+  const gr = await safeQuery(() => incidentGrouping(inc.incident_id));
   if (!gr.ok) return <Shell><Unavailable /></Shell>;
   const res = requestSourceScope(inc, gr.data, { http, actorIp });
   if (!res.scope) {

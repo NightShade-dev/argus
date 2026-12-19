@@ -18,7 +18,8 @@ export const SOURCES_SHOWN = 5;
 
 /** Колонка events, по которой сужается выборка, и поле языка запросов журнала для неё. */
 export type ScopeColumn = "src_ip" | "dst_ip" | "actor_name" | "node";
-export const SCOPE_QUERY_FIELD: Record<ScopeColumn, string> = { src_ip: "src", dst_ip: "dst", actor_name: "actor", node: "node" };
+// Адрес клиента — clientip: сравнение по каноническому адресу, как в SQL (::ffff:1.2.3.4 = 1.2.3.4).
+export const SCOPE_QUERY_FIELD: Record<ScopeColumn, string> = { src_ip: "clientip", dst_ip: "dst", actor_name: "actor", node: "node" };
 
 export type RequestSourceScope = {
   /** client — субъект сам адрес клиента; target — адрес-цель (group_by dst.ip);
@@ -37,14 +38,17 @@ export type ScopeResult = { scope: RequestSourceScope } | { scope: null; reason:
 /** Поля группировки, которые однозначно ложатся на колонки events. */
 const GROUP_COLUMNS: Record<string, ScopeColumn> = { "src.ip": "src_ip", "dst.ip": "dst_ip", "actor.name": "actor_name", node: "node" };
 
+/** Группировка инцидента: group_by правила и group_key (incidents, миграции 0034/0039);
+ *  пустые — строка старше миграции или запрос не удался. */
+export type IncidentGrouping = { groupBy: string; groupKey: string };
+
 /**
- * Чем сузить выборку адресов. groupBy — group_by правила из incidents ("" у строк
- * до миграции 0039 или если запрос не удался), httpClient — правило группирует по
- * адресу HTTP-клиента (incidentTargets.http) и actorIp — этот адрес.
+ * Чем сузить выборку адресов. httpClient — правило группирует по адресу HTTP-клиента
+ * (incidentTargets.http, движок GroupsByHTTPClient) и actorIp — этот адрес.
  */
 export function requestSourceScope(inc: {
   actor_name: string; node: string; sources: string[]; first_ts: string; last_ts: string;
-}, groupBy: string, httpClient: { http: boolean; actorIp: string | null }): ScopeResult {
+}, grouping: IncidentGrouping, httpClient: { http: boolean; actorIp: string | null }): ScopeResult {
   const sources = inc.sources.filter(Boolean);
   const first = toDate(inc.first_ts)?.getTime();
   const last = toDate(inc.last_ts)?.getTime() ?? first;
@@ -55,22 +59,35 @@ export function requestSourceScope(inc: {
     const toMs = Math.min(end, fromMs + SOURCE_WINDOW_MAX_MS);
     return { sources, fromMs, toMs, capped: toMs < end };
   };
-  if (httpClient.http) {
-    return httpClient.actorIp
-      ? { scope: { kind: "client", filters: [{ column: "src_ip", value: httpClient.actorIp }], ...window() } }
-      : { scope: null, reason: "адрес клиента в событиях не записан" };
+  const fields = grouping.groupBy.split(",").map((f) => f.trim()).filter(Boolean);
+  const node = inc.node.trim();
+  if (httpClient.http || fields.includes("http.client_ip")) {
+    if (!httpClient.actorIp) return { scope: null, reason: "адрес клиента в событиях не записан" };
+    const filters: RequestSourceScope["filters"] = [{ column: "src_ip", value: httpClient.actorIp }];
+    // GroupsByHTTPClient — и «http.client_ip,node»: тогда группа — клиент на этом узле.
+    if (fields.includes("node")) {
+      if (!node) return { scope: null, reason: "значение группировки в инциденте не записано" };
+      filters.push({ column: "node", value: node });
+    }
+    return { scope: { kind: "client", filters, ...window() } };
   }
-  const fields = groupBy.split(",").map((f) => f.trim()).filter(Boolean);
   if (!fields.length) return { scope: null, reason: "группировка правила не записана в инциденте" };
   if (!fields.every((f) => Object.hasOwn(GROUP_COLUMNS, f)) || new Set(fields).size !== fields.length) {
     return { scope: null, reason: `правило группирует по ${fields.join(", ")} — по этому полю журнал не сузить` };
+  }
+  const actor = inc.actor_name.trim();
+  // Без субъекта в событиях движок подставляет в actor_name ключ группы: резервный
+  // (узел, затем адрес — eval.groupKey) или составной group_key. Такой «субъект» в
+  // событиях не встречается — фильтр по нему был бы ложным.
+  if (fields.includes("actor.name") && (actor === node || (grouping.groupKey !== "" && actor === grouping.groupKey))) {
+    return { scope: null, reason: "в событиях инцидента нет субъекта" };
   }
   const filters: RequestSourceScope["filters"] = [];
   for (const f of fields) {
     const column = GROUP_COLUMNS[f];
     // У группировки по адресу субъект — ключ группы (движок, build); у остальных —
     // поле первого события, а все события группы делят это значение.
-    const raw = column === "node" ? inc.node.trim() : inc.actor_name.trim();
+    const raw = column === "node" ? node : actor;
     const value = column === "src_ip" || column === "dst_ip" ? profileIp(raw) : raw && raw !== "-" ? raw : null;
     // Ключ не того вида (резервный ключ группы) — сужать нечем, шире не берём.
     if (!value) return { scope: null, reason: "значение группировки в инциденте не записано" };

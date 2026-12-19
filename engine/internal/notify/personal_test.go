@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"mime"
 	"strings"
 	"testing"
 	"time"
@@ -135,11 +136,74 @@ func TestEmailSendToRejectsHeaderInjection(t *testing.T) {
 		"пусто":            {nil, "s"},
 		"перевод в адресе": {[]string{"a@x\r\nBcc: b@x"}, "s"},
 		"список в адресе":  {[]string{"a@x, b@x"}, "s"},
-		"перевод в теме":   {[]string{"a@x"}, "s\r\nBcc: b@x"},
 		"пустой адрес":     {[]string{""}, "s"},
 	} {
 		if err := e.SendTo(context.Background(), c.to, c.subject, "b"); !errors.Is(err, ErrBadRecipient) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+}
+
+// Многострочный title правила: тема схлопывается в одну строку и кодируется,
+// письмо SOC не теряется.
+func TestEmailSubjectNormalizedAndEncoded(t *testing.T) {
+	srv := newSMTP(t, false)
+	host, port := srv.addr()
+	e := NewEmail(host, port, "argus@example.org", "", "", []string{"soc@example.org"}, false)
+	if err := e.Send(context.Background(), "[ARGUS] INC-1 HIGH · Подбор\r\nBcc: x@y\n  пароля", "тело"); err != nil {
+		t.Fatal(err)
+	}
+	sess := <-srv.got
+	var subject string
+	for _, line := range strings.Split(sess.body, "\n") {
+		if strings.HasPrefix(line, "Subject: ") {
+			subject = strings.TrimPrefix(line, "Subject: ")
+		}
+		if strings.HasPrefix(line, "Bcc:") {
+			t.Fatalf("перевод строки в теме дописал заголовок: %q", sess.body)
+		}
+	}
+	got, err := new(mime.WordDecoder).DecodeHeader(subject)
+	if err != nil || got != "[ARGUS] INC-1 HIGH · Подбор Bcc: x@y пароля" || !strings.HasPrefix(subject, "=?utf-8?b?") {
+		t.Fatalf("тема %q → %q (%v)", subject, got, err)
+	}
+	if headerSubject("INC-1 ok") != "INC-1 ok" {
+		t.Fatal("ASCII-тема без кодирования")
+	}
+}
+
+func TestPersonalDigestRestoreMergesWithNewChanges(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	d := NewPersonalDigest(time.Minute, 15*time.Minute)
+	d.nowFn = func() time.Time { return now }
+	d.Add("anna", PersonalChange{IncidentID: "INC-1", Title: "Скан", Status: "waiting_owner", What: "вам назначен инцидент", By: "admin", Urgent: true})
+	now = now.Add(time.Minute)
+	msgs := d.Flush("")
+	if len(msgs) != 1 {
+		t.Fatal(msgs)
+	}
+	// Пока письмо не доставлено, пришли новые события по тому же и другому инциденту.
+	d.Add("anna", PersonalChange{IncidentID: "INC-1", Status: "in_progress", What: "новые события", By: "ARGUS", Events: 4})
+	d.Add("anna", PersonalChange{IncidentID: "INC-2", What: "новые события", By: "ARGUS", Events: 2})
+	d.Restore(msgs[0])
+	if got := d.Flush(""); len(got) != 0 {
+		t.Fatalf("повтор не раньше окна urgent: %+v", got)
+	}
+	now = now.Add(time.Minute)
+	got := d.Flush("")
+	if len(got) != 1 {
+		t.Fatalf("одно письмо: %+v", got)
+	}
+	body := got[0].Body
+	for _, want := range []string{"INC-1 · Скан", "вам назначен инцидент; новые события; событий всего: 4", "статус: в работе · изменил: admin, ARGUS", "INC-2"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("нет %q:\n%s", want, body)
+		}
+	}
+	// Восстановление в пустой ящик.
+	d.Restore(got[0])
+	if p := d.Pending(); len(p) != 1 || p[0] != "anna" {
+		t.Fatalf("ящик вернулся: %v", p)
+	}
+	d.Restore(PersonalMessage{Recipient: "anna"}) // без содержимого — ничего
 }

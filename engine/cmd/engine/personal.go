@@ -7,6 +7,7 @@ import (
 	"net/mail"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/devitex-soft/argus/engine/internal/incidents"
@@ -33,8 +34,9 @@ type personalNotifier struct {
 	load    func(context.Context) (map[string]string, error)
 
 	mu       sync.Mutex
-	contacts map[string]string
+	contacts map[string]string // nil — адреса ещё ни разу не прочитаны
 	loadedAt time.Time
+	sending  atomic.Bool // идёт отправка: следующий цикл её не дублирует
 }
 
 func newPersonalNotifier(mail *notify.Email, consoleURL string, load func(context.Context) (map[string]string, error)) *personalNotifier {
@@ -59,6 +61,9 @@ func (p *personalNotifier) emails(ctx context.Context) map[string]string {
 	if err != nil {
 		slog.Warn("personal notify: контакты не прочитаны", "err", err)
 		return p.contacts
+	}
+	if got == nil {
+		got = map[string]string{}
 	}
 	p.contacts, p.loadedAt = got, time.Now()
 	return got
@@ -114,31 +119,48 @@ func (e *engine) personalEngine(inc *incidents.Incident, what string) {
 	})
 }
 
-// flushPersonal — письма по истёкшим окнам; отправка — вне главного цикла.
+// flushPersonal — письма по истёкшим окнам; отправка — вне главного цикла,
+// одна попытка за раз. Пока адреса ни разу не прочитаны, ящики не трогаются.
+// Недоставленное (лимит, ошибка SMTP) возвращается в ящик и уйдёт позже.
 func (e *engine) flushPersonal(ctx context.Context) {
-	if e.personal == nil {
-		return
-	}
-	msgs := e.personal.digest.Flush(e.personal.console)
-	if len(msgs) == 0 {
+	p := e.personal
+	if p == nil || !p.sending.CompareAndSwap(false, true) {
 		return
 	}
 	go func() {
-		ctx := context.WithoutCancel(ctx)
-		contacts := e.personal.emails(ctx)
-		for _, m := range msgs {
-			addr := contacts[m.Recipient]
-			if !validEmail(addr) {
-				// Нет адреса в профиле — сотрудник личные письма не получает.
-				slog.Debug("personal notify: нет адреса", "user", m.Recipient)
-				continue
-			}
-			if err := e.personal.mail.SendTo(ctx, []string{addr}, m.Subject, m.Body); err != nil {
-				if errors.Is(err, notify.ErrRateLimited) {
-					e.m.notifySuppressed.Add(1)
-				}
-				slog.Warn("personal notify", "user", m.Recipient, "err", err)
-			}
-		}
+		defer p.sending.Store(false)
+		e.deliverPersonal(context.WithoutCancel(ctx))
 	}()
+}
+
+func (e *engine) deliverPersonal(ctx context.Context) {
+	p := e.personal
+	contacts := p.emails(ctx)
+	if contacts == nil {
+		return // адреса не загружены: не флашим, чтобы не потерять изменения
+	}
+	msgs := p.digest.Flush(p.console)
+	for i, m := range msgs {
+		addr := contacts[m.Recipient]
+		if !validEmail(addr) {
+			// Нет адреса в профиле — сотрудник личные письма не получает.
+			slog.Debug("personal notify: нет адреса", "user", m.Recipient)
+			continue
+		}
+		err := p.mail.SendTo(ctx, []string{addr}, m.Subject, m.Body)
+		if err == nil {
+			continue
+		}
+		if errors.Is(err, notify.ErrRateLimited) {
+			// Лимит исчерпан: остальные письма не пробуем, все — на следующую попытку.
+			for _, rest := range msgs[i:] {
+				p.digest.Restore(rest)
+			}
+			e.m.notifySuppressed.Add(1)
+			slog.Warn("personal notify: лимит писем, повтор позже", "deferred", len(msgs)-i)
+			return
+		}
+		p.digest.Restore(m)
+		slog.Warn("personal notify: повтор позже", "user", m.Recipient, "err", err)
+	}
 }

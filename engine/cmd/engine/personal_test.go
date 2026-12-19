@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -231,5 +233,70 @@ func TestCycleUpdateNotifiesOwner(t *testing.T) {
 	msgs := flushNow(t, p)
 	if len(msgs) != 1 || msgs[0].Recipient != "anna" || !strings.Contains(msgs[0].Body, created.ID) || !strings.Contains(msgs[0].Body, "новые события; событий всего: 2") {
 		t.Fatalf("обновление ответственному: %+v", msgs)
+	}
+}
+
+// 12 получателей при лимите 10 писем в минуту: 10 уходят сразу, двое ждут
+// в ящиках и получают письма на следующей попытке.
+func TestDeliverPersonalRateLimitKeepsRest(t *testing.T) {
+	contacts := map[string]string{}
+	smtp := newSMTPFake(t)
+	host, port := smtp.hostPort()
+	p := newPersonalNotifier(notify.NewPersonalEmail(host, port, "argus@test", "", "", false, personalPerMinute), "",
+		func(context.Context) (map[string]string, error) { return contacts, nil })
+	p.digest = notify.NewPersonalDigest(time.Nanosecond, time.Nanosecond)
+	e := &engine{personal: p}
+	for i := range 12 {
+		user := fmt.Sprintf("user%02d", i)
+		contacts[user] = user + "@example.org"
+		p.digest.Add(user, notify.PersonalChange{IncidentID: fmt.Sprintf("INC-%d", i), What: "вам назначен инцидент", By: "admin", Urgent: true})
+	}
+	time.Sleep(time.Millisecond)
+	e.deliverPersonal(context.Background())
+	for range personalPerMinute {
+		smtp.wait(t)
+	}
+	if pending := p.digest.Pending(); len(pending) != 2 || pending[0] != "user10" || pending[1] != "user11" {
+		t.Fatalf("недоставленные остались в ящиках: %v", pending)
+	}
+	if e.m.notifySuppressed.Load() != 1 {
+		t.Fatalf("лимит учтён в метрике: %d", e.m.notifySuppressed.Load())
+	}
+	p.mail.SetLimit(100) // минута прошла — лимит восстановился
+	time.Sleep(time.Millisecond)
+	e.deliverPersonal(context.Background())
+	smtp.wait(t)
+	smtp.wait(t)
+	if pending := p.digest.Pending(); len(pending) != 0 {
+		t.Fatalf("все доставлены: %v", pending)
+	}
+}
+
+func TestDeliverPersonalSMTPFailureAndMissingContacts(t *testing.T) {
+	var loadErr error
+	p := newPersonalNotifier(notify.NewPersonalEmail("127.0.0.1", 1, "argus@test", "", "", false, 100), "",
+		func(context.Context) (map[string]string, error) {
+			if loadErr != nil {
+				return nil, loadErr
+			}
+			return map[string]string{"anna": "anna@example.org"}, nil
+		})
+	p.digest = notify.NewPersonalDigest(time.Nanosecond, time.Nanosecond)
+	e := &engine{personal: p}
+	p.digest.Add("anna", notify.PersonalChange{IncidentID: "INC-1", What: "вы сняты с инцидента", By: "admin", Urgent: true})
+
+	// Адреса ни разу не прочитаны — ящики не трогаем.
+	loadErr = errors.New("clickhouse down")
+	time.Sleep(time.Millisecond)
+	e.deliverPersonal(context.Background())
+	if pending := p.digest.Pending(); len(pending) != 1 {
+		t.Fatalf("без адресов ящик остаётся: %v", pending)
+	}
+	// SMTP недоступен — письмо возвращается в ящик.
+	loadErr = nil
+	time.Sleep(time.Millisecond)
+	e.deliverPersonal(context.Background())
+	if pending := p.digest.Pending(); len(pending) != 1 || pending[0] != "anna" {
+		t.Fatalf("после ошибки SMTP ящик вернулся: %v", pending)
 	}
 }

@@ -85,6 +85,10 @@ type Incident struct {
 	savedLastTS      string
 	pendingDetection *eval.Detection
 	timerClose       bool // только Sweep, явный close_on допустим и при работе оператора
+	// quietFrom — снятие ответственного (unassign): тишина для Sweep считается
+	// не раньше этого момента, иначе снятый инцидент закрывался бы на ближайшем
+	// цикле, не дождавшись в очереди нового ответственного.
+	quietFrom string
 	// reviewNoted — ротация без подтверждения уже отмечена заметкой.
 	reviewNoted bool
 	// Review — причина пометки «закрыт автоматикой, нужна проверка» для
@@ -184,6 +188,13 @@ func NewRegistry(startFrom int, open []Incident) *Registry {
 		// close_match такой инцидент не закроет — только оператор.
 		inc.unmatchable = true
 		inc.savedLastTS = inc.LastTS
+		// После рестарта момент снятия неизвестен: у инцидента без ответственного
+		// тишина считается не раньше последнего изменения (updated_at учитывает
+		// и переходы оператора). Для инцидентов без вмешательства человека
+		// updated_at — запись последней сработки, сдвиг на задержку опроса.
+		if inc.Owner == "" {
+			inc.quietFrom = inc.UpdatedAt
+		}
 		r.open[inc.regKey()] = &inc
 	}
 	return r
@@ -420,6 +431,14 @@ type Operator struct {
 	Status, Owner, Note, UpdatedAt, LastTS string
 }
 
+// noteUnassign — оператор снял ответственного: таймер тишины Sweep начинается
+// заново от момента снятия.
+func (inc *Incident) noteUnassign(op Operator) {
+	if inc.Owner != "" && op.Owner == "" && !isFinal(op.Status) && op.UpdatedAt != "" {
+		inc.quietFrom = op.UpdatedAt
+	}
+}
+
 // Оператор мог закрыть инцидент, пока Apply готовил его обновление.
 // Якорь дедупликации — последнее событие в БД, а не в отвергнутом снимке.
 func (r *Registry) operatorClosed(inc *Incident, op Operator) {
@@ -457,6 +476,7 @@ func (r *Registry) SyncOperators(ops map[string]Operator) {
 	defer r.mu.Unlock()
 	for _, inc := range r.open {
 		if op, ok := ops[inc.IncidentID]; ok {
+			inc.noteUnassign(op)
 			inc.Status, inc.Owner, inc.Note = op.Status, op.Owner, op.Note
 			inc.timerClose = false
 			if op.UpdatedAt > inc.UpdatedAt {
@@ -509,6 +529,7 @@ func (r *Registry) Reconcile(toWrite []*Incident, ops map[string]Operator, engin
 				inc.Note = strings.TrimSpace(op.Note + "\n" + inc.Note)
 			}
 		} else {
+			inc.noteUnassign(op)
 			inc.Status, inc.Owner, inc.Note = op.Status, op.Owner, op.Note
 		}
 		if op.UpdatedAt >= inc.UpdatedAt {
@@ -728,6 +749,9 @@ func (r *Registry) Sweep(policy func(ruleID string) AutoClose, now time.Time) (c
 		last := (&model.Event{TS: inc.LastTS}).Time()
 		if created := (&model.Event{TS: inc.CreatedAt}).Time(); created.After(last) {
 			last = created
+		}
+		if quiet := (&model.Event{TS: inc.quietFrom}).Time(); quiet.After(last) {
+			last = quiet
 		}
 		if last.IsZero() || now.Sub(last) < d {
 			continue

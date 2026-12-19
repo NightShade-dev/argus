@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"mime"
 	"net"
 	"net/smtp"
 	"strings"
@@ -52,14 +53,22 @@ func (e *Email) Send(ctx context.Context, subject, body string) error {
 	return e.SendTo(ctx, e.To, subject, body)
 }
 
-// ErrBadRecipient — адрес или тема с переводом строки либо пустой список
+// ErrBadRecipient — адрес с переводом строки или запятой либо пустой список
 // адресатов: в заголовки письма такое не попадает.
 var ErrBadRecipient = errors.New("notify: некорректный адресат письма")
 
-// SendTo — письмо указанным адресатам (личные уведомления). Переводы строк в
-// адресах и теме отклоняются: иначе в письмо можно дописать заголовки.
+// headerSubject — тема для заголовка: пробельные символы (в том числе
+// переводы строк многострочного title правила) схлопываются в один пробел,
+// не-ASCII кодируется по RFC 2047. Тема не отклоняется: письмо SOC из-за
+// заголовка правила теряться не должно.
+func headerSubject(s string) string {
+	return mime.BEncoding.Encode("utf-8", strings.Join(strings.Fields(s), " "))
+}
+
+// SendTo — письмо указанным адресатам (личные уведомления). Адрес с переводом
+// строки отклоняется: иначе в письмо можно дописать заголовки.
 func (e *Email) SendTo(ctx context.Context, to []string, subject, body string) error {
-	if len(to) == 0 || strings.ContainsAny(subject, "\r\n") {
+	if len(to) == 0 {
 		return ErrBadRecipient
 	}
 	for _, rcpt := range to {
@@ -104,7 +113,7 @@ func (e *Email) SendTo(ctx context.Context, to []string, subject, body string) e
 		return err
 	}
 	msg := fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n%s\r\n",
-		e.From, strings.Join(to, ", "), subject, body)
+		e.From, strings.Join(to, ", "), headerSubject(subject), body)
 	if _, err := w.Write([]byte(msg)); err != nil {
 		return err
 	}

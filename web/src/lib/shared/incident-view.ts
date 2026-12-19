@@ -162,6 +162,14 @@ export function nextAction(inc: { status: string; owner: string }, user: string,
   return null;
 }
 
+/** Первая реакция по истории переходов: первый take после последнего снятия
+ *  ответственного (тот же критерий, что TAKEN_SQL и incidentFirstResponse). */
+export function firstTakeAfterUnassign(changes: { kind: string; revision: number; changed_at: string }[]): string | null {
+  const sorted = [...changes].sort((a, b) => a.revision - b.revision);
+  const last = sorted.reduce((r, c) => (c.kind === "unassign" ? c.revision : r), 0);
+  return sorted.find((c) => c.kind === "take" && c.revision > last)?.changed_at ?? null;
+}
+
 /** Человеческие подписи переходов истории (kind из incident_state_events). */
 export function changeVerb(kind: string, status: string): string {
   if (kind === "take") return "взял в работу";

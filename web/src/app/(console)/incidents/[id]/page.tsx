@@ -29,7 +29,7 @@ import { safeQuery } from "@/lib/clickhouse";
 import { unblockIpAction } from "@/lib/incident-actions";
 import { ROLE_RANK, verdictState } from "@/lib/shared/incidents";
 import { closingEvent, incidentMarkdown } from "@/lib/shared/incident-wiki";
-import { attackHref, changeVerb, formatWhen, respondModeLabel, incidentTargets, incidentTechniques, nextAction, plainTags, plural, reactionView } from "@/lib/shared/incident-view";
+import { attackHref, changeVerb, firstTakeAfterUnassign, formatWhen, respondModeLabel, incidentTargets, incidentTechniques, nextAction, plainTags, plural, reactionView } from "@/lib/shared/incident-view";
 import { parseSimilarLine } from "@/lib/shared/incident-lines";
 import { toDtParam } from "@/lib/shared/filters";
 import { fmtNum, formatTs, toDate } from "@/lib/shared/time";
@@ -114,10 +114,10 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
   const activeIps = new Set(activeBlocks.map((b) => b.ip));
   const similar = inc.similar.map(parseSimilarLine).filter((s): s is NonNullable<typeof s> => s !== null);
   const now = new Date();
-  // Взятие в работу и есть первая реакция. Источник — incidentFirstResponse (min по
-  // всей истории); история карточки — лишь последние 200 переходов, и take в ней
+  // Взятие в работу и есть первая реакция (после последнего снятия ответственного).
+  // Источник — incidentFirstResponse (по всей истории); история карточки — лишь последние 200 переходов, и take в ней
   // может быть повторным. Она — запасной вариант, только если запрос не удался.
-  const takenAt = fr.ok ? firstResponse : [...changes].filter((c) => c.kind === "take").sort((a, b) => a.revision - b.revision)[0]?.changed_at ?? null;
+  const takenAt = fr.ok ? firstResponse : firstTakeAfterUnassign(changes);
   const reaction = !hr.ok && !fr.ok ? null : reactionView(inc, takenAt, now, (d) => `${formatWhen(d, now)} UTC`);
   const action = nextAction(inc, session.user, canEdit);
   // Журнал вокруг инцидента: окно цепочки ±5 минут и источник (если он один).

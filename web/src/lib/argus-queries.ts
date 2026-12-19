@@ -77,12 +77,15 @@ export type IncidentFilter = {
 
 /** Открыт: не закрыт и не ложное срабатывание. */
 const OPEN_SQL = "status NOT IN ('closed', 'false_positive')";
-/** Был ли take — первая реакция человека (история переходов, а не текущий статус). */
-const TAKEN_SQL = "incident_id IN (SELECT incident_id FROM incident_state_events WHERE kind = 'take')";
+/** Был ли take — реакция человека (история переходов, а не текущий статус).
+ *  Снятие ответственного (unassign) обнуляет реакцию: учитывается только take
+ *  после последнего снятия, ревизии переходов начинаются с 1 (maxIf без строк — 0). */
+export const TAKEN_SQL = `incident_id IN (SELECT incident_id FROM incident_state_events GROUP BY incident_id
+  HAVING maxIf(revision, kind = 'take') > maxIf(revision, kind = 'unassign'))`;
 /**
  * Просрочена первичная реакция (сроки — lib/shared/incident-sla REACTION_SECONDS):
  * инцидент ждёт, что его возьмут (new; escalated — так движок создаёт критические;
- * waiting_owner), и take ни разу не было. Тот же критерий — overdueMs в
+ * waiting_owner), и take не было (после последнего снятия ответственного). Тот же критерий — overdueMs в
  * lib/shared/incident-view (по полю taken строки списка).
  */
 const OVERDUE_SQL = `status IN ('new', 'escalated', 'waiting_owner') AND NOT (${TAKEN_SQL}) AND dateDiff('second', created_at, now()) > multiIf(level = 'critical', 900, level = 'high', 3600, level = 'medium', 14400, 86400)`;
@@ -497,12 +500,13 @@ export async function incidentClosuresFor(ids: string[]): Promise<Record<string,
 }
 
 export async function incidentFirstResponse(id: string): Promise<string | null> {
-	const rows = await chQuery<{ responded_at: string }>(
-		`SELECT toString(min(changed_at)) AS responded_at
-		 FROM incident_state_events WHERE incident_id = {id:String} AND kind = 'take'
-		 GROUP BY incident_id`, { id },
+	// Реакция — первый take после последнего снятия ответственного (как TAKEN_SQL).
+	const rows = await chQuery<{ responded_at: string; takes: number | string }>(
+		`SELECT toString(minIf(changed_at, kind = 'take')) AS responded_at, countIf(kind = 'take') AS takes
+		 FROM incident_state_events WHERE incident_id = {id:String}
+		   AND revision > (SELECT maxIf(revision, kind = 'unassign') FROM incident_state_events WHERE incident_id = {id:String})`, { id },
 	);
-	return rows[0]?.responded_at ?? null;
+	return rows[0] && Number(rows[0].takes) > 0 ? rows[0].responded_at : null;
 }
 
 export type VerdictRow = {

@@ -403,7 +403,8 @@ export async function scanGroupAction(_prev: FormState, formData: FormData): Pro
   } else if (op !== "take" && op !== "unassign") {
     return { error: "Неизвестное действие" };
   }
-  let done = 0, skipped = 0;
+  // Пропуски по причинам: завершённые отдельно от «чужих/уже назначенных» и «без ответственного».
+  let done = 0, skippedFinal = 0, skippedOther = 0;
   try {
     if (op === "assign") {
       const users = await listUsers();
@@ -416,9 +417,9 @@ export async function scanGroupAction(_prev: FormState, formData: FormData): Pro
     }
     for (const inc of incs) {
       const id = inc.incident_id;
-      if (FINAL_STATUSES.has(inc.status)) { skipped++; continue; }
+      if (FINAL_STATUSES.has(inc.status)) { skippedFinal++; continue; }
       if (op === "take" || op === "close") {
-        if (inc.owner && inc.owner !== s.user) { skipped++; continue; } // чужой инцидент не трогаем
+        if (inc.owner && inc.owner !== s.user) { skippedOther++; continue; } // чужой инцидент не трогаем
         if (!inc.owner || inc.status === "new" || inc.status === "waiting_owner") {
           await incidentTransition({ id, kind: "take", actor: s.user, role: s.role });
           await audit(s.user, "incident.take", id, `взял в работу (группа ${subnet})`);
@@ -428,23 +429,24 @@ export async function scanGroupAction(_prev: FormState, formData: FormData): Pro
           await audit(s.user, "incident.status", id, `${inc.status} → ${status} · ${s.user} · ${closureLabelText(label!)} · группа ${subnet} · ${reason}`);
         }
       } else if (op === "unassign") {
-        if (!inc.owner) { skipped++; continue; }
+        if (!inc.owner) { skippedOther++; continue; }
         await incidentTransition({ id, kind: "unassign", actor: s.user, role: s.role });
         await audit(s.user, "incident.unassign", id, `${inc.owner} → без ответственного (группа ${subnet})`);
       } else {
-        if (inc.owner === owner) { skipped++; continue; }
+        if (inc.owner === owner) { skippedOther++; continue; }
         await incidentTransition({ id, kind: "assign", owner, actor: s.user, role: s.role });
         await audit(s.user, "incident.assign", id, `${inc.owner || "без ответственного"} → ${owner} (группа ${subnet})`);
       }
       done++;
     }
-    await audit(s.user, "incident.group", subnet, `${op}: выполнено ${done}, пропущено ${skipped}`);
+    await audit(s.user, "incident.group", subnet, `${op}: выполнено ${done}, пропущено ${skippedFinal + skippedOther}`);
   } catch (err) {
     revalidatePath("/incidents");
     if (err instanceof IncidentWorkflowError) return { error: `${err.message} (выполнено ${done})` };
     return { error: `${shortError("incident.group", err)} (выполнено ${done})` };
   }
   revalidatePath("/incidents");
-  const why = op === "unassign" ? "без ответственного" : "чужие или уже назначенные";
-  return { error: null, ok: true, message: `выполнено ${done}${skipped ? `, пропущено ${skipped} (${why})` : ""}` };
+  const other = op === "unassign" ? "без ответственного" : op === "assign" ? "уже назначены" : "чужие";
+  const skipped = [skippedOther && `${skippedOther} ${other}`, skippedFinal && `${skippedFinal} завершены`].filter(Boolean).join(", ");
+  return { error: null, ok: true, message: `выполнено ${done}${skipped ? `, пропущено: ${skipped}` : ""}` };
 }

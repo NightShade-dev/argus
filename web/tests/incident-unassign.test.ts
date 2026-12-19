@@ -68,15 +68,16 @@ test("групповое снятие — только администрато�
     { incident_id: "INC-1", owner: "analyst1", status: "in_progress" },
     { incident_id: "INC-2", owner: "", status: "new" },
     { incident_id: "INC-3", owner: "analyst2", status: "waiting_owner" },
+    { incident_id: "INC-4", owner: "analyst2", status: "closed" },
   ];
   mocks.queries.scanGroupIncidents = async () => group;
-  const fd = () => formData({ op: "unassign", subnet: "203.0.113.0/24", confirm: "yes", ids: "INC-1,INC-2,INC-3" });
+  const fd = () => formData({ op: "unassign", subnet: "203.0.113.0/24", confirm: "yes", ids: "INC-1,INC-2,INC-3,INC-4" });
   await login("analyst1");
   assert.match((await incidents.scanGroupAction({ error: null }, fd())).error ?? "", /Недостаточно прав/);
   await login("admin");
   const res = await incidents.scanGroupAction({ error: null }, fd());
   assert.equal(res.error, null);
-  assert.match(res.message ?? "", /выполнено 2, пропущено 1 \(без ответственного\)/);
+  assert.equal(res.message, "выполнено 2, пропущено: 1 без ответственного, 1 завершены");
   assert.deepEqual(writes, [
     { id: "INC-1", kind: "unassign", actor: "admin", role: "admin" },
     { id: "INC-3", kind: "unassign", actor: "admin", role: "admin" },
@@ -118,6 +119,15 @@ test("разбор адреса: строже движка, пустой — с�
   for (const bad of ["anna", "anna@localhost", "a@@x.ru", "Anna <a@x.ru>", "a b@x.ru", "a..b@x.ru", ".a@x.ru", "a@x.ru,b@x.ru", "a@-x.ru", "a".repeat(65) + "@x.ru", `a@${"x".repeat(250)}.ru`]) {
     assert.equal(parseContactEmail(bad), null, bad);
   }
+});
+
+test("первая реакция по истории: take после последнего снятия", async () => {
+  const { firstTakeAfterUnassign } = await import("../src/lib/shared/incident-view");
+  const c = (revision: number, kind: string) => ({ revision, kind, changed_at: `t${revision}` });
+  assert.equal(firstTakeAfterUnassign([c(1, "take"), c(2, "status")]), "t1");
+  assert.equal(firstTakeAfterUnassign([c(2, "unassign"), c(1, "take")]), null, "порядок — по ревизии");
+  assert.equal(firstTakeAfterUnassign([c(1, "take"), c(2, "unassign"), c(3, "assign"), c(4, "take"), c(5, "take")]), "t4");
+  assert.equal(firstTakeAfterUnassign([]), null);
 });
 
 test("история: подпись снятия ответственного", () => {

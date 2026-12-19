@@ -417,7 +417,7 @@ test("scanGroupAction: подтверждение, сверка размера �
   assert.equal(writes.length, 0, "без подтверждения и при изменившейся группе ничего не меняется");
   const took = await incidents.scanGroupAction({ error: null }, formData({ ...base, op: "take", confirm: "yes" }));
   assert.equal(took.error, null);
-  assert.match(took.message ?? "", /выполнено 1, пропущено 1/);
+  assert.match(took.message ?? "", /выполнено 1, пропущено: 1 чужие$/);
   assert.deepEqual(writes, [[{ id: "INC-51", kind: "take", actor: "analyst1", role: "analyst" }]], "чужой INC-52 не тронут");
   writes.length = 0;
   assert.match((await incidents.scanGroupAction({ error: null }, formData({ ...base, op: "close", confirm: "yes", status: "closed", reason: "коротко" }))).error ?? "", /причину от 10/);

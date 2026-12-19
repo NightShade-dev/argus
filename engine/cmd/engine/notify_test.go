@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"strings"
@@ -163,6 +164,9 @@ func (s *smtpFake) serve(conn net.Conn) {
 					for _, h := range strings.Split(raw[:i], "\n") {
 						if strings.HasPrefix(h, "Subject: ") {
 							m.subject = strings.TrimPrefix(h, "Subject: ")
+							if dec, err := new(mime.WordDecoder).DecodeHeader(m.subject); err == nil {
+								m.subject = dec // тема в RFC 2047
+							}
 						}
 					}
 					m.body = raw[i+2:]

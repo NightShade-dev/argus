@@ -1,6 +1,6 @@
 # Базовые образы пришпилены по digest (см. collector/Dockerfile — как обновлять).
 ARG REGISTRY=docker.io
-FROM ${REGISTRY}/library/golang:1.26.11@sha256:4165ee6bf3b7811fd7b40373290405c83d0167dcb87ee5f29c427cdcef45ff8f AS build
+FROM ${REGISTRY}/library/golang:1.26.12@sha256:52edb89cb5abbbf414688a978cbeda6092857274330dcc81ffb7fa02d2f4c555 AS build
 WORKDIR /src
 # Общий модуль редакции и фильтров (replace ../triage в go.mod) — именованный
 # контекст triage: compose (build.additional_contexts), release.yml (build-contexts),

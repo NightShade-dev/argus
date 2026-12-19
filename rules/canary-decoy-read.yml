@@ -1,0 +1,25 @@
+# Canary Guard (github.com/k1dory/canary-file): файл-приманка открыт или прочитан.
+# Приманку никто не должен читать — ни служба, ни человек: она лежит в каталоге,
+# который приложение не использует. Срабатывание — повод смотреть процесс
+# (attrs.pid, attrs.uid, attrs.exe) и что он делал до и после на node.
+# События приходят из stdout контейнера canary-hub (argus_agent, docker_logs),
+# включая принятые хабом от агентов других узлов: node — датчик, attrs.placement_node —
+# узел, где лежит приманка. Linux Audit (audit.access) — тот же факт от auditd.
+title: "Canary: прочитан файл-приманка"
+id: a41c-decoy-092
+level: high
+tags: [argus.deception, attack.credential_access, attack.t1552.001]
+
+detection:
+  selection:
+    source: canary.guard
+    action: [canary.file.open, canary.file.read, canary.audit.access]
+  threshold:
+    kind: count
+    count: 1
+    window: 15m
+    group_by: node, attrs.placement_id
+  condition: selection and threshold
+
+analyst:
+  profile: on-prem-strict

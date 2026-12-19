@@ -9,8 +9,8 @@ import { Field, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/componen
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { displayIpIcon, IpGlyph } from "./ip-marker";
-import { IP_ICONS, type IpIconKey, type IpProfile } from "@/lib/shared/ip-profile";
-import { commentIpAction, saveIpAction } from "@/lib/ip-actions";
+import { IP_ICONS, type IpIconKey, type IpProfile, type OwnerOption } from "@/lib/shared/ip-profile";
+import { commentIpAction, saveIpAction, searchOwnersAction } from "@/lib/ip-actions";
 import type { FormState } from "@/lib/actions";
 
 const initial: FormState = { error: null };
@@ -62,8 +62,25 @@ function EditorActions({ ip, existing, close }: { ip: string; existing: boolean;
 }
 
 // Unmount on cancel so a failed submission cannot leave an error or draft on the next edit.
+// Подсказки ответственного ищутся на сервере по вводу (только люди паспорта).
+// Ответ на устаревший ввод отбрасывается: показывается результат последнего запроса.
+function useOwnerSuggestions(term: string) {
+  const [state, setState] = useState<{ term: string; persons: OwnerOption[]; error: string | null } | null>(null);
+  useEffect(() => {
+    let live = true;
+    const timer = setTimeout(async () => {
+      const res = await searchOwnersAction(term).catch(() => ({ ok: false as const, error: "Справочник паспорта недоступен" }));
+      if (live) setState(res.ok ? { term, persons: res.persons, error: null } : { term, persons: [], error: res.error });
+    }, 250);
+    return () => { live = false; clearTimeout(timer); };
+  }, [term]);
+  return state;
+}
+
 function EditForm({ ip, profile, close }: EditorProps & { close: () => void }) {
   const [display, setDisplay] = useState(profile?.display ?? "");
+  const [host, setHost] = useState(profile?.host ?? "");
+  const [owner, setOwner] = useState(profile?.owner ?? "");
   const [tags, setTags] = useState(profile?.tags.join(", ") ?? "");
   const originalIcon = displayIpIcon(profile?.icon);
   const [icon, setIcon] = useState(originalIcon);
@@ -79,7 +96,12 @@ function EditForm({ ip, profile, close }: EditorProps & { close: () => void }) {
     return res;
   }, initial);
   useDraftWarning(display !== (profile?.display ?? "") || tags !== (profile?.tags.join(", ") ?? "")
-    || icon !== originalIcon || note !== (profile?.note ?? ""));
+    || icon !== originalIcon || note !== (profile?.note ?? "") || host !== (profile?.host ?? "") || owner !== (profile?.owner ?? ""));
+  const ownerQuery = owner.trim();
+  const suggestions = useOwnerSuggestions(ownerQuery);
+  const persons = suggestions?.persons ?? [];
+  const ownerPicked = ownerQuery ? persons.find((p) => p.person_id === ownerQuery) : undefined;
+  const searched = suggestions?.term === ownerQuery;
 
   return (
     // React resets the form after any resolved action, including a rejected edit.
@@ -93,6 +115,28 @@ function EditForm({ ip, profile, close }: EditorProps & { close: () => void }) {
           <FieldLabel htmlFor="ip-display">Имя адреса</FieldLabel>
           <Input ref={first} id="ip-display" name="display" autoComplete="off" maxLength={100} readOnly={pending}
             value={display} onChange={(e) => setDisplay(e.target.value)} placeholder="Например, офис на Невском" />
+        </Field>
+        <Field className="gap-1">
+          <FieldLabel htmlFor="ip-host">Хост</FieldLabel>
+          <Input id="ip-host" name="host" autoComplete="off" spellCheck={false} autoCapitalize="none" maxLength={253} readOnly={pending}
+            className="font-mono" value={host} onChange={(e) => setHost(e.target.value)} placeholder="srv-01.example.local" />
+        </Field>
+        <Field className="gap-1">
+          <FieldLabel htmlFor="ip-owner">Ответственный</FieldLabel>
+          <Input id="ip-owner" name="owner" list="ip-owner-list" autoComplete="off" spellCheck={false} autoCapitalize="none" maxLength={64}
+            readOnly={pending} className="font-mono" value={owner} onChange={(e) => setOwner(e.target.value)}
+            placeholder="id персоны, например i.petrov" aria-describedby="ip-owner-help" />
+          <datalist id="ip-owner-list">
+            {persons.map((p) => <option key={p.person_id} value={p.person_id}>{p.display && p.display !== p.person_id ? p.display : undefined}</option>)}
+          </datalist>
+          <p id="ip-owner-help" className="text-xs text-muted-foreground" aria-live="polite">
+            {ownerPicked ? <span className="text-foreground">{ownerPicked.display || ownerPicked.person_id}</span>
+              : ownerQuery && ownerQuery === (profile?.owner ?? "") ? "Текущий ответственный"
+              : suggestions?.error && searched ? <span className="text-[var(--status-warn)]">{suggestions.error}</span>
+              : ownerQuery && searched && !persons.length ? <span className="text-[var(--status-warn)]">Нет такой персоны среди людей паспорта</span>
+              : ownerQuery ? "Выберите персону из подсказок"
+              : "Человек из паспорта субъектов: начните вводить имя или id"}
+          </p>
         </Field>
         <FieldSet className="min-w-0">
           <FieldLegend variant="label" id="ip-icon-label">Иконка</FieldLegend>

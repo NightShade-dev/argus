@@ -1,0 +1,24 @@
+# Canary Guard: приманку изменили, переименовали, подменили или удалили. Так ведут себя
+# шифровальщики и затирание следов. attrs.response — что сделал агент: sigkill_sent
+# (ядро приняло SIGKILL), skipped с attrs.reason (процесс вне -uids, root, без
+# NoNewPrivs …), signal_failed, logged (режим журнала, удаление, Linux Audit).
+# Файл агент не восстанавливает — после разбора перевыпустите приманку (`canary plant`).
+title: "Canary: приманка изменена или удалена"
+id: a41c-decoy-093
+level: critical
+tags: [argus.deception, attack.impact, attack.t1486]
+
+detection:
+  selection:
+    source: canary.guard
+    action: [canary.file.modify, canary.file.rename, canary.file.replace, canary.file.delete,
+             canary.audit.change, canary.audit.rename, canary.audit.delete]
+  threshold:
+    kind: count
+    count: 1
+    window: 15m
+    group_by: node, attrs.placement_id
+  condition: selection and threshold
+
+analyst:
+  profile: on-prem-strict

@@ -139,6 +139,22 @@
   Это общее свойство матчера: `not X` истинен для отсутствующего поля, добавляйте проверку
   на наличие.
 
+## Canary Guard (файлы-приманки и подставные секреты)
+
+- Контейнер `canary-export` (`canary relay -stdout`, Canary Guard ≥ 0.2.0) выгружает журнал хаба
+  в stdout по одной JSON-строке на событие, включая принятые от агентов других узлов. Позиция в журнале
+  сдвигается после записи строки: пропусков нет, после сбоя возможен повтор с тем же `attrs.canary_id`.
+  Vector `argus_agent` читает его через `docker_logs` (`argus_agent_canary_containers: [canary-export]`)
+  и приводит к схеме: `source=canary.guard`, `source_class=deception`, `action=canary.<kind>`
+  (`canary.file.read`, `canary.file.modify`, `canary.secret.app_login`, `canary.sensor.overflow` …),
+  `object` — путь приманки, `node` — датчик, `attrs.placement_node` — узел приманки,
+  `attrs.placement_id`, `attrs.response`/`attrs.reason` — реакция агента (`sigkill_sent`, `skipped` …),
+  `src_ip` — адрес предъявившего подставной секрет.
+- stdout самих `canary-hub` и `canary-watch` не читать: это копия по возможности, при всплеске строки
+  пропускаются.
+- Правила: `a41c-decoy-092` (чтение), `a41c-decoy-093` (изменение, переименование, удаление),
+  `a41c-decoy-094` (предъявлен подставной секрет), `a41c-ops-095` (датчик не наблюдает).
+
 ## Forgejo runner и OpenBao
 
 - `forgejo-runner` пишет logfmt в journald: `level=info msg="task N repo is org/repo …"` — старт

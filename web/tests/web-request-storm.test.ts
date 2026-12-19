@@ -7,7 +7,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { installNextMocks, loadAuth } from "./_next-mock";
-import { intentPrefetch } from "../src/lib/shared/link-prefetch";
+import type React from "react";
+import { createIntentPrefetcher, wantsIntentPrefetch } from "../src/lib/shared/link-prefetch";
 import { refreshOnReturn, refreshOnTick } from "../src/lib/shared/auto-refresh";
 import { errorStatus, nextStatus, retryDelayMs, RETRY_MAX_MS, TAIL_EVERY_MS, tailStatusText, tailUrl } from "../src/lib/shared/tail-poll";
 import { parseRawRef, rawDeferred, rawUrl } from "../src/lib/shared/journal";
@@ -22,15 +23,58 @@ process.env.ARGUS_API_TOKEN = API;
 const rawRoute = require("../src/app/api/events/raw/route") as { GET: (req: Request) => Promise<Response> };
 const tailRoute = require("../src/app/api/events/tail/route") as { GET: (req: Request) => Promise<Response> };
 const journal = require("../src/lib/journal") as typeof import("../src/lib/journal");
+const ReactLib = require("react") as typeof import("react");
+const { renderToStaticMarkup } = require("react-dom/server") as typeof import("react-dom/server");
+const { AppRouterContext } = require("next/dist/shared/lib/app-router-context.shared-runtime") as { AppRouterContext: React.Context<unknown> };
+const ConsoleLink = (require("../src/components/console/link") as typeof import("../src/components/console/link")).default;
 /* eslint-enable @typescript-eslint/no-require-imports */
 
-test("ссылки: без явного prefetch — не предзагружать до намерения, после — поведение Next; явные true/false не меняются", () => {
-  assert.equal(intentPrefetch(undefined, false), false);
-  assert.equal(intentPrefetch(null, false), false);
-  assert.equal(intentPrefetch("auto", false), false);
-  assert.equal(intentPrefetch(undefined, true), null);
-  assert.equal(intentPrefetch(false, true), false, "prefetch={false} со страницы не включается наведением");
-  assert.equal(intentPrefetch(true, false), true);
+test("ссылки: предзагрузка по намерению — один раз на адрес; инвалидация (router.refresh) не перезапускает её, только новое намерение", () => {
+  const p = createIntentPrefetcher();
+  const calls: string[] = [];
+  let invalidate: (() => void) | undefined;
+  const prefetch = (href: string, o?: { onInvalidate?: () => void }) => { calls.push(href); invalidate = o?.onInvalidate; };
+  assert.equal(p.intent("/incidents/INC-1", prefetch), true);
+  assert.equal(p.intent("/incidents/INC-1", prefetch), false, "повторное наведение — без запроса");
+  assert.deepEqual(calls, ["/incidents/INC-1"]);
+  invalidate?.(); // Next: данные устарели (router.refresh)
+  assert.deepEqual(calls, ["/incidents/INC-1"], "после refresh сама ничего не грузит");
+  assert.equal(p.intent("/incidents/INC-1", prefetch), true, "новое намерение после инвалидации — снова предзагрузка");
+  assert.equal(calls.length, 2);
+  assert.equal(wantsIntentPrefetch(undefined, "/events"), true);
+  assert.equal(wantsIntentPrefetch(false, "/events"), false, "prefetch={false} со страницы не включается наведением");
+  assert.equal(wantsIntentPrefetch(undefined, { pathname: "/events" }), false);
+  assert.equal(wantsIntentPrefetch(undefined, "https://example.org/"), false);
+});
+
+test("Link консоли: next/link всегда prefetch={false}; наведение → один router.prefetch, refresh и повторное наведение — без нового", () => {
+  const prefetched: string[] = [];
+  const invalidators: Array<() => void> = [];
+  const router = {
+    back() {}, forward() {}, hmrRefresh() {}, push() {}, replace() {},
+    refresh() { for (const f of invalidators.splice(0)) f(); }, // как Next: refresh инвалидирует предзагрузки
+    prefetch(href: string, o?: { onInvalidate?: () => void }) { prefetched.push(href); if (o?.onInvalidate) invalidators.push(o.onInvalidate); },
+  };
+  type LinkEl = React.ReactElement<{ prefetch?: unknown; onMouseEnter?: (e: unknown) => void; onFocus?: (e: unknown) => void }>;
+  const seen: { el?: LinkEl } = {};
+  const href = `/incidents/INC-${Date.now()}`;
+  function Probe() {
+    seen.el = ConsoleLink({ href, children: "x" }) as LinkEl;
+    return null;
+  }
+  renderToStaticMarkup(ReactLib.createElement(AppRouterContext.Provider, { value: router }, ReactLib.createElement(Probe)));
+  assert.ok(seen.el);
+  const link = seen.el;
+  assert.equal(link.props.prefetch, false);
+  link.props.onMouseEnter?.({});
+  link.props.onFocus?.({});
+  assert.deepEqual(prefetched, [href], "наведение и фокус — одна предзагрузка");
+  router.refresh();
+  assert.deepEqual(prefetched, [href], "refresh не предзагружает снова");
+  renderToStaticMarkup(ReactLib.createElement(AppRouterContext.Provider, { value: router }, ReactLib.createElement(Probe)));
+  assert.equal(seen.el.props.prefetch, false, "после перерисовки — по-прежнему без автоматической предзагрузки");
+  link.props.onMouseEnter?.({});
+  assert.deepEqual(prefetched, [href, href], "после refresh — только по новому намерению");
 });
 
 test("ссылки: next/link напрямую импортирует только обёртка components/console/link", () => {
@@ -64,6 +108,11 @@ test("tail: пауза после ошибок подряд растёт 5 → 1
   assert.equal(e1.failures, 1);
   assert.equal(e3.failures, 3);
   assert.match(tailStatusText(e3, true, true), /повторим через 20 с/);
+  // Счётчик цикла опроса — единственный источник: после перезапуска слежения
+  // (цикл снова с 1) подпись не тянет старое число из прошлого статуса.
+  const restarted = errorStatus(e3, new Error("HTTP 503"), undefined, 1);
+  assert.equal(restarted.failures, 1);
+  assert.match(tailStatusText(restarted, true, true), /повторим через 5 с/);
   const ok = nextStatus(e3, { added: [], trimmed: 0, pending: 0, throttled: 0 });
   assert.equal(ok.failures, 0);
   assert.equal(ok.error, null);
@@ -154,6 +203,10 @@ test("журнал: лента и tail с brief выбирают длину raw 
   assert.match(listSql, /toUInt32\(length\(raw\)\) AS raw_len/);
   assert.doesNotMatch(listSql, /,\s*raw\s+FROM/, "текст raw в ленту не выбирается");
   assert.doesNotMatch(listSql, /AS raw\b/, "алиас raw подменил бы столбец в хеше id");
+  // received и начальный курсор — явно в UTC: на сервере не в UTC toString(received_at)
+  // дал бы местное время, а курсор tail и /api/events/raw читают его как UTC.
+  assert.match(listSql, /toString\(toTimeZone\(received_at, 'UTC'\)\) AS received/);
+  assert.match(sql.find((s) => s.includes("AS n")) ?? "", /toTimeZone\(now\(\) - \{seal:UInt32\} - 1, 'UTC'\)/);
   assert.equal(page.rows[0].raw, "");
   assert.equal(page.rows[0].raw_len, 120);
   assert.equal(rawDeferred(page.rows[0]), true);
@@ -167,4 +220,18 @@ test("журнал: лента и tail с brief выбирают длину raw 
   const full = sql.find((s) => s.includes("ORDER BY received_at ASC")) ?? "";
   assert.match(full, /, raw FROM/);
   assert.doesNotMatch(full, /raw_len/);
+});
+
+test("GET /api/events/raw: свой лимит запросов — исчерпанный бакет опроса tail раскрытие не блокирует", async (t) => {
+  t.mock.method(globalThis, "fetch", async (_u: unknown, init?: RequestInit) =>
+    new Response(String(init?.body ?? "").startsWith("SELECT raw") ? '{"raw":"x"}\n' : ""));
+  const CURSOR = encodeURIComponent("2026-10-24 12:00:00|7");
+  let throttled = false;
+  for (let i = 0; i < 200 && !throttled; i++) {
+    const r = await tailRoute.GET(new Request(`http://x/api/events/tail?cursor=${CURSOR}&brief=1`, { headers: { authorization: `Bearer ${API}` } }));
+    throttled = r.status === 429;
+  }
+  assert.ok(throttled, "бакет tail исчерпан");
+  const raw = await rawRoute.GET(rawReq(RAW_QS, API));
+  assert.equal(raw.status, 200, "раскрытие строки — в своём бакете");
 });

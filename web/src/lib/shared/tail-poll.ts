@@ -113,8 +113,14 @@ export function nextStatus(prev: TailStatus | null, r: Pick<TailResult, "added" 
   return { at, added: (prev?.added ?? 0) + r.added.length, trimmed: (prev?.trimmed ?? 0) + r.trimmed, pending: r.pending, throttled: r.throttled, error: r.error ?? null, failures: 0 };
 }
 
-export function errorStatus(prev: TailStatus | null, e: unknown, at = new Date().toISOString()): TailStatus {
-  return { at, added: prev?.added ?? 0, trimmed: prev?.trimmed ?? 0, pending: prev?.pending ?? 0, throttled: 0, error: e instanceof Error ? e.message : "ошибка", failures: (prev?.failures ?? 0) + 1 };
+/**
+ * Статус после ошибки такта. failures — счётчик ошибок подряд того цикла опроса,
+ * который и выбирает паузу (retryDelayMs): подпись берёт его отсюда, поэтому
+ * показанная пауза всегда совпадает с настоящей, в том числе после перезапуска
+ * слежения. Без счётчика — следующий за prev.
+ */
+export function errorStatus(prev: TailStatus | null, e: unknown, at = new Date().toISOString(), failures = (prev?.failures ?? 0) + 1): TailStatus {
+  return { at, added: prev?.added ?? 0, trimmed: prev?.trimmed ?? 0, pending: prev?.pending ?? 0, throttled: 0, error: e instanceof Error ? e.message : "ошибка", failures };
 }
 
 /** Подпись состояния ленты рядом с кнопкой live-tail. */

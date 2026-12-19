@@ -95,7 +95,9 @@ export function EventFeed({ initial, incidents: initialIncidents, filters, curso
         if (ctrl.signal.aborted) return;
         failures += 1;
         delay = retryDelayMs(failures);
-        setStatus((prev) => errorStatus(prev, e));
+        // Подпись паузы — из того же счётчика, что выбрал delay (не из прошлого статуса).
+        const n = failures;
+        setStatus((prev) => errorStatus(prev, e, undefined, n));
       }
       if (!ctrl.signal.aborted) schedule(delay);
     };

@@ -23,7 +23,10 @@ export const TAIL_TS_SLACK_MIN = 60;
  *  Полностью одинаковые события в одну секунду неразличимы — это дубли. */
 const HID = "cityHash64(received_at, ts, source, node, action, outcome, actor_name, object, src_ip, src_port, dst_ip, dst_port, raw)";
 
-const COLUMNS = `toString(ts) AS time, toString(received_at) AS received,
+// received_at — DateTime без явной зоны: toString отдал бы время в зоне сервера,
+// а курсор tail и /api/events/raw читают его как UTC. Поэтому — явно в UTC (как ts).
+// Хеш строки (HID) считается по самому столбцу и от представления не зависит.
+const COLUMNS = `toString(ts) AS time, toString(toTimeZone(received_at, 'UTC')) AS received,
   toString(${HID}) AS id,
   severity, source, source_class, vendor, product, action, outcome, actor_name, actor_kind, object, node, session_id,
   src_ip, src_port, dst_ip, dst_port, proto, bytes, packets, value, unit, pii, attrs`;
@@ -107,7 +110,7 @@ export async function journalSearch(f: JournalFilters): Promise<JournalResult> {
     // Начальный курсор — последняя закрытая секунда по часам ClickHouse, снятая
     // до выборки страницы: всё, что позже, tail прочитает, когда секунда
     // закроется; пересечение со страницей снимет дедупликация по id на клиенте.
-    const [{ n }] = await chQuery<{ n: string }>("SELECT toString(now() - {seal:UInt32} - 1) AS n", { seal: TAIL_SEAL_SEC }, SEARCH_SETTINGS);
+    const [{ n }] = await chQuery<{ n: string }>("SELECT toString(toTimeZone(now() - {seal:UInt32} - 1, 'UTC')) AS n", { seal: TAIL_SEAL_SEC }, SEARCH_SETTINGS);
     cursor = formatTailCursor({ at: n, after: ID_MAX });
     const optionsP = Promise.all([
       chQuery<{ v: string }>(`SELECT source AS v FROM events WHERE ${timeOnly.where} GROUP BY v ORDER BY count() DESC LIMIT 100`, timeOnly.params, SEARCH_SETTINGS),

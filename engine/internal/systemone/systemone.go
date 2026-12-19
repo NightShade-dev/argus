@@ -1,7 +1,7 @@
 // Package systemone — клиент протокола TypeSafe System One (POST /v1/systemone):
 // состояние и типизированные вопросы на входе, ответы с распределениями на
 // выходе. Один протокол у Jev (api.typesafe.ai или OpenRouter
-// /api/alpha/decisions) и у локального laya-serve — модель выбирается
+// /api/v1/decisions) и у локального laya-serve — модель выбирается
 // конфигурацией, код один.
 //
 // Формат — https://docs.typesafe.ai/introduction/quickstart (Raw Response) и
@@ -293,7 +293,7 @@ func unit(p float64) bool { return !math.IsNaN(p) && p >= 0 && p <= 1 }
 //	ARGUS_LAYA_MODEL      — по умолчанию laya-multilingual
 //	ARGUS_LAYA_TOKEN      — Bearer, если laya-serve за токеном
 //	ARGUS_JEV_ENABLED=1   — явное включение облачного Jev (без него ключ игнорируется)
-//	ARGUS_JEV_ENDPOINT    — по умолчанию https://openrouter.ai/api/alpha/decisions
+//	ARGUS_JEV_ENDPOINT    — по умолчанию https://openrouter.ai/api/v1/decisions
 //	ARGUS_JEV_API_KEY     — ключ (в инфраструктуре — vault_argus_*)
 //	ARGUS_JEV_MODEL       — по умолчанию typesafe/jev-1.13
 //
@@ -311,7 +311,7 @@ func FromEnv(getenv func(string) string) (laya, jev *Client) {
 	}
 	if getenv("ARGUS_JEV_ENABLED") == "1" {
 		if key := strings.TrimSpace(getenv("ARGUS_JEV_API_KEY")); key != "" {
-			jev = &Client{Name: "jev", Endpoint: or("ARGUS_JEV_ENDPOINT", "https://openrouter.ai/api/alpha/decisions"),
+			jev = &Client{Name: "jev", Endpoint: or("ARGUS_JEV_ENDPOINT", "https://openrouter.ai/api/v1/decisions"),
 				APIKey: key, Model: or("ARGUS_JEV_MODEL", "typesafe/jev-1.13")}
 		}
 	}

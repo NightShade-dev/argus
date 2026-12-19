@@ -3,7 +3,7 @@ import type { JournalEvent } from "./shared/journal";
 import type { Session } from "./auth";
 import { ROLE_RANK } from "./shared/incidents";
 import { chCommand, chQuery, safeQuery } from "./clickhouse";
-import { profileIp, type IpComment, type IpEdit, type IpIncident, type IpMark, type IpProfile } from "./shared/ip-profile";
+import { incidentIpSql, profileIp, type IpComment, type IpEdit, type IpIncident, type IpMark, type IpProfile } from "./shared/ip-profile";
 
 export async function ipProfile(ip: string): Promise<IpProfile | null> {
   const rows = await chQuery<IpProfile>(
@@ -41,23 +41,21 @@ export async function writeIpProfile(p: IpEdit, user: string) {
   { async_insert: 0 });
 }
 
-// Инциденты адреса вычисляются, а не хранятся: адрес — субъект инцидента
-// (правила HTTP и сканов пишут IP клиента в actor_name) или его узел. Сравнение —
-// через toIPv6OrNull, чтобы ::ffff:192.0.2.1 и 192.0.2.1 считались одним адресом.
+// Инциденты адреса вычисляются, а не хранятся (предикат incidentIpSql — общий
+// с фильтром очереди ?ip=). Строки и счётчик — одним запросом: count() OVER ()
+// считается до LIMIT, так что они не расходятся между двумя чтениями.
 export const IP_INCIDENTS_SHOWN = 10;
-const IP_INCIDENT_MATCH = `(toIPv6OrNull(actor_name) = toIPv6({ip:String}) OR toIPv6OrNull(node) = toIPv6({ip:String}))`;
 
 export async function ipIncidents(ip: string): Promise<{ total: number; rows: IpIncident[] }> {
-  const [rows, count] = await Promise.all([
-    chQuery<Omit<IpIncident, "created_at"> & { created_s: string }>(`SELECT incident_id, level, status, rule_id, rule_title, toString(created_at) AS created_s,
-        if(toIPv6OrNull(actor_name) = toIPv6({ip:String}), 'actor', 'node') AS role
-      FROM incidents_current WHERE ${IP_INCIDENT_MATCH}
-      ORDER BY created_at DESC, incident_id DESC LIMIT {limit:UInt32}`, { ip, limit: IP_INCIDENTS_SHOWN }),
-    chQuery<{ n: number | string }>(`SELECT count() AS n FROM incidents_current WHERE ${IP_INCIDENT_MATCH}`, { ip }),
-  ]);
+  const rows = await chQuery<Omit<IpIncident, "created_at"> & { created_s: string; total: number | string }>(
+    `SELECT incident_id, level, status, rule_id, rule_title, toString(created_at) AS created_s,
+        if(toIPv6OrNull(actor_name) = toIPv6({ip:String}), 'actor', 'node') AS role, count() OVER () AS total
+      FROM incidents_current WHERE ${incidentIpSql("ip")}
+      ORDER BY created_at DESC, incident_id DESC LIMIT {limit:UInt32}`, { ip, limit: IP_INCIDENTS_SHOWN });
   return {
-    total: Number(count[0]?.n ?? 0),
-    rows: rows.map(({ created_s, ...rest }) => ({ ...rest, created_at: created_s })),
+    total: Number(rows[0]?.total ?? 0),
+    rows: rows.map((r) => ({ incident_id: r.incident_id, level: r.level, status: r.status, rule_id: r.rule_id,
+      rule_title: r.rule_title, created_at: r.created_s, role: r.role })),
   };
 }
 

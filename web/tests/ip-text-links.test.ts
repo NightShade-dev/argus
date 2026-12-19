@@ -78,7 +78,7 @@ test("комментарий /network остаётся обычным текст
   assert.deepEqual(hrefs(comment), links);
   assert.match(comment, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;/);
   assert.doesNotMatch(comment, /<img|<script|href="javascript:/i);
-  // Инциденты адреса — отдельная панель карточки (список и счётчик), к тексту комментария не относятся.
+  // Инциденты адреса — отдельная панель карточки, к тексту комментария не относятся.
   const queries = db.mock.calls.map((c) => String(c.arguments[1]?.body)).filter((q) => !q.includes("FROM incidents_current"));
   assert.equal(queries.length, 2, "только карточка и комментарии");
 });

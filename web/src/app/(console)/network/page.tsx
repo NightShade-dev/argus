@@ -15,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import { requirePageSession } from "@/lib/auth";
 import { safeQuery } from "@/lib/clickhouse";
 import { ipComments, ipIncidents, ipProfile, ipMarks, recentIpMarks, IP_INCIDENTS_SHOWN } from "@/lib/ip-profiles";
-import { getPerson, listPersonOptions } from "@/lib/actors";
+import { getPerson } from "@/lib/actors";
 import { LevelBadge, StatusBadge } from "@/components/console/incident-badges";
 import { isIncidentStatus } from "@/lib/shared/incidents";
 import { plural } from "@/lib/shared/plural";
@@ -86,7 +86,7 @@ async function Owner({ id }: { id: string }) {
 
 async function Incidents({ ip }: { ip: string }) {
   const r = await safeQuery(() => ipIncidents(ip));
-  const all = `/incidents?q=${encodeURIComponent(ip)}`;
+  const all = `/incidents?ip=${encodeURIComponent(ip)}`;
   return (
     <Panel id="ip-incidents" label={r.ok ? `Инциденты · ${fmtNum(r.data.total)}` : "Инциденты"}
       meta="адрес — субъект или узел инцидента" bodyClassName={r.ok && r.data.rows.length ? "p-0" : undefined}
@@ -114,11 +114,7 @@ async function Incidents({ ip }: { ip: string }) {
 }
 
 async function Profile({ ip, admin, range }: { ip: string; admin: boolean; range: string }) {
-  const [p, history, persons] = await Promise.all([
-    safeQuery(() => ipProfile(ip)), safeQuery(() => ipComments(ip)),
-    admin ? safeQuery(() => listPersonOptions()) : Promise.resolve(null),
-  ]);
-  const options = persons?.ok ? persons.data.map((x) => ({ person_id: x.person_id, display: x.display })) : [];
+  const [p, history] = await Promise.all([safeQuery(() => ipProfile(ip)), safeQuery(() => ipComments(ip))]);
   return (
     <div className="grid min-w-0 gap-4 lg:grid-cols-2">
       <Panel label="Карточка IP" actions={
@@ -138,7 +134,7 @@ async function Profile({ ip, admin, range }: { ip: string; admin: boolean; range
               {p.data.note && <p className="whitespace-pre-wrap text-sm">{p.data.note}</p>}
               <p className={hint}><bdi>{p.data.updated_by}</bdi> · {formatTs(p.data.updated_at)}</p>
             </div> : !admin && <p className={hint}>Пометку может добавить администратор.</p>}
-            {admin && <IpEditor key={p.data?.revision ?? ip} ip={ip} profile={p.data} persons={options} />}
+            {admin && <IpEditor key={p.data?.revision ?? ip} ip={ip} profile={p.data} />}
           </>}
           <p className={hint}>Пометку видит команда. Она не меняет репутацию, владельца или правила защиты.</p>
         </div>

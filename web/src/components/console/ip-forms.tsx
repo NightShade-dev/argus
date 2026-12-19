@@ -9,15 +9,14 @@ import { Field, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/componen
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { displayIpIcon, IpGlyph } from "./ip-marker";
-import { IP_ICONS, type IpIconKey, type IpProfile } from "@/lib/shared/ip-profile";
-import { commentIpAction, saveIpAction } from "@/lib/ip-actions";
+import { IP_ICONS, type IpIconKey, type IpProfile, type OwnerOption } from "@/lib/shared/ip-profile";
+import { commentIpAction, saveIpAction, searchOwnersAction } from "@/lib/ip-actions";
 import type { FormState } from "@/lib/actions";
 
 const initial: FormState = { error: null };
 const iconKeys = Object.keys(IP_ICONS) as IpIconKey[];
 const area = "block w-full resize-y rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-ring";
-export type OwnerOption = { person_id: string; display: string };
-type EditorProps = { ip: string; profile: IpProfile | null; persons: OwnerOption[] };
+type EditorProps = { ip: string; profile: IpProfile | null };
 
 function useDraftWarning(dirty: boolean) {
   useEffect(() => {
@@ -28,11 +27,11 @@ function useDraftWarning(dirty: boolean) {
   }, [dirty]);
 }
 
-export function IpEditor({ ip, profile, persons }: EditorProps) {
+export function IpEditor({ ip, profile }: EditorProps) {
   const [editing, setEditing] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const Icon = profile ? Pencil : Plus;
-  if (editing) return <EditForm ip={ip} profile={profile} persons={persons} close={() => {
+  if (editing) return <EditForm ip={ip} profile={profile} close={() => {
     setEditing(false);
     requestAnimationFrame(() => trigger.current?.focus());
   }} />;
@@ -63,7 +62,22 @@ function EditorActions({ ip, existing, close }: { ip: string; existing: boolean;
 }
 
 // Unmount on cancel so a failed submission cannot leave an error or draft on the next edit.
-function EditForm({ ip, profile, persons, close }: EditorProps & { close: () => void }) {
+// Подсказки ответственного ищутся на сервере по вводу (только люди паспорта).
+// Ответ на устаревший ввод отбрасывается: показывается результат последнего запроса.
+function useOwnerSuggestions(term: string) {
+  const [state, setState] = useState<{ term: string; persons: OwnerOption[]; error: string | null } | null>(null);
+  useEffect(() => {
+    let live = true;
+    const timer = setTimeout(async () => {
+      const res = await searchOwnersAction(term).catch(() => ({ ok: false as const, error: "Справочник паспорта недоступен" }));
+      if (live) setState(res.ok ? { term, persons: res.persons, error: null } : { term, persons: [], error: res.error });
+    }, 250);
+    return () => { live = false; clearTimeout(timer); };
+  }, [term]);
+  return state;
+}
+
+function EditForm({ ip, profile, close }: EditorProps & { close: () => void }) {
   const [display, setDisplay] = useState(profile?.display ?? "");
   const [host, setHost] = useState(profile?.host ?? "");
   const [owner, setOwner] = useState(profile?.owner ?? "");
@@ -84,7 +98,10 @@ function EditForm({ ip, profile, persons, close }: EditorProps & { close: () => 
   useDraftWarning(display !== (profile?.display ?? "") || tags !== (profile?.tags.join(", ") ?? "")
     || icon !== originalIcon || note !== (profile?.note ?? "") || host !== (profile?.host ?? "") || owner !== (profile?.owner ?? ""));
   const ownerQuery = owner.trim();
+  const suggestions = useOwnerSuggestions(ownerQuery);
+  const persons = suggestions?.persons ?? [];
   const ownerPicked = ownerQuery ? persons.find((p) => p.person_id === ownerQuery) : undefined;
+  const searched = suggestions?.term === ownerQuery;
 
   return (
     // React resets the form after any resolved action, including a rejected edit.
@@ -112,11 +129,13 @@ function EditForm({ ip, profile, persons, close }: EditorProps & { close: () => 
           <datalist id="ip-owner-list">
             {persons.map((p) => <option key={p.person_id} value={p.person_id}>{p.display && p.display !== p.person_id ? p.display : undefined}</option>)}
           </datalist>
-          <p id="ip-owner-help" className="text-xs text-muted-foreground">
+          <p id="ip-owner-help" className="text-xs text-muted-foreground" aria-live="polite">
             {ownerPicked ? <span className="text-foreground">{ownerPicked.display || ownerPicked.person_id}</span>
-              : ownerQuery && ownerQuery === (profile?.owner ?? "") ? "Персона из паспорта"
-              : ownerQuery ? <span className="text-[var(--status-warn)]">Нет такой персоны — выберите из подсказок</span>
-              : persons.length ? `Персона из паспорта субъектов · ${persons.length} в справочнике` : "Справочник паспорта пуст или недоступен"}
+              : ownerQuery && ownerQuery === (profile?.owner ?? "") ? "Текущий ответственный"
+              : suggestions?.error && searched ? <span className="text-[var(--status-warn)]">{suggestions.error}</span>
+              : ownerQuery && searched && !persons.length ? <span className="text-[var(--status-warn)]">Нет такой персоны среди людей паспорта</span>
+              : ownerQuery ? "Выберите персону из подсказок"
+              : "Человек из паспорта субъектов: начните вводить имя или id"}
           </p>
         </Field>
         <FieldSet className="min-w-0">

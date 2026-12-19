@@ -4,9 +4,9 @@ import { revalidatePath } from "next/cache";
 import { authorize } from "./auth";
 import type { FormState } from "./actions";
 import { audit } from "./argus-queries";
-import { getPerson } from "./actors";
+import { getPerson, searchOwnerPersons } from "./actors";
 import { addIpComment, ipProfile, writeIpProfile } from "./ip-profiles";
-import { parseIpComment, parseIpEdit } from "./shared/ip-profile";
+import { parseIpComment, parseIpEdit, parseOwnerTerm, type OwnerOption } from "./shared/ip-profile";
 
 // Несколько серверных модулей могут загрузить это действие в одном процессе web.
 // Очередь общая для них, но не координирует разные процессы или реплики.
@@ -56,8 +56,8 @@ export async function saveIpAction(_prev: FormState, form: FormData): Promise<Fo
       if ((current?.revision ?? "") !== edit.revision) return { error: "Карточка изменилась. Обновите страницу и проверьте правки." };
       // Новый ответственный должен быть персоной паспорта. Прежний сохраняется,
       // даже если его уже удалили из справочника: правка имени не сбрасывает владельца.
-      if (edit.owner && edit.owner !== current?.owner && !(await getPerson(edit.owner))) {
-        return { error: "Ответственного нет в паспорте субъектов. Выберите персону из списка." };
+      if (edit.owner && edit.owner !== current?.owner && (await getPerson(edit.owner))?.kind !== "person") {
+        return { error: "Ответственного нет среди людей паспорта субъектов. Выберите персону из списка." };
       }
     } catch {
       return { error: "Не удалось проверить версию карточки или ответственного" };
@@ -73,4 +73,18 @@ export async function commentIpAction(_prev: FormState, form: FormData): Promise
   if (!parsed.ok) return { error: parsed.error };
   const { ip, body } = parsed.value;
   return record(a.session.user, "ip.comment", ip, () => addIpComment(ip, a.session.user, body));
+}
+
+// Подсказки ответственного — тому же, кто правит карточку (администратору).
+export async function searchOwnersAction(term: unknown): Promise<{ ok: true; persons: OwnerOption[] } | { ok: false; error: string }> {
+  const a = await authorize("admin");
+  if (!a.ok) return { ok: false, error: a.error };
+  const q = parseOwnerTerm(term);
+  if (q === null) return { ok: false, error: "Некорректный запрос" };
+  try {
+    const persons = await searchOwnerPersons(q);
+    return { ok: true, persons: persons.map((p) => ({ person_id: p.person_id, display: p.display })) };
+  } catch {
+    return { ok: false, error: "Справочник паспорта недоступен" };
+  }
 }

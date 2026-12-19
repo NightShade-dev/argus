@@ -107,6 +107,28 @@ test("IP card: host and owner live in the profile revision, incidents are comput
   ]);
   assert.equal(found.rows[0].created_at, "2026-12-03 10:00:00");
   assert.deepEqual(await profiles.ipIncidents("2001:db8::" + tag.slice(0, 4)), { total: 0, rows: [] });
+  // Очередь ?ip= — тот же предикат: те же инциденты, что на карточке, без 198.51.x.y0.
+  const { incidentsList } = await import("../src/lib/argus-queries");
+  const queue = await incidentsList({ ip, pageSize: 50 });
+  assert.equal(queue.total, 3);
+  assert.deepEqual(queue.rows.map((r) => r.incident_id).sort(), found.rows.map((r) => r.incident_id).sort());
+  // Последняя версия решает: адрес ушёл из инцидента — инцидент выпадает и из счёта.
+  await ch().chCommand(`INSERT INTO incidents (incident_id, updated_at, created_at, rule_id, rule_title, level, status, actor_name, node)
+    SELECT {id:String}, now() + 5, toDateTime('2026-12-01 10:00:00', 'UTC'), 'r', 'Правило', 'high', 'new', 'bob', 'srv'`, { id: `INC-9${tag}1` });
+  assert.equal((await profiles.ipIncidents(ip)).total, 2);
+  assert.equal((await incidentsList({ ip })).total, 2);
+});
+
+test("IP card owner suggestions: people only, search by id and name", { skip }, async () => {
+  await applyAllMigrations();
+  const { searchOwnerPersons } = await import("../src/lib/actors");
+  const tag = randomBytes(4).toString("hex");
+  for (const [id, display, kind] of [[`p.${tag}`, `Пётр ${tag}`, "person"], [`svc.${tag}`, `Сервис ${tag}`, "service"]]) {
+    await ch().chCommand(`INSERT INTO identities (person_id, display, kind, updated_at) SELECT {id:String}, {display:String}, {kind:String}, now64(3)`, { id, display, kind });
+  }
+  assert.deepEqual((await searchOwnerPersons(tag)).map((p) => p.person_id), [`p.${tag}`]);
+  assert.deepEqual((await searchOwnerPersons("пЁтр " + tag)).map((p) => p.person_id), [`p.${tag}`]);
+  assert.deepEqual(await searchOwnerPersons(`svc.${tag}`), []);
 });
 
 test("Network: service isolation, most recent facts, variants of IP, unlisted, stale, proxy country and WAF", { skip }, async () => {

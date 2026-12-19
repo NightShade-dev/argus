@@ -23,6 +23,18 @@ export type IpEdit = IpMark & IpFields & { revision: string; deleted: boolean };
 export type IpIncident = { incident_id: string; level: string; status: string; rule_id: string; rule_title: string; created_at: string; role: "actor" | "node" };
 type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
 
+/**
+ * Инцидент относится к адресу, если адрес — его субъект (actor_name) или узел (node)
+ * в последней версии инцидента. toIPv6OrNull сводит ::ffff:192.0.2.1 и неканонический
+ * IPv6 к одному значению. Один предикат — у карточки IP и у фильтра очереди ?ip=,
+ * чтобы счёт совпадал. Предфильтр IN (SELECT … FROM incidents) не добавлен: ClickHouse
+ * 24.8 не опускает его ниже свёртки incidents_current (EXPLAIN), выйдет лишнее чтение.
+ */
+export function incidentIpSql(param: string): string {
+  const match = (col: string) => `toIPv6OrNull(${col}) = toIPv6({${param}:String})`;
+  return `(${match("actor_name")} OR ${match("node")})`;
+}
+
 export function profileIp(value: unknown): string | null {
   if (typeof value !== "string" || value.length > 64 || value.includes("%")) return null;
   return canonicalIp(value);
@@ -37,9 +49,34 @@ function field(form: FormData, key: string): string {
 const controls = /[\p{Cc}\p{Cf}]/u;
 function badText(s: string) { return controls.test(s.replaceAll("\n", "")); }
 
-// Имя хоста или FQDN, допускаются IDN-буквы. Пробелы и прочие знаки — нет:
-// поле читается как имя узла, а не как свободный текст (для него есть заметка).
-const HOST_RE = /^[\p{L}\p{N}](?:[\p{L}\p{N}._-]*[\p{L}\p{N}])?$/u;
+// Имя хоста или FQDN: метки через точку, каждая 1–63 символа, буквы и десятичные
+// цифры (\p{Nd}, без ² и прочих \p{No}), внутри — дефис и подчёркивание. Пробелы,
+// пустые метки и URL не проходят: свободный текст — в заметку. Внутри метки буквы
+// одной письменности (gw-01.еxample с кириллической «е» отклоняется), письменности
+// справа налево — нет: перевёрнутый текст в имени узла легко принять за другой.
+const HOST_LABEL = /^[\p{L}\p{Nd}](?:[\p{L}\p{Nd}_-]*[\p{L}\p{Nd}])?$/u;
+const RTL = /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Samaritan}\p{Script=Mandaic}\p{Script=Adlam}]/u;
+const SCRIPTS: [string, RegExp][] = [
+  ["latin", /\p{Script=Latin}/u], ["cyrillic", /\p{Script=Cyrillic}/u], ["greek", /\p{Script=Greek}/u],
+  ["armenian", /\p{Script=Armenian}/u], ["georgian", /\p{Script=Georgian}/u], ["thai", /\p{Script=Thai}/u],
+  ["devanagari", /\p{Script=Devanagari}/u], ["hangul", /\p{Script=Hangul}/u],
+  ["cjk", /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u],
+];
+
+function labelScript(label: string): string | null | false {
+  let found: string | null = null;
+  for (const ch of label.match(/\p{L}/gu) ?? []) {
+    const script = SCRIPTS.find(([, re]) => re.test(ch))?.[0];
+    if (!script || (found && found !== script)) return false;
+    found = script;
+  }
+  return found;
+}
+
+export function validHost(host: string): boolean {
+  if (!host || host.length > 253 || RTL.test(host)) return false;
+  return host.split(".").every((label) => label.length >= 1 && label.length <= 63 && HOST_LABEL.test(label) && labelScript(label) !== false);
+}
 
 export function parseIpEdit(form: FormData): Parsed<IpEdit> {
   const ip = profileIp(form.get("ip"));
@@ -59,8 +96,8 @@ export function parseIpEdit(form: FormData): Parsed<IpEdit> {
   if (display.length > 100 || controls.test(display)) return { ok: false, error: "Имя должно занимать одну строку до 100 символов" };
   if (note.length > 2000 || badText(note)) return { ok: false, error: "Заметка должна содержать до 2 000 символов без управляющих знаков" };
   const host = field(form, "host");
-  if (host && (host.length > 253 || !HOST_RE.test(host))) {
-    return { ok: false, error: "Хост — одно имя до 253 символов: буквы, цифры, точка, дефис, подчёркивание" };
+  if (host && !validHost(host)) {
+    return { ok: false, error: "Хост — имя до 253 символов: метки через точку до 63 символов из букв одной письменности, цифр, дефиса и подчёркивания" };
   }
   const owner = field(form, "owner");
   if (owner && !PERSON_ID_RE.test(owner)) return { ok: false, error: "Выберите ответственного из паспорта субъектов" };
@@ -70,6 +107,14 @@ export function parseIpEdit(form: FormData): Parsed<IpEdit> {
     return { ok: false, error: "Укажите до 6 меток по 32 символа через запятую" };
   }
   return { ok: true, value: { ip, revision, deleted: false, display, icon: icon as IpIconKey, tags, note, host, owner } };
+}
+
+export type OwnerOption = { person_id: string; display: string };
+/** Строка поиска ответственного: до 64 символов без управляющих; иначе null. */
+export function parseOwnerTerm(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const term = value.trim();
+  return term.length > 64 || controls.test(term) ? null : term;
 }
 
 export function parseIpComment(form: FormData): Parsed<{ ip: string; body: string }> {

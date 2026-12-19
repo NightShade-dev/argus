@@ -18,7 +18,7 @@ function editor(t: TestContext, icon: IpIconKey) {
   const react = require("react") as typeof import("react"); // eslint-disable-line @typescript-eslint/no-require-imports
   const useState = react.useState;
   t.mock.method(react, "useState", (initial: unknown) => useState(initial === false ? true : initial));
-  return html(h(IpEditor, { ip, profile: { ...profile, icon }, persons: [] }));
+  return html(h(IpEditor, { ip, profile: { ...profile, icon } }));
 }
 
 test("в редакторе и карточке IP один и тот же рисунок и подпись для каждого типа", (t) => {

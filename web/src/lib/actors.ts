@@ -95,6 +95,15 @@ export async function listPersonOptions(): Promise<Person[]> {
   return (await chQuery<PersonRow>(`${PERSONS_LATEST} ORDER BY display, person_id LIMIT 5000`)).map(toPerson);
 }
 
+/** Подсказки поля «Ответственный» карточки IP: только люди (kind = person), поиск
+ *  по id и имени на сервере — справочник не грузится в браузер целиком. */
+export const OWNER_SUGGESTIONS = 20;
+export async function searchOwnerPersons(term: string): Promise<Person[]> {
+  const match = term ? `AND (positionCaseInsensitiveUTF8(person_id, {term:String}) > 0 OR positionCaseInsensitiveUTF8(display, {term:String}) > 0)` : "";
+  return (await chQuery<PersonRow>(`SELECT * FROM (${PERSONS_LATEST}) WHERE kind = 'person' ${match}
+    ORDER BY display, person_id LIMIT {limit:UInt32}`, { term, limit: OWNER_SUGGESTIONS })).map(toPerson);
+}
+
 export type PersonSummary = Person & { aliases: number; events: number; incidents: number; last_ts: string | null };
 
 /** Персон в одном запросе инцидентов: на каждую — countIf по её предикату. */

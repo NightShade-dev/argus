@@ -31,6 +31,7 @@ import { addrSQL, blockState, GROUP_ROWS_PAGE, GROUPS_PAGE, isSubnetKey, levelOf
 import { AGENT_VERDICT_SESSION_ORDER } from "./shared/triage-verdict";
 import { INCIDENT_LEVELS, numConditions, ordinalConditions, timeCondition, type NumRange, type TimeFilter } from "./shared/filters";
 import type { IncidentRanges } from "./shared/page-filters";
+import { incidentIpSql } from "./shared/ip-profile";
 
 
 export type IncidentRow = {
@@ -65,6 +66,8 @@ export type IncidentFilter = {
   status?: string; level?: string; q?: string;
   /** Точный rule_id (ссылка «N инцидентов» со страницы правил), в отличие от подстроки q. */
   rule?: string;
+  /** Канонический IP (profileIp): адрес — субъект или узел инцидента, как на карточке IP. */
+  ip?: string;
   page?: number; pageSize?: number; queue?: "open" | "mine" | "unassigned" | "overdue"; user?: string; groupScans?: boolean;
   /**
    * Порядок списка: time (по умолчанию — API, MCP и выгрузки обещают «новые сверху»)
@@ -107,6 +110,10 @@ function incidentConditions(filter: IncidentFilter, params: Record<string, strin
   if (filter.rule) {
     having.push("rule_id = {rule:String}");
     params.rule = filter.rule;
+  }
+  if (filter.ip) {
+    having.push(incidentIpSql("inc_ip"));
+    params.inc_ip = filter.ip;
   }
   if (isIncidentStatus(filter.status)) {
     having.push("status = {status:String}");

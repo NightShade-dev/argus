@@ -77,10 +77,9 @@ const cardProfile = {
 const cardStub: Stub = (query) => {
   if (query.includes("FROM console_ip_profiles")) return ndjson([cardProfile]);
   if (query.includes("FROM identities")) return ndjson([{ person_id: "i.petrov", display: "Иван Петров", kind: "person", team: "", note: "" }]);
-  if (query.includes("count() AS n FROM incidents_current")) return ndjson([{ n: 12 }]);
   if (query.includes("FROM incidents_current")) return ndjson([
-    { incident_id: "INC-41", level: "high", status: "new", rule_id: "r-1", rule_title: "Перебор паролей", created_s: "2026-12-10 10:00:00", role: "actor" },
-    { incident_id: "INC-40", level: "low", status: "closed", rule_id: "r-2", rule_title: "", created_s: "2026-12-09 10:00:00", role: "node" },
+    { incident_id: "INC-41", level: "high", status: "new", rule_id: "r-1", rule_title: "Перебор паролей", created_s: "2026-12-10 10:00:00", role: "actor", total: 12 },
+    { incident_id: "INC-40", level: "low", status: "closed", rule_id: "r-2", rule_title: "", created_s: "2026-12-09 10:00:00", role: "node", total: 12 },
   ]);
 };
 
@@ -95,15 +94,17 @@ test("карточка IP: хост, ответственный из паспо�
     assert.ok(markup.includes('href="/incidents/INC-41"') && markup.includes('href="/incidents/INC-40"'));
     assert.match(text, /Перебор паролей.*субъект.*INC-41/);
     assert.match(text, /r-2.*узел.*INC-40/);
-    assert.ok(markup.includes(`href="/incidents?q=${encodeURIComponent(ip)}"`));
+    assert.ok(markup.includes(`href="/incidents?ip=${encodeURIComponent(ip)}"`));
     // Комментировать может аналитик, менять поля карточки — только администратор.
     assert.match(markup, /name="body"/);
     assert.equal(/Изменить карточку/.test(text), role === "admin");
-    // Справочник персон для выбора ответственного читает только редактор.
-    assert.equal(sql.some((q) => q.includes("ORDER BY display, person_id")), role === "admin");
+    // Справочник персон целиком не читается: подсказки ответственного ищутся по вводу.
+    assert.ok(!sql.some((q) => q.includes("ORDER BY display, person_id")));
+    // Строки и счётчик инцидентов — одним запросом: свёртка incidents_current один раз.
     const incidents = sql.filter((q) => q.includes("incidents_current"));
-    assert.equal(incidents.length, 2);
-    for (const q of incidents) assert.match(q, /toIPv6OrNull\(actor_name\) = toIPv6\(\{ip:String\}\)/);
+    assert.equal(incidents.length, 1);
+    assert.match(incidents[0], /count\(\) OVER \(\)/);
+    assert.match(incidents[0], /WHERE \(toIPv6OrNull\(actor_name\) = toIPv6\(\{ip:String\}\) OR toIPv6OrNull\(node\) = toIPv6\(\{ip:String\}\)\)/);
   }
 });
 
@@ -121,7 +122,7 @@ test("ошибка в метках не сбрасывает выбранную 
   t.mock.method(react, "useRef", (current: unknown) => ({ current }));
   t.mock.method(react, "useEffect", () => undefined);
   t.mock.method(react, "useActionState", () => [{ error: "Укажите до 6 меток" }, () => undefined, false]);
-  const editor = IpEditor({ ip, profile: null, persons: [] });
+  const editor = IpEditor({ ip, profile: null });
   const form = editor.type(editor.props);
   const reset = new Event("reset", { cancelable: true });
   form.props.onReset?.(reset);

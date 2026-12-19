@@ -53,7 +53,9 @@ def run(folder, source, router):
                 status = summary(db, int(time.time()))
                 publish(folder, 'status.json', json.dumps(status, indent=2) + '\n')
                 publish(folder, 'index.html', render(status))
-                wait = 5 if status['backlog'] and not status['problem'] else INTERVAL
+                # Code 7 (an overfull second) is a warning: keep draining the backlog.
+                busy = status['backlog'] and status['problem'] in (0, 7)
+                wait = 5 if busy else INTERVAL
                 stopping.wait(max(1, wait - (time.monotonic() - started)))
         finally:
             db.close()

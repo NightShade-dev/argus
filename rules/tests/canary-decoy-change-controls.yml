@@ -1,0 +1,3 @@
+rule: a41c-decoy-093
+fixture: fixtures/events/canary-controls.ndjson
+expect_incidents: 0

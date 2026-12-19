@@ -9,7 +9,7 @@ process.env.CLICKHOUSE_URL = "http://ip-filter-clickhouse.invalid";
 const queries = require("../src/lib/argus-queries") as typeof import("../src/lib/argus-queries");
 const mocks = installNextMocks();
 const auth = loadAuth();
-Object.assign(mocks.queries, { incidentsList: queries.incidentsList });
+Object.assign(mocks.queries, { incidentsList: queries.incidentsList, incidentBriefs: queries.incidentBriefs });
 
 test("очередь ?ip=: точный предикат карточки IP в списке и счёте, чип и сброс", async (t) => {
   const sent: { sql: string; params: URLSearchParams }[] = [];
@@ -26,7 +26,7 @@ test("очередь ?ip=: точный предикат карточки IP в 
   }), "/incidents");
 
   const list = sent.filter(({ sql }) =>
-    /^SELECT \*(?:, toUInt8\([\s\S]*?\) AS taken)? FROM incidents_current\b/.test(sql) || /^SELECT count\(\) AS c FROM /.test(sql));
+    /^SELECT (?!count\(\))[\s\S]*?, toUInt8\([\s\S]*?\) AS taken FROM incidents_current\b/.test(sql) || /^SELECT count\(\) AS c FROM /.test(sql));
   assert.equal(list.length, 2);
   for (const q of list) {
     assert.ok(q.sql.includes("(toIPv6OrNull(actor_name) = toIPv6({inc_ip:String}) OR toIPv6OrNull(node) = toIPv6({inc_ip:String}))"), q.sql);

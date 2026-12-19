@@ -80,12 +80,15 @@ export type IncidentFilter = {
 
 /** Открыт: не закрыт и не ложное срабатывание. */
 const OPEN_SQL = "status NOT IN ('closed', 'false_positive')";
-/** Был ли take — первая реакция человека (история переходов, а не текущий статус). */
-const TAKEN_SQL = "incident_id IN (SELECT incident_id FROM incident_state_events WHERE kind = 'take')";
+/** Был ли take — реакция человека (история переходов, а не текущий статус).
+ *  Снятие ответственного (unassign) обнуляет реакцию: учитывается только take
+ *  после последнего снятия, ревизии переходов начинаются с 1 (maxIf без строк — 0). */
+export const TAKEN_SQL = `incident_id IN (SELECT incident_id FROM incident_state_events GROUP BY incident_id
+  HAVING maxIf(revision, kind = 'take') > maxIf(revision, kind = 'unassign'))`;
 /**
  * Просрочена первичная реакция (сроки — lib/shared/incident-sla REACTION_SECONDS):
  * инцидент ждёт, что его возьмут (new; escalated — так движок создаёт критические;
- * waiting_owner), и take ни разу не было. Тот же критерий — overdueMs в
+ * waiting_owner), и take не было (после последнего снятия ответственного). Тот же критерий — overdueMs в
  * lib/shared/incident-view (по полю taken строки списка).
  */
 const OVERDUE_SQL = `status IN ('new', 'escalated', 'waiting_owner') AND NOT (${TAKEN_SQL}) AND dateDiff('second', created_at, now()) > multiIf(level = 'critical', 900, level = 'high', 3600, level = 'medium', 14400, 86400)`;
@@ -148,9 +151,35 @@ function incidentConditions(filter: IncidentFilter, params: Record<string, strin
 const SCAN_GROUPED = `(rule_id IN {scan_rules:Array(String)} AND status NOT IN ('closed', 'false_positive') AND ${subnetSQL("actor_name")} != '')`;
 const scanRulesParam = (): string => `[${SCAN_GROUP_RULES.map((r) => `'${r}'`).join(",")}]`;
 
-export async function incidentsList(
-  filter: IncidentFilter = {},
-): Promise<{ rows: IncidentRow[]; total: number; page: number; pageSize: number }> {
+/** Строка списка в консоли: только то, что рисуют очередь и обзор (IncidentRow
+ *  в components/console/incidents). Заметка, цепочка, обогащение и похожие —
+ *  в карточке инцидента, в списке их не тянем. */
+export type IncidentBrief = Pick<IncidentRow,
+  "taken" | "incident_id" | "created_at" | "updated_at" | "rule_id" | "rule_title" | "level" | "status" | "owner"
+  | "actor_name" | "node" | "sources" | "event_count" | "first_ts" | "last_ts" | "pii">;
+
+const BRIEF_COLUMNS = "incident_id, created_at, updated_at, rule_id, rule_title, level, status, owner, actor_name, node, sources, event_count, first_ts, last_ts, pii";
+
+type ListOptions = {
+  /** false — без count() по представлению: вызывающему итог известен из другого запроса. */
+  count?: boolean;
+};
+
+/** Полные строки (API /api/incidents, MCP, выгрузки — контракт IncidentRow). */
+export async function incidentsList(filter: IncidentFilter = {}): Promise<{ rows: IncidentRow[]; total: number; page: number; pageSize: number }> {
+  return listIncidents<IncidentRow>(filter, "*", {});
+}
+
+/** Краткие строки для очереди и обзора консоли; total = -1 при count: false. */
+export async function incidentBriefs(filter: IncidentFilter = {}, opts: ListOptions = {}): Promise<{ rows: IncidentBrief[]; total: number; page: number; pageSize: number }> {
+  return listIncidents<IncidentBrief>(filter, BRIEF_COLUMNS, opts);
+}
+
+async function listIncidents<T extends IncidentBrief>(
+  filter: IncidentFilter,
+  columns: string,
+  opts: ListOptions,
+): Promise<{ rows: T[]; total: number; page: number; pageSize: number }> {
   const pageSize = clampInt(filter.pageSize, 10, 200, 50);
   let page = clampPage(filter.page);
   const params: Record<string, string | number> = { limit: pageSize, offset: (page - 1) * pageSize };
@@ -163,12 +192,13 @@ export async function incidentsList(
   const where = having.length ? "WHERE " + having.join(" AND ") : "";
   const order = filter.sort === "priority" ? `${PRIORITY_ORDER}, ` : "";
   // taken — для отметки просрочки в строке тем же критерием, что OVERDUE_SQL.
-  const listSQL = `SELECT *, toUInt8(${TAKEN_SQL}) AS taken FROM incidents_current ${where} ORDER BY ${order}created_at DESC, incident_id DESC LIMIT {limit:UInt32} OFFSET {offset:UInt32}`;
+  const listSQL = `SELECT ${columns}, toUInt8(${TAKEN_SQL}) AS taken FROM incidents_current ${where} ORDER BY ${order}created_at DESC, incident_id DESC LIMIT {limit:UInt32} OFFSET {offset:UInt32}`;
+  if (opts.count === false) {
+    const rows = await chQuery<T>(listSQL, params);
+    return { rows: rows.map(normalizeIncident), total: -1, page, pageSize };
+  }
   const [initialRows, cnt] = await Promise.all([
-    chQuery<IncidentRow>(
-      listSQL,
-      params,
-    ),
+    chQuery<T>(listSQL, params),
     chQuery<{ c: string }>(`SELECT count() AS c FROM (${LATEST} ${where})`, params),
   ]);
   const total = Number(cnt[0]?.c ?? 0);
@@ -176,7 +206,7 @@ export async function incidentsList(
   let rows = initialRows;
   if (page > lastPage) {
     page = lastPage;
-    rows = total > 0 ? await chQuery<IncidentRow>(listSQL, { ...params, offset: (page - 1) * pageSize }) : [];
+    rows = total > 0 ? await chQuery<T>(listSQL, { ...params, offset: (page - 1) * pageSize }) : [];
   }
   return { rows: rows.map(normalizeIncident), total, page, pageSize };
 }
@@ -299,7 +329,7 @@ export async function incidentGet(id: string): Promise<IncidentRow | null> {
   return rows[0] ? normalizeIncident(rows[0]) : null;
 }
 
-function normalizeIncident(r: IncidentRow): IncidentRow {
+function normalizeIncident<T extends IncidentBrief>(r: T): T {
   return { ...r, event_count: Number(r.event_count), pii: Number(r.pii), ...(r.taken !== undefined ? { taken: Number(r.taken) } : {}) };
 }
 
@@ -309,7 +339,7 @@ export type WorkflowException = Pick<ExceptionRow, "field" | "value">;
 
 /** При закрытии с исключениями возвращает только подтверждённые движком поля. */
 export async function incidentTransition(input: {
-  id: string; kind: "take" | "assign" | "status"; status?: IncidentStatus; owner?: string; reason?: string; actor: string; role: "viewer" | "analyst" | "admin";
+  id: string; kind: "take" | "assign" | "unassign" | "status"; status?: IncidentStatus; owner?: string; reason?: string; actor: string; role: "viewer" | "analyst" | "admin";
   /** Ответ человека — только при завершении; движок отклонит переход без него. */
   label?: ClosureLabel;
   exceptions?: WorkflowException[];
@@ -335,6 +365,21 @@ export async function incidentTransition(input: {
   if (!Array.isArray(fields) || fields.some((field) => typeof field !== "string" || !requested.has(field))
     || new Set(fields).size !== fields.length) return [];
   return fields;
+}
+
+/** Адреса сотрудников для личных уведомлений движка (console_user_contacts, 0044):
+ *  имя пользователя консоли → email. Снятые (пустые) не возвращаются. */
+export async function userEmails(): Promise<Record<string, string>> {
+  const rows = await chQuery<{ name: string; email: string }>(
+    `SELECT name, argMax(email, updated_at) AS email FROM console_user_contacts GROUP BY name HAVING email != ''`);
+  return Object.fromEntries(rows.map((r) => [r.name, r.email]));
+}
+
+/** Записать или снять (пустая строка) адрес сотрудника. Синхронная вставка:
+ *  администратор сразу видит сохранённое значение. */
+export async function setUserEmail(name: string, email: string, by: string): Promise<void> {
+  await chCommand(`INSERT INTO console_user_contacts (name, email, updated_by) SELECT {name:String}, {email:String}, {by:String}`,
+    { name, email, by }, { async_insert: 0 });
 }
 
 export type IncidentComment = {
@@ -489,12 +534,13 @@ export async function incidentClosuresFor(ids: string[]): Promise<Record<string,
 }
 
 export async function incidentFirstResponse(id: string): Promise<string | null> {
-	const rows = await chQuery<{ responded_at: string }>(
-		`SELECT toString(min(changed_at)) AS responded_at
-		 FROM incident_state_events WHERE incident_id = {id:String} AND kind = 'take'
-		 GROUP BY incident_id`, { id },
+	// Реакция — первый take после последнего снятия ответственного (как TAKEN_SQL).
+	const rows = await chQuery<{ responded_at: string; takes: number | string }>(
+		`SELECT toString(minIf(changed_at, kind = 'take')) AS responded_at, countIf(kind = 'take') AS takes
+		 FROM incident_state_events WHERE incident_id = {id:String}
+		   AND revision > (SELECT maxIf(revision, kind = 'unassign') FROM incident_state_events WHERE incident_id = {id:String})`, { id },
 	);
-	return rows[0]?.responded_at ?? null;
+	return rows[0] && Number(rows[0].takes) > 0 ? rows[0].responded_at : null;
 }
 
 export type VerdictRow = {
@@ -551,17 +597,22 @@ export async function verdictsFor(ids: string[]): Promise<Record<string, Verdict
   return out;
 }
 
-export type IncidentStats = { total: number; open: number; escalated: number; pii: number };
+export type IncidentStats = {
+  total: number; open: number; escalated: number; pii: number;
+  /** Открытые критические — итог блока «Требует внимания» на обзоре без отдельного count(). */
+  criticalOpen: number;
+};
 
 export async function incidentStats(): Promise<IncidentStats> {
-  const [r] = await chQuery<{ total: string; open: string; escalated: string; pii: string }>(
+  const [r] = await chQuery<{ total: string; open: string; escalated: string; pii: string; critical_open: string }>(
     `SELECT count() AS total,
             countIf(status NOT IN ('closed','false_positive')) AS open,
+            countIf(level = 'critical' AND ${OPEN_SQL}) AS critical_open,
             countIf(status = 'escalated') AS escalated,
             countIf(pii = 1) AS pii
      FROM (${LATEST})`,
   );
-  return { total: Number(r?.total ?? 0), open: Number(r?.open ?? 0), escalated: Number(r?.escalated ?? 0), pii: Number(r?.pii ?? 0) };
+  return { total: Number(r?.total ?? 0), open: Number(r?.open ?? 0), escalated: Number(r?.escalated ?? 0), pii: Number(r?.pii ?? 0), criticalOpen: Number(r?.critical_open ?? 0) };
 }
 
 /** Очередь дежурного: счётчики плиток. scans — та же метрика по свёрнутым сканам снаружи (в очереди их нет). */

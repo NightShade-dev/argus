@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -270,7 +271,7 @@ func TestEmailSendPlain(t *testing.T) {
 	if strings.Contains(joined, "AUTH") || strings.Contains(joined, "STARTTLS") {
 		t.Errorf("без пользователя и StartTLS — ни AUTH, ни STARTTLS: %q", joined)
 	}
-	for _, want := range []string{"From: argus@example.org", "To: soc@example.org, duty@example.org", "Subject: INC-1 · HIGH", "Content-Type: text/plain; charset=utf-8", "тело", "вторая строка"} {
+	for _, want := range []string{"From: argus@example.org", "To: soc@example.org, duty@example.org", "Subject: " + mime.BEncoding.Encode("utf-8", "INC-1 · HIGH"), "Content-Type: text/plain; charset=utf-8", "тело", "вторая строка"} {
 		if !strings.Contains(sess.body, want) {
 			t.Errorf("нет %q в письме %q", want, sess.body)
 		}

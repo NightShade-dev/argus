@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/console/link";
 import { notFound } from "next/navigation";
 import { ArrowDown, CheckCheck, EyeOff, ListTree } from "lucide-react";
 import { ResponseLog } from "@/components/console/response-log";
@@ -29,7 +29,7 @@ import { safeQuery } from "@/lib/clickhouse";
 import { unblockIpAction } from "@/lib/incident-actions";
 import { ROLE_RANK, verdictState } from "@/lib/shared/incidents";
 import { closingEvent, incidentMarkdown } from "@/lib/shared/incident-wiki";
-import { attackHref, changeVerb, formatWhen, respondModeLabel, incidentTargets, incidentTechniques, nextAction, plainTags, plural, reactionView } from "@/lib/shared/incident-view";
+import { attackHref, changeVerb, firstTakeAfterUnassign, formatWhen, respondModeLabel, incidentTargets, incidentTechniques, nextAction, plainTags, plural, reactionView } from "@/lib/shared/incident-view";
 import { parseSimilarLine } from "@/lib/shared/incident-lines";
 import { toDtParam } from "@/lib/shared/filters";
 import { fmtNum, formatTs, toDate } from "@/lib/shared/time";
@@ -114,10 +114,10 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
   const activeIps = new Set(activeBlocks.map((b) => b.ip));
   const similar = inc.similar.map(parseSimilarLine).filter((s): s is NonNullable<typeof s> => s !== null);
   const now = new Date();
-  // Взятие в работу и есть первая реакция. Источник — incidentFirstResponse (min по
-  // всей истории); история карточки — лишь последние 200 переходов, и take в ней
+  // Взятие в работу и есть первая реакция (после последнего снятия ответственного).
+  // Источник — incidentFirstResponse (по всей истории); история карточки — лишь последние 200 переходов, и take в ней
   // может быть повторным. Она — запасной вариант, только если запрос не удался.
-  const takenAt = fr.ok ? firstResponse : [...changes].filter((c) => c.kind === "take").sort((a, b) => a.revision - b.revision)[0]?.changed_at ?? null;
+  const takenAt = fr.ok ? firstResponse : firstTakeAfterUnassign(changes);
   const reaction = !hr.ok && !fr.ok ? null : reactionView(inc, takenAt, now, (d) => `${formatWhen(d, now)} UTC`);
   const action = nextAction(inc, session.user, canEdit);
   // Журнал вокруг инцидента: окно цепочки ±5 минут и источник (если он один).
@@ -150,7 +150,7 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
         title={inc.rule_title || inc.rule_id}
         status={
           <div className="flex flex-wrap items-center gap-2">
-            <LevelBadge level={inc.level} className="px-2 py-0.5 text-xs" />
+            <LevelBadge level={inc.level} status={inc.status} className="px-2 py-0.5 text-xs" />
             <StatusBadge status={inc.status} className="px-2 py-0.5 text-xs" />
             {blind && (
               <span className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5 text-xs text-muted-foreground" title="Разбор вслепую: вердикт агента и анализ модели скрыты до завершения, чтобы ответ аналитика был независимым">

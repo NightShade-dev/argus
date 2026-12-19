@@ -3,7 +3,7 @@ import type { IpMark } from "./ip-profile";
 // связь события с инцидентом. Чистые функции — общие для сервера, клиента и тестов.
 import { RANGES, parseRange, type RangeKey } from "./ranges";
 import { appendTerm, parseQuery, termToString } from "./search-query";
-import { SEVERITY } from "./severity";
+import { SEVERITY, pointTotal, toSeriesPoint, type SeriesPoint } from "./severity";
 import { getParam as getFilterParam, parseTimeFilter, rangeLabel } from "./filters";
 
 export const JOURNAL_PATH = "/events";
@@ -137,7 +137,7 @@ export function activeChips(f: JournalFilters): { key: string; label: string; va
 
 /* ===== Гистограмма ===== */
 
-export type SeriesPoint = { bucket: string; low: number; high: number; critical: number };
+export type { SeriesPoint } from "./severity";
 export type Bar = SeriesPoint & { total: number; startMs: number; endMs: number; from: string; to: string };
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -182,8 +182,8 @@ export function fillBars(series: SeriesPoint[], bucketMinutes: number, startMs: 
   const bars: Bar[] = [];
   for (let ms = first; ms <= last && bars.length < maxBars; ms += step) {
     const s = byMs.get(ms);
-    const low = Number(s?.low ?? 0), high = Number(s?.high ?? 0), critical = Number(s?.critical ?? 0);
-    bars.push({ bucket: toChDateTime(ms), low, high, critical, total: low + high + critical, startMs: ms, endMs: ms + step, from: toDtParam(ms), to: toDtParam(ms + step) });
+    const p = toSeriesPoint({ ...s, bucket: toChDateTime(ms) });
+    bars.push({ ...p, total: pointTotal(p), startMs: ms, endMs: ms + step, from: toDtParam(ms), to: toDtParam(ms + step) });
   }
   return bars;
 }
@@ -219,8 +219,33 @@ export type JournalEvent = {
   unit: string;
   pii: number;
   attrs: Record<string, string>;
+  /** Сырое событие. В кратком представлении ленты (brief) — пустое, см. raw_len. */
   raw: string;
+  /** Только в кратком представлении: длина сырого события; сам текст — GET /api/events/raw по rawRef. */
+  raw_len?: number;
 };
+
+/** Сырое событие не пришло со строкой, но у источника оно есть — догрузить при раскрытии. */
+export function rawDeferred(e: Pick<JournalEvent, "raw" | "raw_len">): boolean {
+  return e.raw === "" && (e.raw_len ?? 0) > 0;
+}
+
+const RAW_TIME_RE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,3})?$/;
+const RAW_RECEIVED_RE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
+
+/** Ключ строки для /api/events/raw: время события, время приёма и хеш строки (id). */
+export type RawRef = { time: string; received: string; id: string };
+
+export function rawUrl(e: RawRef): string {
+  return `/api/events/raw?${new URLSearchParams({ time: e.time, received: e.received, id: e.id }).toString()}`;
+}
+
+export function parseRawRef(sp: URLSearchParams): RawRef | null {
+  const time = sp.get("time") ?? "", received = sp.get("received") ?? "", id = sp.get("id") ?? "";
+  if (!RAW_TIME_RE.test(time) || !RAW_RECEIVED_RE.test(received) || !/^\d{1,20}$/.test(id)) return null;
+  if (id.length === 20 && id > ID_MAX) return null;
+  return { time, received, id };
+}
 
 
 export type IncidentRef = {

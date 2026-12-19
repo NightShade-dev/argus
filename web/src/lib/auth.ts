@@ -933,7 +933,8 @@ export async function apiSession(req: Request): Promise<Session | null> {
 }
 
 /** Лимиты /api/*: 60 запросов в минуту на сессию/токен, экспорт — 5. */
-export const API_RATE = { default: 60, export: 5, tail: 120 } as const;
+// raw — свой бакет: раскрытие строк журнала не должно съедать лимит опроса tail (и наоборот).
+export const API_RATE = { default: 60, export: 5, tail: 120, raw: 120 } as const;
 
 /** Запросов за сессию разбора: ARGUS_TRIAGE_SESSION_REQUESTS или 100. */
 export function triageSessionBudget(): number {

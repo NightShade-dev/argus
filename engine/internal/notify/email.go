@@ -3,7 +3,9 @@ package notify
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
+	"mime"
 	"net"
 	"net/smtp"
 	"strings"
@@ -31,10 +33,49 @@ func NewEmail(host string, port int, from, user, pass string, to []string, start
 	return &Email{Host: host, Port: port, From: from, User: user, Pass: pass, To: to, StartTLS: startTLS, limit: NewLimiter(20)}
 }
 
+// NewPersonalEmail — тот же SMTP для личных писем сотрудникам: адресат
+// задаётся в каждом SendTo, общий список To не нужен. Свой ограничитель
+// (perMinute), чтобы личные письма не съедали лимит общего канала SOC.
+func NewPersonalEmail(host string, port int, from, user, pass string, startTLS bool, perMinute int) *Email {
+	if host == "" || from == "" {
+		return nil
+	}
+	if port == 0 {
+		port = 587
+	}
+	return &Email{Host: host, Port: port, From: from, User: user, Pass: pass, StartTLS: startTLS, limit: NewLimiter(perMinute)}
+}
+
 // SetLimit — писем в минуту (по умолчанию 20).
 func (e *Email) SetLimit(perMinute int) { e.limit = NewLimiter(perMinute) }
 
 func (e *Email) Send(ctx context.Context, subject, body string) error {
+	return e.SendTo(ctx, e.To, subject, body)
+}
+
+// ErrBadRecipient — адрес с переводом строки или запятой либо пустой список
+// адресатов: в заголовки письма такое не попадает.
+var ErrBadRecipient = errors.New("notify: некорректный адресат письма")
+
+// headerSubject — тема для заголовка: пробельные символы (в том числе
+// переводы строк многострочного title правила) схлопываются в один пробел,
+// не-ASCII кодируется по RFC 2047. Тема не отклоняется: письмо SOC из-за
+// заголовка правила теряться не должно.
+func headerSubject(s string) string {
+	return mime.BEncoding.Encode("utf-8", strings.Join(strings.Fields(s), " "))
+}
+
+// SendTo — письмо указанным адресатам (личные уведомления). Адрес с переводом
+// строки отклоняется: иначе в письмо можно дописать заголовки.
+func (e *Email) SendTo(ctx context.Context, to []string, subject, body string) error {
+	if len(to) == 0 {
+		return ErrBadRecipient
+	}
+	for _, rcpt := range to {
+		if rcpt == "" || strings.ContainsAny(rcpt, "\r\n,<>") {
+			return ErrBadRecipient
+		}
+	}
 	if e.limit != nil && !e.limit.Allow() {
 		return ErrRateLimited
 	}
@@ -62,8 +103,8 @@ func (e *Email) Send(ctx context.Context, subject, body string) error {
 	if err := c.Mail(e.From); err != nil {
 		return err
 	}
-	for _, to := range e.To {
-		if err := c.Rcpt(to); err != nil {
+	for _, rcpt := range to {
+		if err := c.Rcpt(rcpt); err != nil {
 			return err
 		}
 	}
@@ -72,7 +113,7 @@ func (e *Email) Send(ctx context.Context, subject, body string) error {
 		return err
 	}
 	msg := fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n%s\r\n",
-		e.From, strings.Join(e.To, ", "), subject, body)
+		e.From, strings.Join(to, ", "), headerSubject(subject), body)
 	if _, err := w.Write([]byte(msg)); err != nil {
 		return err
 	}

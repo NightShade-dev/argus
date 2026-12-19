@@ -34,6 +34,9 @@ jobs:
           CLICKHOUSE_DB: argus
           CLICKHOUSE_USER: default
           CLICKHOUSE_PASSWORD: ci-only
+          # 0046 заводит argus_rollup — пользователя MV свёртков (CREATE USER / GRANT),
+          # как стек: в docker-compose.yml управление доступом у админа включено.
+          CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
         ports:
           - 8123:8123
     steps:

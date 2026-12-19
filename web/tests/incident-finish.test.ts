@@ -11,7 +11,7 @@ import path from "node:path";
 import { createElement, type ReactElement } from "react";
 import { formData, installNextMocks, loadAuth } from "./_next-mock";
 import { html, resolveServer, stripTags } from "./_render";
-import { FINISH_OUTCOMES, finishResultText } from "../src/lib/shared/closure-label";
+import { allowedTransitions, STATUS_TRANSITIONS, transitionResultText } from "../src/lib/shared/closure-label";
 import { attackFormOptions } from "../src/lib/shared/attack";
 
 const mocks = installNextMocks();
@@ -86,23 +86,27 @@ test("поля метки в диалоге не повторяют id форм�
 });
 
 test("исходы диалога — статусы, которые принимает действие; успех и ошибка движка видны", async () => {
-  assert.deepEqual(FINISH_OUTCOMES.map((o) => o.status), ["closed", "false_positive"]);
+  assert.deepEqual(STATUS_TRANSITIONS.map((o) => o.status), ["closed", "false_positive", "escalated", "observing", "in_progress"]);
+  // Только переходы, которые движок примет: не в текущий статус, не из new/waiting_owner/завершённого.
+  assert.deepEqual(allowedTransitions("in_progress").map((o) => o.status), ["closed", "false_positive", "escalated", "observing"]);
+  assert.deepEqual(allowedTransitions("escalated").map((o) => o.status), ["closed", "false_positive", "observing", "in_progress"]);
+  for (const s of ["new", "waiting_owner", "closed", "false_positive"]) assert.deepEqual(allowedTransitions(s), []);
   const calls: unknown[] = [];
   mocks.queries.incidentTransition = async (input) => { calls.push(input); };
   const ok = await setIncidentStatusAction({ error: null }, formData(closeFields));
   assert.equal(ok.ok, true);
   assert.equal((calls[0] as { status: string }).status, "closed");
-  assert.deepEqual(finishResultText("INC-7", "closed", ok), { kind: "ok", text: "INC-7 завершён: закрыт" });
+  assert.deepEqual(transitionResultText("INC-7", "closed", ok), { kind: "ok", text: "INC-7 завершён: закрыт" });
   assert.ok(mocks.audit.some((a) => a.action === "incident.status" && a.detail.startsWith("in_progress → closed")));
 
   mocks.queries.incidentTransition = async () => { throw new IncidentWorkflowError("инцидент уже изменён другим аналитиком"); };
   const rejected = await setIncidentStatusAction({ error: null }, formData(closeFields));
-  assert.deepEqual(finishResultText("INC-7", "closed", rejected), { kind: "error", text: "инцидент уже изменён другим аналитиком" });
+  assert.deepEqual(transitionResultText("INC-7", "closed", rejected), { kind: "error", text: "инцидент уже изменён другим аналитиком" });
 
   // Без причины действие не идёт в движок — и это ошибка, а не тихий отказ.
   const noReason = await setIncidentStatusAction({ error: null }, formData({ ...closeFields, reason: "" }));
-  assert.equal(finishResultText("INC-7", "closed", noReason).kind, "error");
-  assert.equal(finishResultText("INC-7", "false_positive", { error: null, ok: true, warning: "исключения не подтверждены" } as never).kind, "warning");
+  assert.equal(transitionResultText("INC-7", "closed", noReason).kind, "error");
+  assert.equal(transitionResultText("INC-7", "false_positive", { error: null, ok: true, warning: "исключения не подтверждены" } as never).kind, "warning");
 });
 
 test("карточка не ждёт выборку журнала: блок адресов — под Suspense с заглушкой", async () => {
@@ -166,4 +170,23 @@ test("сбой выборки — не молча", async () => {
   mocks.queries.incidentGroupBy = async () => "actor.name";
   mocks.queries.incidentRequestSources = async () => { throw new Error("timeout"); };
   assert.match(stripTags(await render()), /Адреса клиентов временно недоступны/);
+});
+
+test("нестатусные переходы из диалога: эскалация без метки и причины, комментарий — в истории", async () => {
+  const calls: { status: string; reason?: string; label?: unknown }[] = [];
+  mocks.queries.incidentTransition = async (input) => { calls.push(input as never); };
+  const r = await setIncidentStatusAction({ error: null }, formData({ incident_id: "INC-7", status: "escalated", reason: "нужен дежурный" }));
+  assert.equal(r.ok, true);
+  assert.deepEqual({ status: calls[0].status, reason: calls[0].reason, label: calls[0].label }, { status: "escalated", reason: "нужен дежурный", label: undefined });
+  assert.deepEqual(transitionResultText("INC-7", "escalated", r), { kind: "ok", text: "INC-7: статус «эскалация»" });
+  const bare = await setIncidentStatusAction({ error: null }, formData({ incident_id: "INC-7", status: "observing" }));
+  assert.equal(bare.ok, true, "комментарий к нестатусному переходу необязателен");
+});
+
+test("в теле карточки нет системного выбора статуса: ни <select>, ни «Изменить статус»", async () => {
+  const markup = await render();
+  const body = markup.slice(markup.indexOf('aria-label="Кто, где, когда"'));
+  assert.doesNotMatch(body, /id="inc-status"|Изменить статус|Статус расследования/);
+  assert.doesNotMatch(body, /<select(?![^>]*aria-hidden="true")/, "только скрытые поля формы Radix Select");
+  assert.match(stripTags(body), /кнопкой «Завершить инцидент» в шапке/);
 });

@@ -2,7 +2,6 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { formData, installNextMocks, loadAuth } from "./_next-mock";
-import { attackFormOptions } from "../src/lib/shared/attack";
 
 const { queries, audit } = installNextMocks();
 const auth = loadAuth();
@@ -174,18 +173,12 @@ test("ошибка одного исключения не отменяет за�
   assert.match(audit[1].detail, /node = fixture/);
 });
 
-test("предупреждение видно после обновления карточки, когда форма завершения уже скрыта", (t) => {
-  const React = require("react") as typeof import("react");
-  const { html } = require("./_render") as typeof import("./_render");
-  const { IncidentStatusForm } = require("../src/components/console/incident-status-form") as typeof import("../src/components/console/incident-status-form");
-  const warning = "Запись исключения не подтверждена";
-  t.mock.method(React, "useActionState", () => [{ ok: true, error: null, warning }, () => {}, false]);
-  const markup = html(React.createElement(IncidentStatusForm, {
-    incidentId: incident.incident_id, owner, currentUser: owner, status: "false_positive",
-    ops: false, attack: attackFormOptions([]), users: [], exceptions: [], isAdmin: false,
-  }));
-  assert.match(markup, /role="alert"/);
-  assert.ok(markup.includes(warning));
-  assert.match(markup, /href="\/settings\?tab=exceptions"/);
-  assert.doesNotMatch(markup, /<form/);
+test("оговорка о неподтверждённых исключениях — не тихий успех: тост-предупреждение со ссылкой на исключения", async () => {
+  const { transitionResultText, EXCEPTIONS_LINK } = require("../src/lib/shared/closure-label") as typeof import("../src/lib/shared/closure-label");
+  queries.incidentTransition = async () => { calls.push("workflow"); return ["node"]; };
+  const result = await close();
+  const view = transitionResultText(incident.incident_id, "false_positive", result);
+  assert.equal(view.kind, "warning");
+  assert.match(view.text, /завершён.*actor\.name/);
+  assert.equal(EXCEPTIONS_LINK.href, "/settings?tab=exceptions");
 });

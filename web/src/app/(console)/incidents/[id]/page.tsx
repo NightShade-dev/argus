@@ -292,15 +292,11 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
             {canEdit ? <IncidentStatusForm
               incidentId={inc.incident_id}
               status={inc.status}
-              ops={isOpsIncident(inc.tags)}
-              attack={attackFormOptions(inc.tags)}
               owner={inc.owner}
               currentUser={session.user}
               isAdmin={session.role === "admin"}
               users={users.map((u) => ({ name: u.name, role: u.role }))}
-              blind={blind}
               takeInHeader={action === "take"}
-              exceptions={options}
             /> : <p className="text-sm text-muted-foreground">Менять статус и ответственного может аналитик.</p>}
           </Panel>
 

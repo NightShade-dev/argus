@@ -27,9 +27,10 @@ function engineError(scope: string, err: unknown): string {
 export { INCIDENT_STATUSES, EXCEPTION_FIELDS, isIncidentStatus, type IncidentStatus } from "./shared/incidents";
 import { isIncidentStatus, type IncidentStatus } from "./shared/incidents";
 import type { ClosureLabel } from "./shared/closure-label";
+import { SOURCES_SHOWN, type IncidentGrouping, type RequestSourceScope, type ScopeColumn } from "./shared/incident-sources";
 import { addrSQL, blockState, GROUP_ROWS_PAGE, GROUPS_PAGE, isSubnetKey, levelOfRank, SCAN_GROUP_RULES, subnetSQL, type BlockRow, type BlockState } from "./shared/scan-groups";
 import { AGENT_VERDICT_SESSION_ORDER } from "./shared/triage-verdict";
-import { INCIDENT_LEVELS, numConditions, ordinalConditions, timeCondition, type NumRange, type TimeFilter } from "./shared/filters";
+import { INCIDENT_LEVELS, numConditions, ordinalConditions, timeCondition, toChParam, type NumRange, type TimeFilter } from "./shared/filters";
 import type { IncidentRanges } from "./shared/page-filters";
 import { incidentIpSql } from "./shared/ip-profile";
 
@@ -541,6 +542,80 @@ export async function incidentFirstResponse(id: string): Promise<string | null> 
 		   AND revision > (SELECT maxIf(revision, kind = 'unassign') FROM incident_state_events WHERE incident_id = {id:String})`, { id },
 	);
 	return rows[0] && Number(rows[0].takes) > 0 ? rows[0].responded_at : null;
+}
+
+export type IncidentRequestSources = {
+  /** Адреса клиентов по убыванию числа событий, не больше SOURCES_SHOWN. */
+  rows: { ip: string; n: number }[];
+  /** Всего различных непустых адресов в окне. */
+  ips: number;
+  /** Цели (object событий) по убыванию числа событий. */
+  targets: { target: string; n: number }[];
+  /** Всего различных непустых целей. */
+  targetCount: number;
+  /** Всего событий выборки. */
+  events: number;
+};
+
+/** Группировка инцидента (incidents, миграции 0034/0039): group_by правила и
+ *  group_key явной группы; "" — строка старше миграции. incidents_current их не выводит. */
+export async function incidentGrouping(id: string): Promise<IncidentGrouping> {
+  const rows = await chQuery<{ group_by: string; group_key: string }>(
+    `SELECT argMax(group_by, (updated_at, event_count, last_ts)) AS group_by, argMax(group_key, (updated_at, event_count, last_ts)) AS group_key
+     FROM incidents WHERE incident_id = {id:String}`,
+    { id }, { max_execution_time: 5 },
+  );
+  return { groupBy: rows[0]?.group_by ?? "", groupKey: rows[0]?.group_key ?? "" };
+}
+
+const SCOPE_SQL: Record<ScopeColumn, string> = {
+  // Адреса — по каноническому виду, как incidentIpSql и поле clientip: ::ffff:1.2.3.4 = 1.2.3.4.
+  src_ip: "ifNull(toIPv6OrNull(src_ip) = toIPv6({v{i}:String}), 0)",
+  dst_ip: "ifNull(toIPv6OrNull(dst_ip) = toIPv6({v{i}:String}), 0)",
+  actor_name: "actor_name = {v{i}:String}",
+  // Точное совпадение, как у ссылки node: в журнале; окно не больше 6 ч — индекс не обязателен.
+  node: "node = {v{i}:String}",
+};
+
+/**
+ * Откуда шли запросы инцидента и куда: топ src_ip и object событий его группы
+ * (requestSourceScope) одним проходом. Не GROUPING SETS — на 24.8 grouping() терял
+ * группы (см. summaryAggregates в actors.ts): строка размножается ARRAY JOIN в два
+ * ключа, топ — groupArraySortedIf. events — миллиарды строк с сортировкой по ts:
+ * окно всегда ограничено (не больше 6 ч), ответ — одна строка, потолок 5 с.
+ */
+export async function incidentRequestSources(scope: RequestSourceScope): Promise<IncidentRequestSources> {
+  const params: Record<string, string | number> = {
+    from: toChParam(scope.fromMs), to: toChParam(scope.toMs + 999),
+    // Array(String) параметром — литерал массива (как ids в actors.ts).
+    sources: `[${scope.sources.map((x) => `'${x.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`).join(",")}]`,
+    ...Object.fromEntries(scope.filters.map((f, i) => [`v${i}`, f.value])),
+  };
+  const match = scope.filters.map((f, i) => SCOPE_SQL[f.column].replace("{i}", String(i))).join(" AND ");
+  // Кортеж (−count, значение): groupArraySorted берёт топ без полной сортировки.
+  type Part = [neg: string | number, value: string];
+  const rows = await chQuery<{ i: Part[]; o: Part[]; ips: string | number; targets: string | number; events: string | number }>(
+    `SELECT groupArraySortedIf(${SOURCES_SHOWN})(r, k = 'ip' AND v != '') AS i,
+            groupArraySortedIf(${SOURCES_SHOWN})(r, k = 'obj' AND v != '') AS o,
+            countIf(k = 'ip' AND v != '') AS ips, countIf(k = 'obj' AND v != '') AS targets, sumIf(c, k = 'ip') AS events
+     FROM (
+       SELECT p.1 AS k, p.2 AS v, count() AS c, tuple(-toInt64(count()), p.2) AS r
+       FROM (SELECT src_ip AS e_ip, object AS e_obj FROM events
+             WHERE ts >= toDateTime64({from:String}, 3, 'UTC') AND ts <= toDateTime64({to:String}, 3, 'UTC')
+               AND has({sources:Array(String)}, source) AND ${match})
+       ARRAY JOIN [('ip', e_ip), ('obj', e_obj)] AS p
+       GROUP BY p
+     )`,
+    params, { max_execution_time: 5 },
+  );
+  const row = rows[0];
+  return {
+    rows: (row?.i ?? []).map((r) => ({ ip: r[1], n: -Number(r[0]) })),
+    ips: Number(row?.ips ?? 0),
+    targets: (row?.o ?? []).map((r) => ({ target: r[1], n: -Number(r[0]) })),
+    targetCount: Number(row?.targets ?? 0),
+    events: Number(row?.events ?? 0),
+  };
 }
 
 export type VerdictRow = {

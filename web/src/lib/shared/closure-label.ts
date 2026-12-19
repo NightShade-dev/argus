@@ -3,6 +3,7 @@
 // (engine/cmd/engine/labels.go) и конвейером датасета: движок проверяет метку ещё раз,
 // вычисляет severity_correct и сам решает, входит ли инцидент в слепую выборку.
 import { ATTACK_OTHER, ATTACK_TACTICS, isAttackTactic, isAttackTechnique } from "./attack";
+import { INCIDENT_STATUSES } from "./incidents";
 
 /** Как utf8.RuneCountInString в workflow.go. Длина строки JS считает пары UTF-16 дважды. */
 export function closureReasonError(reason: string): string {
@@ -117,4 +118,33 @@ export function closureLabelText(e: ClosureLabelView): string {
   if (e.ops_action) parts.push(OPS_ACTIONS[e.ops_action as OpsAction] ?? e.ops_action);
   if (parts.length && e.blind) parts.push("вслепую");
   return parts.join(" · ");
+}
+
+/** Переходы из шапки карточки: статус движка, подпись и пояснение. Порядок — порядок
+ *  карточек в диалоге: сначала завершение, затем остальные статусы движка (workflow.go). */
+export const STATUS_TRANSITIONS = [
+  { status: "closed", final: true, label: "Закрыть: подтверждён или решён", hint: "Срабатывание разобрано: угроза подтверждена и устранена, либо активность легитимна." },
+  { status: "false_positive", final: true, label: "Ложное срабатывание", hint: "Правило сработало зря. Можно сразу добавить исключение, чтобы оно не повторилось." },
+  { status: "escalated", final: false, label: "Эскалировать", hint: "Нужен старший или дежурный. Инцидент остаётся за вами со статусом «эскалация»." },
+  { status: "observing", final: false, label: "Наблюдение", hint: "Активность под контролем, ждём новых событий." },
+  { status: "in_progress", final: false, label: "Вернуть в работу", hint: "Снова разбираете инцидент сами." },
+] as const;
+export type StatusTransition = (typeof STATUS_TRANSITIONS)[number]["status"];
+
+/** Переходы, которые движок примет из текущего статуса: только у своего инцидента
+ *  в работе (не new/waiting_owner и не завершённого), кроме перехода в тот же статус. */
+export function allowedTransitions(current: string): (typeof STATUS_TRANSITIONS)[number][] {
+  if (["new", "waiting_owner", "closed", "false_positive"].includes(current)) return [];
+  return STATUS_TRANSITIONS.filter((t) => t.status !== current);
+}
+
+/** Оговорка завершения (исключения не подтверждены) ведёт сюда: тост с этой ссылкой не исчезает сам. */
+export const EXCEPTIONS_LINK = { label: "Проверить исключения", href: "/settings?tab=exceptions" } as const;
+
+/** Текст результата перехода для тоста и строки под формой. */
+export function transitionResultText(incidentId: string, status: StatusTransition, state: { error: string | null; warning?: string }): { kind: "error" | "warning" | "ok"; text: string } {
+  if (state.error) return { kind: "error", text: state.error };
+  if (state.warning) return { kind: "warning", text: state.warning };
+  const label = INCIDENT_STATUSES[status];
+  return { kind: "ok", text: status === "closed" || status === "false_positive" ? `${incidentId} завершён: ${label}` : `${incidentId}: статус «${label}»` };
 }

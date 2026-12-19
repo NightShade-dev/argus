@@ -439,13 +439,15 @@ test("incident-status-form: взять/назначить без владель�
   const t = stripTags(out);
   assert.match(t, /Взять в работу/);
   assert.match(t, /Назначить или передать аналитику/);
-  assert.match(out, /<option value="admin">admin \(администратор\)<\/option>/);
-  assert.doesNotMatch(out, /value="viewer1"/, "наблюдателю не назначают");
+  // Выбор сотрудника — Select консоли (не системный список): пункты рендерятся на клиенте.
+  assert.match(out, /role="combobox"/);
+  assert.match(out, /<select aria-hidden="true" required=""[^>]*name="owner"/);
   assert.doesNotMatch(t, /субъект/, "исключения — только в форме статуса владельца");
   const mine = stripTags(html(h(statusForm.IncidentStatusForm, { incidentId: "INC-7", status: "in_progress", owner: "analyst1", currentUser: "analyst1", isAdmin: false, users, exceptions })));
   assert.doesNotMatch(mine, /Взять в работу/);
-  assert.match(mine, /Статус расследования/);
-  assert.match(mine, /эскалация в работе наблюдение закрыт ложное/, "варианты статуса; исключения появляются после выбора «ложное» на клиенте");
+  // Статус меняется только в шапке (диалог «Завершить инцидент»), в карточке — подсказка.
+  assert.doesNotMatch(mine, /Статус расследования|Изменить статус/);
+  assert.match(mine, /кнопкой «Завершить инцидент» в шапке/);
   const noone = stripTags(html(h(statusForm.IncidentStatusForm, { incidentId: "INC-7", status: "in_progress", owner: "analyst1", currentUser: "analyst1", isAdmin: true, users: [{ name: "analyst1", role: "analyst" }], exceptions: [] })));
   assert.match(noone, /Назначить некому — добавьте аналитика в Настройках/);
   assert.doesNotMatch(noone, /Выберите сотрудника/, "без кандидатов — одна строка вместо неактивного выбора");
@@ -468,29 +470,32 @@ test("метка закрытия: вопросы плана разметки, �
   const t = stripTags(sec);
   assert.match(t, /Характер срабатывания/);
   assert.match(t, /Какой уровень правильный/);
-  assert.match(sec, /<option value="4">критический \(critical\)<\/option>/);
-  assert.match(sec, /<select[^>]*name="attack_tactic"[^>]*required/, "тактика обязательна, кроме ложного");
-  assert.match(sec, /<option value="credential-access" selected="">Credential Access<\/option>/, "тактика по умолчанию — из тегов правила");
-  assert.match(sec, /<option value="T1110.001">T1110.001 [^<]+<\/option>/, "техника из тегов — первой");
-  const techniqueSelect = /<select[^>]*name="attack_technique"[\s\S]*?<\/select>/.exec(sec)?.[0] ?? "";
-  const techniques = [...techniqueSelect.matchAll(/<option value="(T\d{4}(?:\.\d{3})?|other)">/g)].map((m) => m[1]);
-  assert.equal(techniques[0], "T1110.001");
+  // Поля — Select консоли, системных списков с вариантами нет; обязательность — у скрытого поля формы Radix.
+  assert.doesNotMatch(sec, /<option value="[^"]/);
+  assert.match(sec, /<select aria-hidden="true" required=""[^>]*name="attack_tactic"/, "тактика обязательна, кроме ложного");
+  assert.equal(attack.defaultTactic, "credential-access", "тактика по умолчанию — из тегов правила");
+  assert.equal(statusForm.TACTIC_OPTIONS["credential-access"], "Credential Access");
+  const techniques = Object.keys(statusForm.techniqueOptions(attack, attack.defaultTactic));
+  assert.equal(techniques[0], "T1110.001", "техника из тегов — первой");
   assert.equal(techniques.at(-1), "other");
   assert.ok(techniques.length <= 21, `не больше 20 кандидатов и «другое»: ${techniques.length}`);
   assert.match(t, new RegExp(`ATT&CK Enterprise ${attack.version.replace(".", "\\.")}`));
   assert.doesNotMatch(sec, /name="severity_correct"/, "severity_correct вычисляет движок");
+  assert.deepEqual(Object.keys(statusForm.dispositionOptions(false)), ["malicious", "benign_authorized"]);
+  assert.deepEqual(Object.keys(statusForm.dispositionOptions(true)), ["false_positive"]);
   const fp = html(h(statusForm.ClosureLabelFields, { ops: false, status: "false_positive", attack, disabled: false }));
-  assert.doesNotMatch(fp, /<select[^>]*name="attack_tactic"[^>]*required/, "у ложного срабатывания тактика необязательна");
+  assert.doesNotMatch(fp, /required=""[^>]*name="attack_tactic"/, "у ложного срабатывания тактика необязательна");
   const ops = html(h(statusForm.ClosureLabelFields, { ops: true, status: "closed", attack, disabled: false }));
   const o = stripTags(ops);
   assert.match(o, /Причина/);
   assert.match(o, /Действовать сейчас/);
   assert.match(o, /Срочность/);
   assert.match(o, /Что сделали/);
-  assert.doesNotMatch(ops, /<select[^>]*name="ops_action"[^>]*required/, "«что сделали» — необязательно");
-  assert.match(ops, /<option value="process_crash">процесс упал<\/option>/);
-  assert.doesNotMatch(ops, /value="false_positive"/, "ложное — только вместе со статусом «ложное срабатывание»");
-  assert.match(html(h(statusForm.ClosureLabelFields, { ops: true, status: "false_positive", attack, disabled: false })), /<option value="false_positive" selected="">ложное срабатывание<\/option>/);
+  assert.match(ops, /<input type="hidden" name="ops_action" value=""\/>/, "«что сделали» — необязательно, пусто — «не указано»");
+  assert.doesNotMatch(ops, /required=""[^>]*name="ops_action"/);
+  assert.equal(statusForm.opsCauseOptions(false).process_crash, "процесс упал");
+  assert.ok(!("false_positive" in statusForm.opsCauseOptions(false)), "ложное — только вместе со статусом «ложное срабатывание»");
+  assert.deepEqual(Object.keys(statusForm.opsCauseOptions(true)), ["false_positive"]);
 });
 
 test("прочие формы: пользователи, режим реагирования, блокировки, повторный разбор, пароль, TOTP, Wazuh, дашборды, алиасы", () => {

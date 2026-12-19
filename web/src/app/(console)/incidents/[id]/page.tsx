@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import Link from "@/components/console/link";
 import { notFound } from "next/navigation";
 import { ArrowDown, CheckCheck, EyeOff, ListTree } from "lucide-react";
@@ -15,8 +16,9 @@ import { FeedDay, FeedList, FeedRow } from "@/components/console/feed";
 import { IncidentWiki } from "@/components/console/incident-wiki";
 import { IncidentActionBoundary } from "@/components/console/incident-action-boundary";
 import { LevelBadge, StatusBadge } from "@/components/console/incident-badges";
-import { IncidentStatusForm, TakeForm } from "@/components/console/incident-status-form";
+import { IncidentFinishDialog, IncidentStatusForm, TakeForm } from "@/components/console/incident-status-form";
 import { IncidentMoreMenu } from "@/components/console/incidents/incident-more-menu";
+import { RequestSourcesSection, RequestSourcesSkeleton } from "@/components/console/incidents/request-sources";
 import { BlockIpButton } from "@/components/console/block-ip-button";
 import { UnblockIpButton } from "@/components/console/unblock-ip-button";
 import { StorageUnavailable } from "@/components/console/storage-error";
@@ -163,7 +165,14 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {action === "take" && <TakeForm incidentId={inc.incident_id} />}
-            {action === "finish" && <Button asChild><Link href="#work">Завершить…</Link></Button>}
+            {action === "finish" && <IncidentFinishDialog
+              incidentId={inc.incident_id}
+              status={inc.status}
+              ops={isOpsIncident(inc.tags)}
+              attack={attackFormOptions(inc.tags)}
+              blind={blind}
+              exceptions={options}
+            />}
             {hasAnalysis && <Button variant="outline" asChild><a href="#analysis">Анализ модели <ArrowDown data-icon="inline-end" aria-hidden /></a></Button>}
             <IncidentMoreMenu id={inc.incident_id} />
           </div>
@@ -186,6 +195,10 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
           <Fact label="Когда"><span title={formatTs(inc.first_ts)}>{formatWhen(inc.first_ts, now)} UTC</span> <span className="text-muted-foreground">· <Ago ts={inc.first_ts} now={now} /></span></Fact>
           <Fact label="Источник">{inc.sources.length ? inc.sources.join(", ") : <span className="text-muted-foreground">—</span>}</Fact>
         </dl>
+        {/* Выборка журнала — своим блоком: карточка не ждёт её. */}
+        <Suspense fallback={<RequestSourcesSkeleton />}>
+          <RequestSourcesSection inc={inc} http={http} actorIp={actorIp} canEdit={canEdit} />
+        </Suspense>
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border pt-3 text-sm">
           {reaction ? (
             <span className="inline-flex items-center gap-2" style={{ color: reaction.tone === "muted" ? undefined : TONE_COLOR[reaction.tone] }}>
@@ -279,15 +292,11 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
             {canEdit ? <IncidentStatusForm
               incidentId={inc.incident_id}
               status={inc.status}
-              ops={isOpsIncident(inc.tags)}
-              attack={attackFormOptions(inc.tags)}
               owner={inc.owner}
               currentUser={session.user}
               isAdmin={session.role === "admin"}
               users={users.map((u) => ({ name: u.name, role: u.role }))}
-              blind={blind}
               takeInHeader={action === "take"}
-              exceptions={options}
             /> : <p className="text-sm text-muted-foreground">Менять статус и ответственного может аналитик.</p>}
           </Panel>
 

@@ -169,8 +169,11 @@ func TestFromEnvOffByDefault(t *testing.T) {
 		t.Fatal("Jev без ключа выключен")
 	}
 	laya, jev = FromEnv(envs(map[string]string{"ARGUS_JEV_ENABLED": "1", "ARGUS_JEV_API_KEY": "k", "ARGUS_LAYA_ENDPOINT": "http://laya:8080/v1/systemone"}))
-	if jev == nil || jev.Endpoint != "https://openrouter.ai/api/v1/decisions" || jev.Model != "typesafe/jev-1.13" {
-		t.Fatal("ожидается typesafe/jev-1.13 на OpenRouter Decisions v1")
+	if jev == nil {
+		t.Fatal("Jev с ключом и ARGUS_JEV_ENABLED=1 должен включиться")
+	}
+	if jev.Endpoint != "https://openrouter.ai/api/v1/decisions" || jev.Model != "typesafe/jev-1.13" {
+		t.Fatalf("ожидается typesafe/jev-1.13 на OpenRouter Decisions v1: endpoint=%q model=%q", jev.Endpoint, jev.Model)
 	}
 	if laya == nil || laya.Model != "laya-multilingual" || laya.Name != "laya" {
 		t.Fatalf("Laya: %+v", laya)
@@ -204,7 +207,10 @@ func TestJevEnvOverridesAndGenericKeyIsolation(t *testing.T) {
 	env["ARGUS_JEV_ENDPOINT"] = " https://decisions.example.invalid/v1/systemone "
 	env["ARGUS_JEV_MODEL"] = " jev-custom "
 	_, c := FromEnv(get)
-	if c == nil || c.Endpoint != "https://decisions.example.invalid/v1/systemone" || c.Model != "jev-custom" {
-		t.Fatal("явная конфигурация Jev должна иметь приоритет над OpenRouter")
+	if c == nil {
+		t.Fatal("явно настроенный Jev должен включиться")
+	}
+	if c.Endpoint != "https://decisions.example.invalid/v1/systemone" || c.Model != "jev-custom" {
+		t.Fatalf("явная конфигурация Jev должна иметь приоритет над OpenRouter: endpoint=%q model=%q", c.Endpoint, c.Model)
 	}
 }

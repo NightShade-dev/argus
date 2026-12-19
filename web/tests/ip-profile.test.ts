@@ -11,7 +11,7 @@ import { installNextMocks, formData, loadAuth } from "./_next-mock";
 
 const mocks = installNextMocks();
 const auth = loadAuth();
-const { saveIpAction, commentIpAction } = require("../src/lib/ip-actions") as typeof import("../src/lib/ip-actions");
+const { saveIpAction, commentIpAction, searchOwnersAction } = require("../src/lib/ip-actions") as typeof import("../src/lib/ip-actions");
 const { markJournal } = require("../src/lib/ip-profiles") as typeof import("../src/lib/ip-profiles");
 const { networkHref, parseNetworkParams, serviceLogHref } = require("../src/lib/network") as typeof import("../src/lib/network");
 const revision = "5bb4797a-75ff-4475-ac7b-8cf565e2538a";
@@ -32,7 +32,7 @@ test("one IP identity across aliases, profiles, comments and network filters", (
   assert.equal(profileIp(" 2001:0DB8::0001 "), "2001:db8::1");
   assert.equal(profileIp("::ffff:c000:0241"), ip);
   assert.deepEqual(parseIpEdit(formData(raw)), { ok: true, value: {
-    ip, icon: "office", display: "Москва", tags: ["Офис", "VPN"], note: "Строка\n2", deleted: false, revision: "",
+    ip, icon: "office", display: "Москва", tags: ["Офис", "VPN"], note: "Строка\n2", host: "", owner: "", deleted: false, revision: "",
   } });
   assert.deepEqual(parseIpComment(formData({ ip: raw.ip, body: " <i>текст</i> " })), {
     ok: true, value: { ip, body: "<i>текст</i>" },
@@ -76,7 +76,77 @@ test("reject ambiguous icons, overlong fields and invisible controls, strip meta
   assert.equal(edit({ intent: "delete" }).ok, false);
   assert.equal(edit({ revision: "wat" }).ok, false);
   assert.deepEqual(edit({ intent: "delete", revision }), { ok: true,
-    value: { ip, revision, deleted: true, display: "", icon: "network", tags: [], note: "" } });
+    value: { ip, revision, deleted: true, display: "", icon: "network", tags: [], note: "", host: "", owner: "" } });
+  // Удаление сбрасывает и хост с ответственным, даже если форма их прислала.
+  assert.deepEqual(edit({ intent: "delete", revision, host: "gw", owner: "i.petrov" }), { ok: true,
+    value: { ip, revision, deleted: true, display: "", icon: "network", tags: [], note: "", host: "", owner: "" } });
+});
+
+test("host and owner: one hostname, a passport person id, nothing free-form", () => {
+  const edit = (values: Record<string, string>) => parseIpEdit(formData({ ...raw, ...values }));
+  const long = Array.from({ length: 4 }, () => "a".repeat(63)).join(".").slice(0, 253);
+  for (const host of ["gw-01", "GW-01.Example.Local", "сервер-1.пример.рф", "a", "srv_02", "a".repeat(63), long, "xn--80ak6aa92e.com"]) {
+    const r = edit({ host: " " + host + " ", owner: "i.petrov" });
+    assert.ok(r.ok && r.value.host === host && r.value.owner === "i.petrov", host);
+  }
+  for (const host of ["gw 01", "gw\n01", "-gw", "gw.", ".gw", "gw..01", "a.-b", "a-.b", "a".repeat(64), "a".repeat(63) + ".b".repeat(96),
+    "gw²", "gw-١", "gw-01.еxample", "pаypal", "שרת", "srv.مثال", "gw\u202e", "<b>", "gw;rm", "http://gw"]) {
+    assert.equal(edit({ host }).ok, false, host);
+  }
+  for (const owner of ["I.Petrov", "петров", "i petrov", "-x", "a".repeat(65), "x\u200b"]) {
+    assert.equal(edit({ owner }).ok, false, owner);
+  }
+  assert.ok(edit({ owner: "5bb4797a-75ff-4475-ac7b-8cf565e2538a" }).ok, "uuid id из паспорта");
+});
+
+test("owner must exist in the passport unless it is unchanged", async (t) => {
+  await auth.createSession("admin", "admin");
+  let current: object | null = null;
+  let person = false;
+  let kind = "service";
+  const sql: string[] = [];
+  t.mock.method(globalThis, "fetch", async (_input: URL, init: RequestInit) => {
+    const q = String(init.body);
+    sql.push(q);
+    if (q.includes("FROM console_ip_profiles")) return current ? Response.json(current) : new Response("");
+    if (q.includes("FROM identities")) return person ? Response.json({ person_id: "i.petrov", display: "Иван", kind, team: "", note: "" }) : new Response("");
+    return new Response("");
+  });
+  const withOwner = formData({ ...raw, owner: "i.petrov", host: "gw-01" });
+  assert.match((await saveIpAction(prev, withOwner)).error ?? "", /Ответственного нет/);
+  assert.ok(!sql.some((q) => q.startsWith("INSERT")), "no write for unknown owner");
+  person = true;
+  assert.match((await saveIpAction(prev, withOwner)).error ?? "", /среди людей/, "service account is not a responsible person");
+  assert.ok(!sql.some((q) => q.startsWith("INSERT")));
+  kind = "person";
+  assert.equal((await saveIpAction(prev, withOwner)).ok, true);
+  const insert = sql.find((q) => q.startsWith("INSERT INTO console_ip_profiles"));
+  assert.match(insert ?? "", /\{host:String\}, \{owner:String\}/);
+  // Персону удалили из паспорта — правка остальных полей не требует нового выбора.
+  person = false;
+  current = { ip, revision, owner: "i.petrov" };
+  sql.length = 0;
+  assert.equal((await saveIpAction(prev, formData({ ...raw, revision, owner: "i.petrov", display: "Иное" }))).ok, true);
+  assert.ok(!sql.some((q) => q.includes("FROM identities")));
+});
+
+test("owner suggestions: admin only, people only, term validated before storage", async (t) => {
+  const sql: string[] = [];
+  t.mock.method(globalThis, "fetch", async (_input: URL, init: RequestInit) => {
+    sql.push(String(init.body));
+    return Response.json({ person_id: "i.petrov", display: "Иван", kind: "person", team: "", note: "" });
+  });
+  for (const role of ["viewer", "analyst"] as const) {
+    await auth.createSession(role, role);
+    assert.equal((await searchOwnersAction("иван")).ok, false);
+  }
+  assert.equal(sql.length, 0);
+  await auth.createSession("admin", "admin");
+  for (const bad of [42, "x".repeat(65), "a\u202eb"]) assert.equal((await searchOwnersAction(bad)).ok, false);
+  assert.equal(sql.length, 0);
+  assert.deepEqual(await searchOwnersAction(" Иван "), { ok: true, persons: [{ person_id: "i.petrov", display: "Иван" }] });
+  assert.match(sql[0], /WHERE kind = 'person'/);
+  assert.match(sql[0], /LIMIT \{limit:UInt32\}/);
 });
 
 test("role checks precede storage, audit omits notes, stale forms cannot overwrite changes", async (t) => {

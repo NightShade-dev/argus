@@ -6,7 +6,7 @@ import sqlite3
 import time
 
 from projection import MAX_ROWS, WINDOW, SourceError
-from provider import RESERVATION, Rejected
+from provider import RESERVATION, TERMINAL, NotSent, Rejected
 
 DAY = 86400
 BUDGET = 6_000_000_000  # USD 6 per rolling 30 days
@@ -108,10 +108,25 @@ def send(db, router, case, now, stopping):
         return False
     try:
         decision = router.decide(case)
-    except Rejected as exc:
-        # A rejected request did not run inference. Re-read all eligibility flags on retry.
+    except NotSent:
+        # Nothing left this machine: release the reservation and keep the case for a retry.
         with db:
             db.execute("DELETE FROM cases WHERE hash=? AND outcome='inflight'", (case.key,))
+        update(db, problem=6, retry=now + 300)
+        return False
+    except Rejected as exc:
+        # A rejected request did not run inference, so nothing is reserved.
+        with db:
+            if exc.status in TERMINAL:
+                # The same request is rejected again. Close the case so the stream moves on.
+                db.execute(
+                    """UPDATE cases SET outcome='rejected', nanos=0
+                       WHERE hash=? AND outcome='inflight'""",
+                    (case.key,),
+                )
+            else:
+                # Re-read all eligibility flags on retry.
+                db.execute("DELETE FROM cases WHERE hash=? AND outcome='inflight'", (case.key,))
         delay = 300 if exc.status == 429 else 1800
         update(db, problem=exc.status, retry=now + delay)
         return False
@@ -142,20 +157,24 @@ def send(db, router, case, now, stopping):
 
 
 def read_window(source, salt, start, end, cursor):
+    """Return (rows, end, truncated). truncated: one second alone filled the page."""
     rows = source.cases(salt, start, end)
     if len(rows) == MAX_ROWS and rows[-1].created <= cursor + 1 and start <= cursor:
         # The overlap alone filled the page. Omit only the already committed interval.
         start = cursor + 1
         if start > end:
-            return [], end
+            return [], end, False
         rows = source.cases(salt, start, end)
     if len(rows) == MAX_ROWS:
+        last = rows[-1].created
+        if last <= start:
+            # One second holds more than a page. The page is a stable prefix of it, ordered
+            # by ID: handle it and move past the second instead of re-reading it forever.
+            return rows, last, True
         # Re-read the final second as a whole; the page may contain only part of it.
-        end = rows[-1].created - 1
-        if end < start:
-            raise SourceError('one second exceeds the page limit')
+        end = last - 1
         rows = [r for r in rows if r.created <= end]
-    return rows, end
+    return rows, end, False
 
 
 def tick(db, source, router, now, stopping=lambda: False):
@@ -178,13 +197,15 @@ def tick(db, source, router, now, stopping=lambda: False):
     if end < start:
         return
     try:
-        rows, end = read_window(source, salt, start, end, get(db, 'cursor'))
+        rows, end, truncated = read_window(source, salt, start, end, get(db, 'cursor'))
     except SourceError:
         update(db, problem=1, retry=now + 60)
         return
     if len({r.key for r in rows}) != len(rows):
         raise SourceError('duplicate results')
-    update(db, last_read=now, problem=0, retry=0)
+    update(db, last_read=now, problem=7 if truncated else 0, retry=0)
+    if truncated:
+        update(db, truncated=end)
     sent = 0
     for case in rows:
         if stopping():
@@ -223,6 +244,7 @@ def summary(db, now):
             'retry',
             'backlog',
             'heartbeat',
+            'truncated',
         )
     }
     result.update(budget_nanos=BUDGET, reserved_30d=spend(db, now), retention_days=RETAIN // DAY)

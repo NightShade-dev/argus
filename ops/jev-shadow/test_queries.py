@@ -38,13 +38,22 @@ INSERT INTO argus.incident_state_events VALUES
 ('private-6',1800000014000,1,4,'closed','status',1,1,1,NULL),
 ('private-6',1800000015000,2,5,'new','status',0,0,NULL,NULL),
 ('private-7',1800000016000,1,6,'closed','status',0,1,0,NULL),
-('private-8',1800000017000,1,7,'false_positive','status',1,1,NULL,0);
+('private-8',1800000017000,1,7,'false_positive','status',1,1,NULL,0),
+('private-9',1800000018000,1,8,'closed','status',1,1,0,NULL),
+('private-9',1800000019000,2,9,'in_progress','take',0,0,NULL,NULL),
+('private-a',1800000020000,1,10,'closed','status',1,1,1,NULL),
+('private-a',1800000021000,2,11,'waiting_owner','assign',0,0,NULL,NULL);
+"""
+# Unmerged ReplacingMergeTree versions: many rows per ID, few distinct IDs.
+VERSIONS = """
+INSERT INTO argus.incidents SELECT 'private-1',1800000001,1800000001+number,0,'a41c-net-071',
+  [],'medium',['private-source'],20,1800000000000,1800000040000 FROM numbers(50);
 """
 
 
 @unittest.skipUnless(os.environ.get('ARGUS_SHADOW_SQL_TEST') == '1', 'requires local Docker')
 class Queries(unittest.TestCase):
-    def execute(self, query):
+    def execute(self, query, *limits):
         out = subprocess.check_output(
             [
                 'docker',
@@ -59,6 +68,7 @@ class Queries(unittest.TestCase):
                 'local',
                 '--max_threads',
                 '1',
+                *limits,
                 '-n',
                 '--query',
                 SCHEMA + query,
@@ -81,4 +91,12 @@ class Queries(unittest.TestCase):
 
     def test_human_blind_latest(self):
         values = [parse_label(r, b'salt') for r in self.execute(label_sql(START))]
+        # private-6 reopened by status, private-9 by take, private-a by assign.
         self.assertEqual(sorted(r[1:] for r in values), [(START + 13, 1, 2), (START + 17, 2, 0)])
+
+    def test_versions_do_not_hit_result_limit(self):
+        # Source._select runs with result_overflow_mode=throw. Only the outer result counts.
+        limits = ('--result_overflow_mode', 'throw', '--max_result_rows', '10')
+        rows = self.execute(VERSIONS + case_sql(START, START + 9), *limits)
+        self.assertEqual(len(rows), 5)
+        self.assertEqual(len(self.execute(VERSIONS + label_sql(START), *limits)), 2)

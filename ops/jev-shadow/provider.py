@@ -9,7 +9,7 @@ import ssl
 import stat
 import time
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import ROUND_HALF_EVEN, Decimal
 
 from projection import Case
 
@@ -45,6 +45,16 @@ class Rejected(Exception):
 
 class Invalid(Exception):
     pass
+
+
+class NotSent(Exception):
+    """Failed before any byte of the request left this machine. Nothing was billed."""
+
+
+# A rejection with these statuses is final for the case: a retry gets the same answer.
+TERMINAL = frozenset({400, 404, 422})
+# Refresh the catalog approval early, so that it cannot expire between prepare() and decide().
+APPROVAL_MARGIN = 120
 
 
 @dataclass(frozen=True)
@@ -128,7 +138,9 @@ def parse_decision(result, task, elapsed):
     ):
         raise Invalid('invalid usage')
     nanos = count * NANO_PER_TOKEN
-    if nanos > RESERVATION or Decimal(str(usd)) * 1_000_000_000 != nanos:
+    # The cost is a float: count * 4.2e-8 is rarely exact. Compare in whole billionths.
+    billed = (Decimal(str(usd)) * 1_000_000_000).to_integral_value(ROUND_HALF_EVEN)
+    if nanos > RESERVATION or billed != nanos:
         raise Invalid('pricing changed')
     return Decision(revision, p, count, output, nanos, elapsed)
 
@@ -159,6 +171,11 @@ class Router:
     def _request(method, path, headers, body, limit):
         conn = http.client.HTTPSConnection(HOST, timeout=20, context=ssl.create_default_context())
         try:
+            try:
+                # DNS, TCP and TLS happen here, before the request is written.
+                conn.connect()
+            except OSError as exc:
+                raise NotSent('connection not established') from exc
             conn.request(method, path, body=body, headers=headers)
             reply = conn.getresponse()
             if reply.status in (400, 401, 402, 403, 404, 422, 429):
@@ -173,7 +190,7 @@ class Router:
             conn.close()
 
     def prepare(self):
-        if time.time() >= self.approved_until:
+        if time.time() >= self.approved_until - APPROVAL_MARGIN:
             data = self._request(
                 'GET', '/api/v1/endpoints/zdr', {'Accept': 'application/json'}, None, 8_388_608
             )
@@ -183,11 +200,16 @@ class Router:
         read_key(self.key_file)
 
     def decide(self, case):
-        body = payload(case)
-        if time.time() >= self.approved_until:
-            raise Invalid('catalog check required')
+        # Local checks raise NotSent: no request has been made, so no fee is possible.
+        try:
+            body = payload(case)
+            if time.time() >= self.approved_until:
+                raise Invalid('catalog check required')
+            key = read_key(self.key_file)
+        except (Invalid, ValueError, OSError) as exc:
+            raise NotSent('local check failed') from exc
         headers = {
-            'Authorization': 'Bearer ' + read_key(self.key_file),
+            'Authorization': 'Bearer ' + key,
             'Content-Type': 'application/json',
             'Accept': 'application/json',
         }

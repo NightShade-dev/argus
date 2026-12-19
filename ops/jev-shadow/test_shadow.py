@@ -141,7 +141,7 @@ class Provider(unittest.TestCase):
             patch.object(api.Router, '_request') as net,
         ):
             router = api.Router('/unused')
-            with self.assertRaises(api.Invalid):
+            with self.assertRaises(api.NotSent):
                 router.decide(SAMPLE)
             net.assert_not_called()
             endpoint = {
@@ -167,6 +167,39 @@ class Provider(unittest.TestCase):
             self.assertEqual(router.decide(SAMPLE).revision, MODEL)
             self.assertEqual(net.call_args.args[:2], ('POST', '/api/v1/decisions'))
             self.assertNotIn(b'fixture-secret', net.call_args.args[3])
+
+    def test_float_cost_matches_whole_nanos(self):
+        # count * 4.2e-8 is not exact as a float for 1062 of 1..5999 tokens.
+        for n in (9, 13, 18, 350, 5952):
+            usage = {'input_tokens': n, 'output_tokens': 1, 'cost': n * 4.2e-8}
+            with self.subTest(n=n):
+                result = api.parse_decision({**self.data, 'usage': usage}, 'escalate', 1)
+                self.assertEqual(result.nanos, n * 42)
+        for cost in (9 * 4.2e-8 + 1e-9, 9 * 4.2e-8 - 1e-9):
+            usage = {'input_tokens': 9, 'output_tokens': 1, 'cost': cost}
+            with self.assertRaises(api.Invalid):
+                api.parse_decision({**self.data, 'usage': usage}, 'escalate', 1)
+
+    def test_connect_failure_is_not_sent(self):
+        with patch.object(api.http.client, 'HTTPSConnection') as conn:
+            for exc in (OSError('dns'), ConnectionRefusedError(), api.ssl.SSLError()):
+                conn.return_value.connect.side_effect = exc
+                with self.assertRaises(api.NotSent):
+                    api.Router._request('POST', api.ROUTE, {}, b'{}', 65536)
+            conn.return_value.request.assert_not_called()
+            conn.return_value.connect.side_effect = None
+            conn.return_value.request.side_effect = TimeoutError()
+            with self.assertRaises(TimeoutError):
+                api.Router._request('POST', api.ROUTE, {}, b'{}', 65536)
+
+    def test_catalog_refreshed_before_it_can_expire(self):
+        with patch.object(api.Router, '_request') as net, patch.object(api, 'read_key'):
+            router = api.Router('/unused')
+            router.approved_until = api.time.time() + 30
+            net.return_value = {'data': []}
+            with self.assertRaises(api.Invalid):
+                router.prepare()
+            net.assert_called_once()
 
     def test_redirect_never_followed(self):
         with patch.object(api.http.client, 'HTTPSConnection') as conn:
@@ -273,6 +306,53 @@ class Ledger(unittest.TestCase):
         self.assertEqual(result['counts'], {'pii': 1})
         self.assertEqual(result['reserved_30d'], 0)
         self.router.decide.assert_called_once()
+
+    def test_terminal_rejection_closes_case_and_stream_moves_on(self):
+        other = replace(SAMPLE, key='next', created=NOW - 20)
+        self.source.cases.return_value = [SAMPLE, other]
+        self.router.decide.side_effect = [api.Rejected(422), DECISION]
+        result = self.tick()
+        self.assertEqual((result['problem'], result['counts']), (422, {'rejected': 1}))
+        self.assertEqual(result['reserved_30d'], 0)
+        self.assertIn('Отклонено OpenRouter без оценки — 1', render(result))
+        result = self.tick(1801)
+        self.assertEqual(result['counts'], {'rejected': 1, 'ok': 1})
+        self.assertEqual(result['cursor'], NOW + 1801 - w.GRACE)
+        self.assertEqual(self.router.decide.call_count, 2)
+
+    def test_auth_rejection_retries_same_case(self):
+        self.router.decide.side_effect = [api.Rejected(401), DECISION]
+        self.assertEqual(self.tick()['counts'], {})
+        self.assertEqual(self.tick(1801)['counts'], {'ok': 1})
+
+    def test_not_sent_releases_reservation_and_keeps_case(self):
+        self.router.decide.side_effect = [api.NotSent('dns'), DECISION]
+        result = self.tick()
+        self.assertEqual((result['problem'], result['counts']), (6, {}))
+        self.assertEqual(result['reserved_30d'], 0)
+        self.assertIn('запрос не отправлен', render(result))
+        self.assertEqual(self.tick(301)['counts'], {'ok': 1})
+
+    def test_overfull_second_is_handled_once_and_passed(self):
+        second = NOW - 60
+        rows = [replace(SAMPLE, key=f'k{i}', created=second) for i in range(6)]
+        rows.append(replace(SAMPLE, key='later', created=NOW - 30))
+
+        def limited(salt, start, end):
+            return [r for r in rows if start <= r.created <= end][:4]
+
+        self.source.cases.side_effect = limited
+        with patch.object(w, 'MAX_ROWS', 4):
+            # The first read commits everything before the crowded second.
+            self.assertEqual(self.tick()['cursor'], second - 1)
+            crowded = self.tick(10)
+            self.assertEqual((crowded['problem'], crowded['cursor']), (7, second))
+            self.assertEqual(crowded['counts'], {'ok': 4})
+            self.assertIn('не поместилась в выборку', render(crowded))
+            after = self.tick(20)
+        self.assertEqual(after['problem'], 0)
+        self.assertEqual(after['counts'], {'ok': 5})
+        self.assertEqual(after['truncated'], second)
 
     def test_limit_has_no_partial_send(self):
         with patch.object(w, 'BUDGET', api.RESERVATION - 1):

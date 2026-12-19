@@ -30,6 +30,8 @@ def render(state):
         3: 'Достигнут лимит расходов',
         4: 'Ответ не подтверждён, повтор отключён',
         5: 'Ошибка чтения или обработки',
+        6: 'Нет связи с OpenRouter, запрос не отправлен',
+        7: 'В одну секунду больше инцидентов, чем вмещает выборка',
     }.get(issue, f'OpenRouter · HTTP {issue}' if issue else '')
     if not status and state['label_problem']:
         status = 'Нет связи с журналом разметки'
@@ -67,7 +69,15 @@ def render(state):
         if unknown
         else ''
     )
-    pending = f' Следующая попытка после {stamp(state["retry"])}.' if issue else ''
+    pending = f' Следующая попытка после {stamp(state["retry"])}.' if issue and state['retry'] else ''
+    rejected = c.get('rejected', 0)
+    if rejected:
+        extra += f' Отклонено OpenRouter без оценки — {count(rejected)}.'
+    if state.get('truncated'):
+        extra += (
+            f' Секунда {stamp(state["truncated"])} не поместилась в выборку,'
+            ' часть её инцидентов не проверена.'
+        )
     return f"""<!doctype html><html lang="ru"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">

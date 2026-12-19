@@ -70,6 +70,7 @@ DURATIONS = (
 SOURCES = ('unknown', 'one', 'two', 'at least three')
 WINDOW = 6 * 3600
 MAX_ROWS = 5000
+LABEL_ROWS = 60000
 DIGEST = "lower(hex(SHA256(concat('argus-shadow-v1:', incident_id))))"
 
 
@@ -148,6 +149,7 @@ def case_sql(start, end):
         raise ValueError('invalid read interval')
     ids = ','.join(repr(k) for k in RULES)
     # Select all versions of a candidate ID before deciding on PII and age.
+    # DISTINCT: unmerged ReplacingMergeTree versions must not inflate the IN sets.
     # No arbitrary strings, free text, event chains or network attributes in the projection.
     return f"""
     WITH (updated_at, event_count, last_ts) AS ver
@@ -160,10 +162,10 @@ def case_sql(start, end):
       toUInt8(arrayCount(n -> argMax(event_count,ver) >= n,[2,10,50,200,1000])),
       toUInt8(arrayCount(n -> argMax(dateDiff('second', first_ts, last_ts),ver) >= n,[10,60,300,1800])),
       toUInt8(least(3,argMax(length(arrayDistinct(sources)),ver))),
-      toUInt8(incident_id IN (SELECT incident_id FROM argus.incident_state_events
+      toUInt8(incident_id IN (SELECT DISTINCT incident_id FROM argus.incident_state_events
               WHERE changed_at >= toDateTime({start}) AND labeled_by_human))
     FROM argus.incidents WHERE incident_id IN
-      (SELECT incident_id FROM argus.incidents
+      (SELECT DISTINCT incident_id FROM argus.incidents
        WHERE created_at BETWEEN toDateTime({start}) AND toDateTime({end}))
     GROUP BY incident_id HAVING min(created_at) BETWEEN toDateTime({start}) AND toDateTime({end})
     ORDER BY min(created_at), incident_id
@@ -174,15 +176,17 @@ def case_sql(start, end):
 def label_sql(start):
     if type(start) is not int or start < 1:
         raise ValueError('invalid label window')
-    # Only the most recent status is authoritative. Reopened cases lose their label.
+    # Only the most recent transition of any kind is authoritative, as in incidents_current:
+    # take and assign also reopen a case, and a reopened case loses its label.
     return f"""
     SELECT {DIGEST}, toUInt32(toUnixTimestamp(changed_at)),
        ifNull(toUInt8(escalate),2), ifNull(toUInt8(ops_act_now),2)
     FROM (SELECT incident_id, changed_at, status, kind, blind, labeled_by_human, escalate, ops_act_now
           FROM argus.incident_state_events
-          WHERE changed_at >= toDateTime({start}) AND kind IN ('status','auto_close')
+          WHERE changed_at >= toDateTime({start})
           ORDER BY incident_id,revision DESC,changed_at DESC,event_id DESC LIMIT 1 BY incident_id)
     WHERE status IN ('closed','false_positive') AND kind='status' AND blind AND labeled_by_human
+    LIMIT {LABEL_ROWS + 1}
     FORMAT JSONCompactEachRow"""
 
 
@@ -244,4 +248,4 @@ class Source:
         ]
 
     def labels(self, salt, start):
-        return [parse_label(r, salt) for r in self._select(label_sql(start), 60000)]
+        return [parse_label(r, salt) for r in self._select(label_sql(start), LABEL_ROWS)]

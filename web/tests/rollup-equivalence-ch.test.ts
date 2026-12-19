@@ -23,17 +23,41 @@ const HOUR = 3_600_000;
 /** Путь чтения: "events" — свёрток не покрывает часы фикстуры, "rollup" — покрывает всё. */
 async function usePath(path: "events" | "rollup"): Promise<void> {
   // backfill_from не раньше mv_since-часа игнорируется — тогда покрытие начинается после миграции.
-  const at = path === "rollup" ? "toDateTime64(0, 3, 'UTC')" : "toDateTime64('2200-01-01 00:00:00', 3, 'UTC')";
+  // backfill_to — отметка скрипта заполнения: сверено от часа mv_since (здесь — с запасом).
+  await setState(path === "rollup" ? 0 : null, path === "rollup" ? FAR : null);
+  await assertPath(path);
+}
+
+const FAR = Date.UTC(2200, 0, 1);
+/** Записать backfill_from / backfill_to (мс; null — заведомо «не заполнено») обоим свёрткам. */
+async function setState(from: number | null, to: number | null): Promise<void> {
   for (const name of ["events_actor_hourly", "events_web_hourly"]) {
-    await ch().chCommand(`INSERT INTO rollup_state (name, key, at) VALUES ({name:String}, 'backfill_from', ${at})`, { name });
+    await ch().chCommand(
+      `INSERT INTO rollup_state (name, key, at) VALUES ({name:String}, 'backfill_from', fromUnixTimestamp64Milli({from:Int64}, 'UTC')), ({name:String}, 'backfill_to', fromUnixTimestamp64Milli({to:Int64}, 'UTC'))`,
+      { name, from: from ?? FAR, to: to ?? 0 },
+    );
   }
   rollup().resetRollupState();
+}
+
+async function assertPath(path: "events" | "rollup"): Promise<void> {
   for (const name of ["events_actor_hourly", "events_web_hourly"] as const) {
     const cover = await rollup().rollupCoverage(name);
     if (path === "rollup") assert.equal(cover, 0, `${name}: свёрток покрывает всё`);
     else assert.ok(cover !== null && cover > Date.now() - HOUR, `${name}: часы фикстуры — до покрытия, из events`);
   }
 }
+
+test("backfill_from без отметки backfill_to о часе mv_since не расширяет покрытие", { skip }, async () => {
+  await setState(0, null);
+  const mvHour = await rollup().rollupCoverage("events_actor_hourly");
+  assert.ok(mvHour !== null && mvHour > 0, "покрытие — с часа mv_since");
+  await setState(0, mvHour - HOUR);
+  assert.equal(await rollup().rollupCoverage("events_actor_hourly"), mvHour, "отметка раньше часа mv_since — не в счёт");
+  await setState(0, mvHour);
+  assert.equal(await rollup().rollupCoverage("events_actor_hourly"), 0, "сверено от часа mv_since — покрытие с backfill_from");
+  await usePath("events");
+});
 
 after(async () => {
   // Другие файлы не должны читать свёрток со строками удалённых фикстур.

@@ -3,7 +3,7 @@
 // одновременные одинаковые запросы сливаются в один.
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { cacheNow, CACHE_QUANTUM_MS, chQueryCached, clearQueryCache } from "../src/lib/clickhouse";
+import { cacheNow, CACHE_QUANTUM_MS, chQueryCached, clearQueryCache, queryCacheStats } from "../src/lib/clickhouse";
 
 beforeEach(() => clearQueryCache());
 
@@ -70,6 +70,37 @@ test("TTL истёк или 0 — снова в ClickHouse", async (t) => {
   t.mock.timers.tick(1_001);
   await chQueryCached("SELECT 2", {}, {}, { scope: "s", ttlMs: 1_000 });
   assert.equal(calls(), 4);
+});
+
+test("истёкшие записи убираются при следующей записи, а не только по попаданию", async (t) => {
+  mockCh(t, rows);
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  await chQueryCached("SELECT 1", {}, {}, { scope: "s", ttlMs: 1_000 });
+  await chQueryCached("SELECT 2", {}, {}, { scope: "s", ttlMs: 1_000 });
+  assert.equal(queryCacheStats().entries, 2);
+  t.mock.timers.tick(1_001);
+  await chQueryCached("SELECT 3", {}, {}, { scope: "s", ttlMs: 1_000 });
+  assert.equal(queryCacheStats().entries, 1);
+  assert.equal(queryCacheStats().bytes, '{"n":3}\n'.length);
+});
+
+test("большой ответ не кэшируется: потолок по байтам ответа", async (t) => {
+  const big = `{"s":"${"x".repeat(3 * 1024 * 1024)}"}\n`;
+  const calls = mockCh(t, () => new Response(big, { status: 200 }));
+  const opts = { scope: "s", ttlMs: 60_000 };
+  await chQueryCached("SELECT big", {}, {}, opts);
+  await chQueryCached("SELECT big", {}, {}, opts);
+  assert.equal(calls(), 2);
+  assert.deepEqual(queryCacheStats(), { entries: 0, bytes: 0 });
+});
+
+test("сумма байт кэша ограничена: старые вытесняются", async (t) => {
+  const mid = `{"s":"${"x".repeat(1024 * 1024)}"}\n`;
+  mockCh(t, () => new Response(mid, { status: 200 }));
+  for (let i = 0; i < 40; i++) await chQueryCached(`SELECT ${i}`, {}, {}, { scope: "s", ttlMs: 60_000 });
+  const { entries, bytes } = queryCacheStats();
+  assert.ok(bytes <= 24 * 1024 * 1024, `байт ${bytes}`);
+  assert.ok(entries < 40 && entries > 0);
 });
 
 test("cacheNow округляет вниз до кванта", () => {

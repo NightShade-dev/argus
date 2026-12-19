@@ -151,7 +151,7 @@ test("listPersons: 200+ алиасов и 100 персон — один прох
     // Тот же список, когда прошлое заполнено (rollup_state.backfill_from): полные часы — из
     // свёртка 0046, края окна и смены алиасов внутри часа — из events. Счётчики и последние
     // метки совпадают со списком по одним events, а запрос читает свёрток по ключу.
-    await ch().chCommand("INSERT INTO rollup_state (name, key, at) VALUES ('events_actor_hourly', 'backfill_from', toDateTime64(0, 3, 'UTC'))");
+    await ch().chCommand("INSERT INTO rollup_state (name, key, at) VALUES ('events_actor_hourly', 'backfill_from', toDateTime64(0, 3, 'UTC')), ('events_actor_hourly', 'backfill_to', toDateTime64('2200-01-01 00:00:00', 3, 'UTC'))");
     rollup().resetRollupState();
     const before = captured.length;
     const viaRollup = await actors().listPersons("7d", now);

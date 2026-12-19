@@ -26,7 +26,10 @@ async function readState(): Promise<Map<string, number>> {
  * Первый час (мс), с которого свёрток полон; null — свёртка нет или состояние не
  * прочиталось (тогда всё читается из events, как до свёртков). MV пишет строки с
  * mv_since: час, в котором он создан, полон только после заполнения прошлого;
- * backfill_from пишет scripts/actor-rollup-backfill.sh, сверив часы с events.
+ * backfill_from пишет scripts/actor-rollup-backfill.sh, сверив часы с events, вместе с
+ * backfill_to — концом часа mv_since, от которого шла сверка. backfill_from без такой
+ * отметки (или с отметкой раньше часа mv_since: миграцию применили заново) не значит,
+ * что часы между ним и mv_since сверены, — тогда покрытие начинается с часа mv_since.
  */
 export async function rollupCoverage(rollup: RollupName): Promise<number | null> {
   if (!state || Date.now() - state.at > STATE_TTL_MS) state = { at: Date.now(), rows: readState() };
@@ -42,7 +45,9 @@ export async function rollupCoverage(rollup: RollupName): Promise<number | null>
   if (mv === undefined || !Number.isFinite(mv)) return null;
   const mvHour = Math.floor(mv / HOUR_MS) * HOUR_MS + HOUR_MS;
   const backfill = rows.get(`${rollup}\u0000backfill_from`);
-  return backfill !== undefined && Number.isFinite(backfill) && backfill < mvHour ? backfill : mvHour;
+  const reached = rows.get(`${rollup}\u0000backfill_to`);
+  const verified = reached !== undefined && Number.isFinite(reached) && reached >= mvHour;
+  return verified && backfill !== undefined && Number.isFinite(backfill) && backfill < mvHour ? backfill : mvHour;
 }
 
 /** Только для тестов: сбросить прочитанное состояние. */

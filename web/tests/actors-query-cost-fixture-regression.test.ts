@@ -81,8 +81,9 @@ async function runSetup(t: TestContext, options: Options = {}) {
       assert.ok(inserted, "число партов запрашивается после INSERT");
       return new Response(JSON.stringify({ parts: partitions.length, marks: 9 }) + "\n");
     }
-    // Остальные DDL и INSERT ... SELECT миграций работают с пустыми таблицами.
-    assert.match(sql, /^(CREATE|ALTER|INSERT|DROP)\b/i, "неожиданный запрос setup");
+    // Остальные DDL и INSERT ... SELECT миграций работают с пустыми таблицами; GRANT —
+    // права пользователя MV свёртков (0046/0047).
+    assert.match(sql, /^(CREATE|ALTER|INSERT|DROP|GRANT)\b/i, "неожиданный запрос setup");
     return new Response("");
   };
 

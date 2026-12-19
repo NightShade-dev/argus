@@ -709,8 +709,8 @@ export async function actorTrace(aliases: Alias[], range: ActorRange, opts: { no
       SELECT *, sum(count) OVER (PARTITION BY bucket, origin, target, target_kind, port) AS dst_total FROM (${inner(true)}))`;
   // Пустой список часов — пустой набор диапазонов ключа: ClickHouse не читает ни одной гранулы.
   const [act, net] = await Promise.all([
-    q<TraceRow>(`SELECT ${cols} FROM (${inner(false)}) ORDER BY bucket DESC, count DESC LIMIT {cap:UInt32}`, params, opts.cacheScope),
-    q<TraceRow>(`SELECT ${cols} FROM (${netRanked}) WHERE dst_rank <= {top:UInt32} ORDER BY bucket DESC, count DESC LIMIT {cap:UInt32}`, params, opts.cacheScope),
+    q<TraceRow>(`SELECT ${cols} FROM (${inner(false)}) ORDER BY bucket DESC, count DESC LIMIT {cap:UInt32}`, params, undefined),
+    q<TraceRow>(`SELECT ${cols} FROM (${netRanked}) WHERE dst_rank <= {top:UInt32} ORDER BY bucket DESC, count DESC LIMIT {cap:UInt32}`, params, undefined),
   ]);
   return buildTrace([...act, ...net], { bucketSec, truncated: act.length >= TRACE_ROWS_MAX || net.length >= TRACE_ROWS_MAX });
 }

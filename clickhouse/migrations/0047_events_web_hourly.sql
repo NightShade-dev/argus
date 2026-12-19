@@ -12,8 +12,8 @@
 -- условием в старшем поле версии: строка с условием всегда старше строки без него,
 -- а без таких строк значение пустое — ровно argMaxIf прежнего запроса.
 --
--- Прошлое заполняет scripts/actor-rollup-backfill.sh, как и 0046. Права и TTL — как
--- у 0046 (веб-событий NetFlow нет: 180 дней). Идемпотентно.
+-- Прошлое заполняет scripts/actor-rollup-backfill.sh, как и 0046. Права (MV от
+-- argus_rollup из 0046) и TTL — как у 0046 (веб-событий NetFlow нет: 180 дней). Идемпотентно.
 CREATE TABLE IF NOT EXISTS argus.events_web_hourly
 (
     hour          DateTime('UTC'),
@@ -33,9 +33,11 @@ PARTITION BY toYYYYMM(hour)
 ORDER BY (hour, node, src_ip, country, reputation, proxy, ok)
 TTL hour + INTERVAL 180 DAY DELETE;
 
+GRANT INSERT ON argus.events_web_hourly TO argus_rollup;
+
 CREATE MATERIALIZED VIEW IF NOT EXISTS argus.mv_events_web_hourly
 TO argus.events_web_hourly
-DEFINER = CURRENT_USER SQL SECURITY DEFINER
+DEFINER = argus_rollup SQL SECURITY DEFINER
 AS SELECT
     toDateTime(toStartOfHour(ts), 'UTC') AS hour,
     node, src_ip,

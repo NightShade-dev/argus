@@ -136,6 +136,23 @@ current=""
 echo "migrate: done"
 stage="users"
 
+# argus_rollup — от его имени выполняются MV свёртков (0046/0047, SQL SECURITY DEFINER).
+# Пропади он или его права (восстановление без хранилища пользователей, ручная чистка) —
+# MV падает, и ClickHouse отклоняет каждую вставку в events. Поэтому — заново на каждом
+# запуске, идемпотентно: вход закрыт (HOST NONE), права — ровно чтение events и запись
+# в свёртки.
+if [ "$(ch --query "EXISTS TABLE argus.mv_events_actor_hourly")" = 1 ]; then
+    ch --query "CREATE USER IF NOT EXISTS argus_rollup IDENTIFIED WITH no_password HOST NONE"
+    ch --query "ALTER USER argus_rollup HOST NONE"
+    ch --query "REVOKE ALL ON *.* FROM argus_rollup"
+    ch --query "GRANT SELECT ON argus.events TO argus_rollup"
+    ch --query "GRANT INSERT ON argus.events_actor_hourly TO argus_rollup"
+    if [ "$(ch --query "EXISTS TABLE argus.events_web_hourly")" = 1 ]; then
+        ch --query "GRANT INSERT ON argus.events_web_hourly TO argus_rollup"
+    fi
+    echo "migrate: user argus_rollup ok"
+fi
+
 # ── Служебные пользователи с минимальными правами ─────────────────────────
 # Пароль в SQL не попадает: в ClickHouse уходит sha256(password + salt) и
 # соль (IDENTIFIED WITH sha256_hash ... SALT). Хеш считается bash-builtin'ом

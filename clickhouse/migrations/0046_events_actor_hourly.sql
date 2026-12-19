@@ -20,11 +20,15 @@
 --
 -- TTL — как у events (0040): NetFlow 30 дней, остальное 180. Окна консоли не шире
 -- 30 дней, поэтому рассинхрон ленивых TTL двух таблиц в выборки не попадает.
--- MV выполняется с правами создателя (админ migrator, DEFINER = CURRENT_USER): без
--- явного SQL SECURITY 24.8 проверяет права вставляющего, и коллектору понадобился бы
--- SELECT на все колонки events. Писателям events (collector, shipper через
--- mv_alerts_to_events, engine) права на свёрток не нужны. Выражения MV не бросают
--- исключений на любых строках: ошибка MV отклонила бы вставку в events.
+-- MV выполняется с правами отдельного пользователя argus_rollup (SQL SECURITY
+-- DEFINER): без явного SQL SECURITY 24.8 проверяет права вставляющего, и коллектору
+-- понадобился бы SELECT на все колонки events. Не админ migrator (CURRENT_USER): его
+-- переименование или удаление сломало бы MV, а ошибка MV отклоняет каждую вставку в
+-- events — приём бы встал. argus_rollup не входит ни с какого адреса (HOST NONE), прав —
+-- ровно SELECT на events и INSERT в свёртки; migrate.sh после миграций проверяет его и
+-- гранты заново. Писателям events (collector, shipper через mv_alerts_to_events,
+-- engine) права на свёрток не нужны. Выражения MV не бросают исключений на любых
+-- строках: ошибка MV отклонила бы вставку в events.
 -- Идемпотентно.
 CREATE TABLE IF NOT EXISTS argus.events_actor_hourly
 (
@@ -63,9 +67,13 @@ CREATE TABLE IF NOT EXISTS argus.rollup_state
 ENGINE = ReplacingMergeTree(updated_at)
 ORDER BY (name, key);
 
+CREATE USER IF NOT EXISTS argus_rollup IDENTIFIED WITH no_password HOST NONE;
+GRANT SELECT ON argus.events TO argus_rollup;
+GRANT INSERT ON argus.events_actor_hourly TO argus_rollup;
+
 CREATE MATERIALIZED VIEW IF NOT EXISTS argus.mv_events_actor_hourly
 TO argus.events_actor_hourly
-DEFINER = CURRENT_USER SQL SECURITY DEFINER
+DEFINER = argus_rollup SQL SECURITY DEFINER
 AS SELECT
     k.1 AS slot,
     k.2 AS key,

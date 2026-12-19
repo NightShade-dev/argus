@@ -1511,13 +1511,17 @@ components:
 
     SeriesPoint:
       type: object
-      description: Корзина гистограммы по уровням серьёзности.
-      required: [bucket, low, high, critical]
+      description: |
+        Корзина гистограммы по ступеням серьёзности, пороги индекса — как у бейджей консоли
+        (`events`: средняя 3, высокая 5, критичная 8; `alerts`: 4, 7, 12). Ступени не пересекаются,
+        сумма четырёх — число строк в корзине.
+      required: [bucket, low, medium, high, critical]
       properties:
         bucket: { $ref: "#/components/schemas/ChTimestamp" }
-        low: { type: integer }
-        high: { type: integer }
-        critical: { type: integer }
+        low: { type: integer, description: Ниже средней. }
+        medium: { type: integer, description: "Средняя: от порога средней до высокой, не включая её." }
+        high: { type: integer, description: "Высокая: от порога высокой до критичной, не включая её." }
+        critical: { type: integer, description: Критичная и выше. }
     SearchRow:
       type: object
       description: |

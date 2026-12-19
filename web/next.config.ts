@@ -18,6 +18,17 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // next/image не используется — оптимизатор картинок лишняя поверхность.
   images: { unoptimized: true },
+  // Клиентский кэш роутера (Next 16, experimental.staleTimes): страница, открытая по
+  // ссылке за последние 30 с, показывается из памяти браузера без запроса к серверу —
+  // переход «назад» к паспорту или списку и повторное открытие вкладки не перезапрашивают
+  // ClickHouse. По умолчанию dynamic = 0: каждая навигация к force-dynamic странице шла
+  // на сервер. Server Action с revalidatePath (привязка алиаса, смена статуса) и
+  // router.refresh (автообновление, «Обновить») этот кэш сбрасывают. «use cache» и
+  // cacheLife требуют cacheComponents, несовместимого с export const dynamic у страниц
+  // консоли; серверный кэш агрегатов — свой, в lib/clickhouse.ts (chQueryCached).
+  experimental: {
+    staleTimes: { dynamic: 30 },
+  },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

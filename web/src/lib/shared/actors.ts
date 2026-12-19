@@ -322,8 +322,9 @@ export function aliasPredicate(aliases: Alias[], window: Window, prefix = "", ts
   return { sql: parts.length ? `(${parts.join(" OR ")})` : "0", params };
 }
 
-/** Слоты ключей строки события — по порядку ACTOR_KEYS_EXPR. */
-const KEY_SLOTS = ["actor_name", "lowerUTF8(actor_name)", "src_ip", "lowerUTF8(node)"] as const;
+/** Слоты ключей строки события — по порядку ACTOR_KEYS_EXPR. Номер слота в свёртке
+ *  events_actor_hourly (0046) — позиция здесь + 1. */
+export const KEY_SLOTS = ["actor_name", "lowerUTF8(actor_name)", "src_ip", "lowerUTF8(node)"] as const;
 
 export type ActivityPlan = {
   /** Персоны с хотя бы одним алиасом в окне. */
@@ -429,7 +430,7 @@ const spanRange = (x: string): string =>
  * не больше строк, чем персон. Два события в одну мс — два события (как count()
  * паспорта, без хеша). Строки отбирает aliasPrefilter (hasAny или IN).
  */
-export function activityPlan(byPerson: { id: string; aliases: Alias[] }[], window: Window, prefix = "ap_"): ActivityPlan {
+export function activityPlan(byPerson: { id: string; aliases: Alias[] }[], window: Window, prefix = "ap_", tsColumn = "ts"): ActivityPlan {
   const w = clampWindow(window);
   const persons: string[] = [];
   // слот → значение → интервал → номера владельцев
@@ -489,7 +490,7 @@ export function activityPlan(byPerson: { id: string; aliases: Alias[] }[], windo
   const vf = bound(`${prefix}vf`, from);
   const vt = bound(`${prefix}vt`, to);
   const ow = arrayParam(params, `${prefix}ow`, "Array(UInt32)", ownerFlat);
-  const ms = "toUnixTimestamp64Milli(ts)";
+  const ms = `toUnixTimestamp64Milli(${tsColumn})`;
   const hits = `arraySort(arrayFilter(c -> ${ms} >= ${vf} AND ${ms} < ${vt}, arrayConcat(${lookups.join(", ")})))`;
   // Если у каждого класса ровно один владелец, номер класса уже
   // совпадает с позицией в плоском массиве владельцев.
@@ -551,6 +552,103 @@ export function aliasPrefilter(aliases: Alias[], prefix = "pf_"): Predicate {
     return `${expr} IN ${Object.hasOwn(params, name) ? list : `(SELECT arrayJoin(${list}))`}`;
   });
   return { sql: `(${parts.join(" OR ")})`, params };
+}
+
+/**
+ * Отбор строк свёртка events_actor_hourly (0046) по алиасам — по первичному ключу
+ * (slot, key). Слот — колонка сравнения вида алиаса (KEY_SLOTS), ключ — значение в том
+ * виде, в каком его сравнивает aliasPredicate, поэтому отбор не уже точного предиката:
+ * тот ставится поверх. Удержанные алиасы не участвуют. Один набор измерений лежит в
+ * строке каждого своего слота — копии сводит actorHourlyInput.
+ */
+export function rollupLookup(aliases: Alias[], prefix = "rl_"): Predicate {
+  const bySlot = new Map<number, Set<string>>();
+  for (const a of aliases) {
+    if (isHeld(a)) continue;
+    const slot = KEY_SLOTS.indexOf(aliasColumnExpr(a.kind) as (typeof KEY_SLOTS)[number]) + 1;
+    if (slot < 1) continue;
+    bySlot.set(slot, (bySlot.get(slot) ?? new Set()).add(a.value));
+  }
+  if (!bySlot.size) return { sql: "0", params: {} };
+  const params: Record<string, string> = {};
+  const parts = [...bySlot].sort(([x], [y]) => x - y).map(([slot, vals]) => {
+    const name = `${prefix}k${slot}`;
+    const list = arrayParam(params, name, "Array(String)", [...vals].sort().map(chStringLiteral));
+    // Разбитый на поля массив — подзапросом, как в aliasPrefilter (24.8 и arrayConcat в IN).
+    return `(slot = ${slot} AND key IN ${Object.hasOwn(params, name) ? list : `(SELECT arrayJoin(${list}))`})`;
+  });
+  return { sql: `(${parts.join(" OR ")})`, params };
+}
+
+export const HOUR_MS = 3_600_000;
+
+/** Раскладка окна по источникам чтения для почасовых свёртков. */
+export type HourPlan = {
+  /** Начала часов (мс), которые читаются из events с точным ts: неполные часы на краях
+   *  окна и часы, внутри которых меняется действие алиаса (граница не на начале часа). */
+  exact: number[];
+  /** Полные часы из свёртка, [fromMs, toMs); часы exact в него не входят. */
+  rollup: { fromMs: number; toMs: number } | null;
+  /** Полные часы раньше покрытия свёртком — из events с группировкой по часу. */
+  raw: { fromMs: number; toMs: number } | null;
+};
+
+/**
+ * Какие часы окна читать из свёртка, а какие — из events. Внутри полного часа без
+ * границ интервалов алиасов предикат по ts одинаков для всех строк, поэтому строку
+ * свёртка можно проверять по началу часа — счётчики совпадают с построчным чтением.
+ * coverFromMs — первый час, с которого свёрток полон (null — свёртка нет, всё из
+ * events). endInclusive — окно включает toMs (ts <= until): час, начинающийся ровно в
+ * toMs, тогда тоже читается точно.
+ */
+export function hourPlan(w: Window, boundaries: Iterable<number>, coverFromMs: number | null, endInclusive = false): HourPlan {
+  const floor = (ms: number) => Math.floor(ms / HOUR_MS) * HOUR_MS;
+  const exact = new Set<number>();
+  const first = Math.ceil(w.fromMs / HOUR_MS) * HOUR_MS;
+  const last = floor(w.toMs);
+  if (w.fromMs < first) exact.add(floor(w.fromMs));
+  if (w.toMs > last || (endInclusive && w.toMs >= w.fromMs)) exact.add(last);
+  for (const b of boundaries) {
+    if (b > w.fromMs && b < w.toMs && b % HOUR_MS !== 0) exact.add(floor(b));
+  }
+  let rollup: HourPlan["rollup"] = null, raw: HourPlan["raw"] = null;
+  if (first < last) {
+    const cover = coverFromMs === null ? Infinity : Math.ceil(coverFromMs / HOUR_MS) * HOUR_MS;
+    if (first < Math.min(last, cover)) raw = { fromMs: first, toMs: Math.min(last, cover) };
+    if (Math.max(first, cover) < last) rollup = { fromMs: Math.max(first, cover), toMs: last };
+  }
+  return { exact: [...exact].sort((a, b) => a - b), rollup, raw };
+}
+
+/** Число событий субъекта в часе (начало часа, мс) и разделе паспорта. */
+export type HourCount = { hourMs: number; section: string; n: number };
+
+/**
+ * Начало узкого окна для «последних N событий»: самый поздний час, начиная с которого
+ * (по гистограмме субъекта, тот же предикат) набирается limit событий — раздела, если
+ * он задан. Все limit самых свежих событий лежат не раньше этого часа, поэтому выборка
+ * ORDER BY ts DESC LIMIT по узкому окну совпадает с выборкой по всему окну. Не
+ * набирается — начало окна.
+ */
+export function recentFromMs(hist: HourCount[], limit: number, w: Window, section?: string): number {
+  const byHour = new Map<number, number>();
+  for (const h of hist) {
+    if (section !== undefined && h.section !== section) continue;
+    byHour.set(h.hourMs, (byHour.get(h.hourMs) ?? 0) + h.n);
+  }
+  let total = 0;
+  for (const hour of [...byHour.keys()].sort((a, b) => b - a)) {
+    total += byHour.get(hour)!;
+    if (total >= limit) return Math.max(hour, w.fromMs);
+  }
+  return w.fromMs;
+}
+
+/** Часы с событиями раздела «сеть» (network = true) или остальных разделов — по гистограмме. */
+export function activeHours(hist: HourCount[], network: boolean): number[] {
+  const out = new Set<number>();
+  for (const h of hist) if (h.n > 0 && (h.section === "network") === network) out.add(h.hourMs);
+  return [...out].sort((a, b) => a - b);
 }
 
 /** Действует ли алиас в момент at. */

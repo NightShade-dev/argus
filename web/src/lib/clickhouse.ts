@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { CH_ERROR_NAMES } from "./clickhouse-error-names";
 import { withDbSpan } from "./otel/db-span";
 
@@ -301,12 +302,18 @@ export function sqlForLog(sql: string): string {
 
 /** settings — серверные настройки ClickHouse на запрос (max_execution_time и т.п.). */
 export async function chQuery<T>(sql: string, params: Record<string, string | number> = {}, settings: ChSettings = {}): Promise<T[]> {
+  return (await chQuerySized<T>(sql, params, settings)).rows;
+}
+
+/** chQuery и размер ответа в байтах (для учёта памяти кэша). */
+async function chQuerySized<T>(sql: string, params: Record<string, string | number>, settings: ChSettings): Promise<{ rows: T[]; bytes: number }> {
   const text = await chFetch(sql, params, settings, "JSONEachRow");
   try {
-    return text
+    const rows = text
       .split("\n")
       .filter(Boolean)
       .map((line) => JSON.parse(line) as T);
+    return { rows, bytes: text.length };
   } catch (e) {
     // SyntaxError JSON.parse цитирует фрагмент входа (данные) в message и stack.
     if (e instanceof SyntaxError) {
@@ -315,6 +322,112 @@ export async function chQuery<T>(sql: string, params: Record<string, string | nu
     }
     throw e;
   }
+}
+
+/* ===== Короткий кэш тяжёлых агрегатов ===== */
+
+/** Сколько живёт результат в кэше. Окна страниц, которые кэшируются, привязаны к
+ *  CACHE_QUANTUM_MS (cacheNow), поэтому повтор в пределах кванта даёт тот же SQL и
+ *  параметры, а TTL длиннее кванта — запрос из соседнего кванта не ждёт истечения.
+ *  CONSOLE_QUERY_CACHE_TTL_SEC переопределяет (0 — кэш выключен; тесты страниц так и
+ *  работают, у каждого теста свои ответы ClickHouse). */
+export const CACHE_TTL_MS = 60_000;
+function cacheTtlMs(): number {
+  const raw = process.env.CONSOLE_QUERY_CACHE_TTL_SEC;
+  const sec = raw === undefined || raw === "" ? NaN : Number(raw);
+  return Number.isFinite(sec) && sec >= 0 ? Math.min(sec, 600) * 1000 : CACHE_TTL_MS;
+}
+export const CACHE_QUANTUM_MS = 30_000;
+/** Записей не больше: при переполнении вытесняются самые старые. */
+const CACHE_MAX_ENTRIES = 256;
+/** Ответ длиннее стольких строк не кэшируется: кэш — для агрегатов, а не выборок. */
+const CACHE_MAX_ROWS = 20_000;
+/** Память кэша — по длине ответа ClickHouse (JSONEachRow, символы ≈ байты): на запись
+ *  и на весь кэш. Контейнер консоли — 1 ГБ; объекты в куче в несколько раз больше
+ *  текста, поэтому потолки с запасом. */
+const CACHE_MAX_ENTRY_BYTES = 2 * 1024 * 1024;
+const CACHE_MAX_BYTES = 24 * 1024 * 1024;
+
+type CacheEntry = { expires: number; rows: Promise<unknown[]>; bytes: number };
+/** Порядок вставки — порядок появления: вытеснение и чистка идут с начала. */
+const queryCache = new Map<string, CacheEntry>();
+let cacheBytes = 0;
+
+function dropEntry(key: string): void {
+  const e = queryCache.get(key);
+  if (!e) return;
+  cacheBytes -= e.bytes;
+  queryCache.delete(key);
+}
+
+/** Убрать истёкшие записи и вытеснить старейшие сверх потолков. */
+function sweepCache(now: number): void {
+  for (const [key, e] of queryCache) if (e.expires <= now) dropEntry(key);
+  for (const key of queryCache.keys()) {
+    if (queryCache.size <= CACHE_MAX_ENTRIES && cacheBytes <= CACHE_MAX_BYTES) break;
+    dropEntry(key);
+  }
+}
+
+/** «Сейчас» для кэшируемых страниц: начало текущего кванта. Окно «последние 7 дней»
+ *  кончается не позже чем CACHE_QUANTUM_MS назад — ровно та свежесть, что даёт кэш. */
+export function cacheNow(now = Date.now()): number {
+  return Math.floor(now / CACHE_QUANTUM_MS) * CACHE_QUANTUM_MS;
+}
+
+function cacheKey(scope: string, sql: string, params: Record<string, string | number>, settings: ChSettings): string {
+  const sorted = (o: Record<string, unknown>) => Object.keys(o).sort().map((k) => [k, o[k]]);
+  return createHash("sha256").update(JSON.stringify([scope, sql, sorted(params), sorted(settings)])).digest("hex");
+}
+
+/**
+ * chQuery с кэшем в памяти процесса на CACHE_TTL_MS. Ключ — область видимости, SQL,
+ * параметры и настройки: всё, от чего зависит ответ. scope обязателен и задаётся
+ * вызывающим по тому, кто смотрит (роль консоли, сессия разбора): результат не
+ * переходит к пользователю с другой видимостью, даже если SQL совпал. Одновременные
+ * одинаковые запросы делят один поход в ClickHouse. Ошибки не кэшируются.
+ */
+export async function chQueryCached<T>(sql: string, params: Record<string, string | number>, settings: ChSettings, opts: { scope: string; ttlMs?: number }): Promise<T[]> {
+  const ttl = opts.ttlMs ?? cacheTtlMs();
+  if (ttl <= 0) return chQuery<T>(sql, params, settings);
+  const key = cacheKey(opts.scope, sql, params, settings);
+  const now = Date.now();
+  const hit = queryCache.get(key);
+  if (hit && now < hit.expires) return hit.rows as Promise<T[]>;
+  dropEntry(key);
+  sweepCache(now);
+  const sized = chQuerySized<T>(sql, params, settings);
+  const entry: CacheEntry = { expires: now + ttl, rows: sized.then((r) => r.rows), bytes: 0 };
+  // Ошибку получает этот вызов (await sized ниже) и те, кто успел взять entry.rows;
+  // без обработчика производное обещание дало бы unhandledRejection.
+  entry.rows.catch(() => {});
+  queryCache.set(key, entry);
+  try {
+    const { rows, bytes } = await sized;
+    if (queryCache.get(key) === entry) {
+      if (rows.length > CACHE_MAX_ROWS || bytes > CACHE_MAX_ENTRY_BYTES) dropEntry(key);
+      else {
+        entry.bytes = bytes;
+        cacheBytes += bytes;
+        sweepCache(Date.now());
+      }
+    }
+    return rows;
+  } catch (error) {
+    if (queryCache.get(key) === entry) dropEntry(key);
+    throw error;
+  }
+}
+
+/** Только для тестов: размер кэша (записей, байт ответа). */
+export function queryCacheStats(): { entries: number; bytes: number } {
+  return { entries: queryCache.size, bytes: cacheBytes };
+}
+
+/** Только для тестов: очистить кэш запросов. */
+export function clearQueryCache(): void {
+  queryCache.clear();
+  cacheBytes = 0;
 }
 
 /** Запрос без результата (INSERT/DDL); параметры — тем же server-side binding. */

@@ -13,7 +13,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { safeQuery } from "@/lib/clickhouse";
+import { cacheNow, safeQuery } from "@/lib/clickhouse";
 import { listPersons, unboundSubjectsPage, type PersonSummary } from "@/lib/actors";
 import { requireActorAccess } from "@/lib/actors-access";
 import { parseActorRange, type ActorRange } from "@/lib/shared/actors";
@@ -69,7 +69,14 @@ export default async function ActorsPage({ searchParams }: PageProps<"/actors">)
   };
 
   // Один период на всю страницу: и персоны, и учётки без владельца.
-  const [pr, ur] = await Promise.all([safeQuery(() => listPersons(window ?? range)), safeQuery(() => unboundSubjectsPage(window ?? range))]);
+  // Пресет считается от начала кванта кэша: повторный заход и другие сотрудники той же
+  // роли в пределах кванта получают агрегаты из короткого кэша (clickhouse.ts).
+  const at = cacheNow(now.getTime());
+  const cache = { cacheScope: `console:${session.role}` };
+  const [pr, ur] = await Promise.all([
+    safeQuery(() => listPersons(window ?? range, at, cache)),
+    safeQuery(() => unboundSubjectsPage(window ?? range, 30, at, cache)),
+  ]);
   const all = pr.ok ? pr.data : [];
   const filtered = all.filter((p) => inRange(p.events, ranges.events) && inRange(p.incidents, ranges.incidents));
   const shown = filtered.filter((p) => matchesPersonTab(p, tab)).sort(byRisk);

@@ -3,6 +3,7 @@
 // (engine/cmd/engine/labels.go) и конвейером датасета: движок проверяет метку ещё раз,
 // вычисляет severity_correct и сам решает, входит ли инцидент в слепую выборку.
 import { ATTACK_OTHER, ATTACK_TACTICS, isAttackTactic, isAttackTechnique } from "./attack";
+import { INCIDENT_STATUSES } from "./incidents";
 
 /** Как utf8.RuneCountInString в workflow.go. Длина строки JS считает пары UTF-16 дважды. */
 export function closureReasonError(reason: string): string {
@@ -117,4 +118,18 @@ export function closureLabelText(e: ClosureLabelView): string {
   if (e.ops_action) parts.push(OPS_ACTIONS[e.ops_action as OpsAction] ?? e.ops_action);
   if (parts.length && e.blind) parts.push("вслепую");
   return parts.join(" · ");
+}
+
+/** Исходы завершения: статус движка и подпись. Порядок — порядок кнопок. */
+export const FINISH_OUTCOMES = [
+  { status: "closed", label: "Закрыть: подтверждён или решён", hint: "Срабатывание разобрано: угроза подтверждена и устранена, либо активность легитимна." },
+  { status: "false_positive", label: "Ложное срабатывание", hint: "Правило сработало зря. Можно сразу добавить исключение, чтобы оно не повторилось." },
+] as const;
+export type FinishOutcome = (typeof FINISH_OUTCOMES)[number]["status"];
+
+/** Текст результата завершения для тоста и строки под формой. */
+export function finishResultText(incidentId: string, status: FinishOutcome, state: { error: string | null; warning?: string }): { kind: "error" | "warning" | "ok"; text: string } {
+  if (state.error) return { kind: "error", text: state.error };
+  if (state.warning) return { kind: "warning", text: state.warning };
+  return { kind: "ok", text: `${incidentId} завершён: ${INCIDENT_STATUSES[status]}` };
 }

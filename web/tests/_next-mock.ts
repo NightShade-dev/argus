@@ -68,6 +68,7 @@ export type QueryMocks = {
   scanGroupIncidents: (...args: unknown[]) => Promise<Record<string, unknown>[]>;
   incidentBlockStates: (...args: unknown[]) => Promise<Record<string, string>>;
   incidentLabels: (since: string, limit: number, after?: import("../src/lib/label-cursor").LabelCursor) => Promise<unknown[]>;
+  incidentRequestSources: typeof import("../src/lib/argus-queries").incidentRequestSources;
 };
 
 type WazuhApi = typeof import("../src/lib/wazuh-api");
@@ -192,6 +193,7 @@ export function installNextMocks(): Mocks {
     scanGroupIncidents: async () => [],
     incidentBlockStates: async () => ({}),
     incidentLabels: async () => [],
+    incidentRequestSources: async () => ({ rows: [], ips: 0, events: 0 }),
   };
   const argusQueries = require.resolve(path.resolve(__dirname, "../src/lib/argus-queries"));
   const delegate = Object.fromEntries(

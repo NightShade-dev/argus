@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect, useState, useTransition } from "react";
+import { CheckCheck } from "lucide-react";
 import Link from "@/components/console/link";
 import { toast } from "sonner";
 import type { FormState } from "@/lib/actions";
@@ -12,10 +13,12 @@ import {
   unassignIncidentAction,
 } from "@/lib/incident-actions";
 import { INCIDENT_STATUSES } from "@/lib/shared/incidents";
-import { closureReasonError, DISPOSITIONS, OPS_ACTIONS, OPS_CAUSES, OPS_URGENCY, SEVERITY_LABELS } from "@/lib/shared/closure-label";
+import { closureReasonError, DISPOSITIONS, FINISH_OUTCOMES, finishResultText, type FinishOutcome, OPS_ACTIONS, OPS_CAUSES, OPS_URGENCY, SEVERITY_LABELS } from "@/lib/shared/closure-label";
 import { ATTACK_OTHER, ATTACK_TACTICS, type AttackFormOptions } from "@/lib/shared/attack";
 import { Button } from "@/components/ui/button";
 import { ConfirmActionForm } from "@/components/console/action-form";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { actionErrorText } from "@/lib/shared/action-error";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 
 const initial: FormState = { error: null };
@@ -98,7 +101,11 @@ const OTHER_LABEL = "другое";
 
 /** Метка ответа при завершении — вопросы плана разметки: вердикт ИБ, правильный уровень,
  *  тактика и техника ATT&CK; для DevOps — причина, действовать ли сейчас, срочность. */
-export function ClosureLabelFields({ ops, status, attack, disabled }: { ops: boolean; status: string; attack: AttackFormOptions; disabled: boolean }) {
+export function ClosureLabelFields({ ops, status, attack, disabled, idPrefix = "inc" }: {
+  ops: boolean; status: string; attack: AttackFormOptions; disabled: boolean;
+  /** Префикс id полей: форма в карточке и диалог шапки открыты одновременно, id не должны совпасть. */
+  idPrefix?: string;
+}) {
   const [disposition, setDisposition] = useState("");
   const [escalate, setEscalate] = useState("");
   const [severity, setSeverity] = useState("");
@@ -116,10 +123,10 @@ export function ClosureLabelFields({ ops, status, attack, disabled }: { ops: boo
       : Object.fromEntries(Object.entries(OPS_CAUSES).filter(([k]) => k !== "false_positive"));
     return <FieldSet className="grid gap-3 border border-border p-3 sm:grid-cols-2" disabled={disabled}>
       <FieldLegend variant="label">Ответ DevOps</FieldLegend>
-      <LabelSelect id="inc-ops-cause" name="ops_cause" label="Причина" options={causeOptions} value={causeValue} onChange={setCause} disabled={disabled} />
-      <LabelSelect id="inc-ops-act-now" name="ops_act_now" label="Действовать сейчас" options={YES_NO} value={actNow} onChange={setActNow} disabled={disabled} />
-      <LabelSelect id="inc-ops-urgency" name="ops_urgency" label="Срочность" options={OPS_URGENCY} value={urgency} onChange={setUrgency} disabled={disabled} />
-      <LabelSelect id="inc-ops-action" name="ops_action" label="Что сделали" options={OPS_ACTIONS} value={action} onChange={setAction} disabled={disabled} required={false} />
+      <LabelSelect id={`${idPrefix}-ops-cause`} name="ops_cause" label="Причина" options={causeOptions} value={causeValue} onChange={setCause} disabled={disabled} />
+      <LabelSelect id={`${idPrefix}-ops-act-now`} name="ops_act_now" label="Действовать сейчас" options={YES_NO} value={actNow} onChange={setActNow} disabled={disabled} />
+      <LabelSelect id={`${idPrefix}-ops-urgency`} name="ops_urgency" label="Срочность" options={OPS_URGENCY} value={urgency} onChange={setUrgency} disabled={disabled} />
+      <LabelSelect id={`${idPrefix}-ops-action`} name="ops_action" label="Что сделали" options={OPS_ACTIONS} value={action} onChange={setAction} disabled={disabled} required={false} />
     </FieldSet>;
   }
   const dispositionValue = falsePositive ? "false_positive" : disposition === "false_positive" ? "" : disposition;
@@ -135,12 +142,12 @@ export function ClosureLabelFields({ ops, status, attack, disabled }: { ops: boo
   const techniqueValue = Object.hasOwn(techniqueOptions, technique) ? technique : "";
   return <FieldSet className="grid gap-3 border border-border p-3 sm:grid-cols-3" disabled={disabled}>
     <FieldLegend variant="label">Ответ аналитика</FieldLegend>
-    <LabelSelect id="inc-disposition" name="disposition" label="Характер срабатывания" options={dispositionOptions} value={dispositionValue} onChange={setDisposition} disabled={disabled} />
-    <LabelSelect id="inc-escalate" name="escalate" label="Нужна эскалация" options={YES_NO} value={escalate} onChange={setEscalate} disabled={disabled} />
-    <LabelSelect id="inc-severity" name="severity_level" label="Какой уровень правильный" options={SEVERITY_LABELS} value={severity} onChange={setSeverity} disabled={disabled} />
-    <LabelSelect id="inc-attack-tactic" name="attack_tactic" label="Тактика ATT&CK" options={tacticOptions} value={tactic} onChange={setTactic} disabled={disabled}
+    <LabelSelect id={`${idPrefix}-disposition`} name="disposition" label="Характер срабатывания" options={dispositionOptions} value={dispositionValue} onChange={setDisposition} disabled={disabled} />
+    <LabelSelect id={`${idPrefix}-escalate`} name="escalate" label="Нужна эскалация" options={YES_NO} value={escalate} onChange={setEscalate} disabled={disabled} />
+    <LabelSelect id={`${idPrefix}-severity`} name="severity_level" label="Какой уровень правильный" options={SEVERITY_LABELS} value={severity} onChange={setSeverity} disabled={disabled} />
+    <LabelSelect id={`${idPrefix}-attack-tactic`} name="attack_tactic" label="Тактика ATT&CK" options={tacticOptions} value={tactic} onChange={setTactic} disabled={disabled}
       required={!falsePositive} help={attack.defaultTactic ? "по умолчанию — из тегов правила" : undefined} />
-    <LabelSelect id="inc-attack-technique" name="attack_technique" label="Техника ATT&CK" options={techniqueOptions} value={techniqueValue} onChange={setTechnique} disabled={disabled}
+    <LabelSelect id={`${idPrefix}-attack-technique`} name="attack_technique" label="Техника ATT&CK" options={techniqueOptions} value={techniqueValue} onChange={setTechnique} disabled={disabled}
       required={!falsePositive} help={`ATT&CK Enterprise ${attack.version}: техники из тегов правила и соседние по тактике`} />
   </FieldSet>;
 }
@@ -151,14 +158,44 @@ export function ClosureReason(props: React.ComponentProps<"textarea">) {
     onInput={(e) => e.currentTarget.setCustomValidity(closureReasonError(e.currentTarget.value))} />;
 }
 
+type ExceptionOption = { field: string; value: string; label: string };
+
+/** Поля завершения — общие для формы в карточке и диалога «Завершить инцидент»:
+ *  пометка слепого разбора, метка ответа, причина, исключения для ложного срабатывания.
+ *  Причина и исключения — управляемые: ошибка сервера не стирает введённое. */
+function ClosureFields({ idPrefix, status, ops, attack, exceptions, blind, disabled }: {
+  idPrefix: string; status: string; ops: boolean; attack: AttackFormOptions;
+  exceptions: ExceptionOption[]; blind: boolean; disabled: boolean;
+}) {
+  const [reason, setReason] = useState("");
+  const [selectedExceptions, setSelectedExceptions] = useState<string[]>([]);
+  return <>
+    {blind && <p className="text-[13px] text-muted-foreground">Разбор вслепую: ответ сохранится с этой пометкой — по таким ответам проверяется качество подсказок модели.</p>}
+    <ClosureLabelFields idPrefix={idPrefix} ops={ops} status={status} attack={attack} disabled={disabled} />
+    <Field data-disabled={disabled}>
+      <FieldLabel htmlFor={`${idPrefix}-close-reason`}>Причина завершения</FieldLabel>
+      <ClosureReason id={`${idPrefix}-close-reason`} value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby={`${idPrefix}-close-help`} rows={3} disabled={disabled}
+        placeholder="Что проверено, какой результат, ссылка на заявку или доказательство…"
+        className="w-full resize-y border border-input bg-[var(--surface-deep)] p-3 text-sm focus-visible:outline-2 focus-visible:outline-[var(--ring)]" />
+      <FieldDescription id={`${idPrefix}-close-help`}>От 10 до 2000 символов. Причина, автор и время сохраняются в истории инцидента.</FieldDescription>
+    </Field>
+    {status === "false_positive" && exceptions.length > 0 && <FieldSet className="border border-border p-3" disabled={disabled}>
+      <FieldLegend variant="label">Добавить исключение в правило</FieldLegend>
+      {exceptions.map((x) => <label key={x.field} className="flex items-center gap-2 font-mono text-xs">
+        <input type="checkbox" name={`exc_${x.field}`} value="1" checked={selectedExceptions.includes(x.field)} onChange={(e) => setSelectedExceptions((current) => e.target.checked ? [...current, x.field] : current.filter((field) => field !== x.field))} className="accent-[var(--ring)]" />
+        <input type="hidden" name={`excv_${x.field}`} value={x.value} />
+        {x.label}: <span className="text-foreground">{x.value}</span>
+      </label>)}
+    </FieldSet>}
+  </>;
+}
+
 function StatusForm({ incidentId, status, ops, attack, exceptions, blind, action, pending, state }: {
   incidentId: string; status: string; ops: boolean; attack: AttackFormOptions;
-  exceptions: { field: string; value: string; label: string }[]; blind: boolean;
+  exceptions: ExceptionOption[]; blind: boolean;
   action: (formData: FormData) => void; pending: boolean; state: FormState;
 }) {
   const [next, setNext] = useState(status);
-  const [reason, setReason] = useState("");
-  const [selectedExceptions, setSelectedExceptions] = useState<string[]>([]);
   return <form action={action} aria-busy={pending} className="flex flex-col gap-3">
     <input type="hidden" name="incident_id" value={incidentId} />
     <FieldGroup><Field data-disabled={pending}>
@@ -171,23 +208,7 @@ function StatusForm({ incidentId, status, ops, attack, exceptions, blind, action
       <Button type="submit" variant={next === status ? "secondary" : "default"} disabled={pending || next === status}>{pending ? "Сохраняю…" : isFinal(next) ? "Завершить" : "Изменить статус"}</Button>
     </div>
     </Field>
-    {isFinal(next) && blind && <p className="text-[13px] text-muted-foreground">Разбор вслепую: ответ сохранится с этой пометкой — по таким ответам проверяется качество подсказок модели.</p>}
-    {isFinal(next) && <ClosureLabelFields ops={ops} status={next} attack={attack} disabled={pending} />}
-    {isFinal(next) && <Field data-disabled={pending}>
-      <FieldLabel htmlFor="inc-close-reason">Причина завершения</FieldLabel>
-      <ClosureReason id="inc-close-reason" value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby="inc-close-help" rows={3} disabled={pending}
-        placeholder="Что проверено, какой результат, ссылка на заявку или доказательство…"
-        className="w-full resize-y border border-input bg-[var(--surface-deep)] p-3 text-sm focus-visible:outline-2 focus-visible:outline-[var(--ring)]" />
-      <FieldDescription id="inc-close-help">От 10 до 2000 символов. Причина, автор и время сохраняются в истории инцидента.</FieldDescription>
-    </Field>}
-    {next === "false_positive" && exceptions.length > 0 && <FieldSet className="border border-border p-3" disabled={pending}>
-      <FieldLegend variant="label">Добавить исключение в правило</FieldLegend>
-      {exceptions.map((x) => <label key={x.field} className="flex items-center gap-2 font-mono text-xs">
-        <input type="checkbox" name={`exc_${x.field}`} value="1" checked={selectedExceptions.includes(x.field)} onChange={(e) => setSelectedExceptions((current) => e.target.checked ? [...current, x.field] : current.filter((field) => field !== x.field))} className="accent-[var(--ring)]" />
-        <input type="hidden" name={`excv_${x.field}`} value={x.value} />
-        {x.label}: <span className="text-foreground">{x.value}</span>
-      </label>)}
-    </FieldSet>}
+    {isFinal(next) && <ClosureFields idPrefix="inc" status={next} ops={ops} attack={attack} exceptions={exceptions} blind={blind} disabled={pending} />}
     </FieldGroup>
     {!state.warning && <Result state={state} />}
   </form>;
@@ -240,6 +261,11 @@ export function IncidentStatusForm({ incidentId, status, ops, attack, owner, cur
 }) {
   // После обновления карточки StatusForm исчезает, а предупреждение должно остаться.
   const [state, action, pending] = useActionState(setIncidentStatusAction, initial);
+  // При завершении форма статуса исчезает вместе со строкой «Сохранено» — без
+  // тоста успех был заметен только по значку статуса в шапке.
+  useEffect(() => {
+    if (state.ok && !state.warning) toast.success("Статус инцидента изменён");
+  }, [state]);
   const open = !isFinal(status);
   const mine = owner === currentUser;
   return <div className="flex flex-col gap-5">
@@ -253,4 +279,84 @@ export function IncidentStatusForm({ incidentId, status, ops, attack, owner, cur
     {open && mine && status !== "new" && status !== "waiting_owner" && <StatusForm key={status} incidentId={incidentId} status={status} ops={ops} attack={attack} exceptions={exceptions} blind={blind} state={state} action={action} pending={pending} />}
     {open && !mine && owner && !isAdmin && <p className="text-xs text-muted-foreground">Статус меняет ответственный: {owner}.</p>}
   </div>;
+}
+
+/**
+ * Главное действие шапки для своего открытого инцидента: «Завершить инцидент»
+ * открывает диалог с явным исходом, меткой ответа и причиной. Тот же server
+ * action, что у формы в карточке (setIncidentStatusAction). Результат — тостом
+ * из обработчика, а не эффектом: после успеха карточка обновляется и кнопка
+ * исчезает вместе с диалогом, эффект смонтированного компонента не успел бы.
+ */
+export function IncidentFinishDialog({ incidentId, status, ops, attack, exceptions, blind = false }: {
+  incidentId: string; status: string; ops: boolean; attack: AttackFormOptions;
+  exceptions: ExceptionOption[]; blind?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [outcome, setOutcome] = useState<FinishOutcome | "">("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const submit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!outcome || pending) return;
+    // onSubmit, а не action: React не сбрасывает поля формы после ответа — ошибка не стирает причину.
+    const data = new FormData(e.currentTarget);
+    const chosen = outcome;
+    setError(null);
+    start(async () => {
+      try {
+        const result = finishResultText(incidentId, chosen, await setIncidentStatusAction(initial, data));
+        if (result.kind === "error") {
+          setError(result.text);
+          toast.error(result.text);
+          return;
+        }
+        if (result.kind === "warning") toast.warning(`${incidentId} завершён с оговоркой`, { description: result.text, duration: Infinity });
+        else toast.success(result.text);
+        setOpen(false);
+      } catch (err) {
+        const text = actionErrorText(err);
+        if (!text) throw err;
+        setError(text);
+        toast.error(text);
+      }
+    });
+  };
+  return <Dialog open={open} onOpenChange={(next) => { if (!pending) { setOpen(next); if (!next) setError(null); } }}>
+    <DialogTrigger asChild>
+      <Button className="shrink-0 whitespace-nowrap"><CheckCheck data-icon="inline-start" aria-hidden />Завершить инцидент</Button>
+    </DialogTrigger>
+    <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl" showCloseButton={!pending}>
+      <DialogHeader>
+        <DialogTitle>Завершить инцидент {incidentId}</DialogTitle>
+        <DialogDescription>Сейчас: {INCIDENT_STATUSES[status as keyof typeof INCIDENT_STATUSES] ?? status}. Выберите исход и опишите, что проверено — ответ попадёт в историю инцидента.</DialogDescription>
+      </DialogHeader>
+      <form onSubmit={submit} aria-busy={pending} className="flex flex-col gap-3">
+        <input type="hidden" name="incident_id" value={incidentId} />
+        <FieldGroup>
+          <FieldSet disabled={pending}>
+            <FieldLegend variant="label">Исход</FieldLegend>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {FINISH_OUTCOMES.map((o) => (
+                <label key={o.status} className="flex cursor-pointer items-start gap-2 border border-border p-3 has-[:checked]:border-[var(--ring)] has-[:checked]:bg-[var(--surface-deep)]">
+                  <input type="radio" name="status" value={o.status} required checked={outcome === o.status}
+                    onChange={() => setOutcome(o.status)} className="mt-1 accent-[var(--ring)]" />
+                  <span className="min-w-0">
+                    <span className="block text-sm font-medium text-foreground">{o.label}</span>
+                    <span className="mt-0.5 block text-[13px] text-muted-foreground">{o.hint}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </FieldSet>
+          {outcome && <ClosureFields idPrefix="finish" status={outcome} ops={ops} attack={attack} exceptions={exceptions} blind={blind} disabled={pending} />}
+        </FieldGroup>
+        {error && <FieldError>{error}</FieldError>}
+        <DialogFooter>
+          <Button type="button" variant="outline" disabled={pending} onClick={() => setOpen(false)}>Отмена</Button>
+          <Button type="submit" disabled={pending || !outcome}>{pending ? "Завершаю…" : outcome === "false_positive" ? "Завершить как ложное" : "Завершить"}</Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  </Dialog>;
 }

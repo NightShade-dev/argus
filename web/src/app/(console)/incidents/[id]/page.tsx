@@ -15,8 +15,9 @@ import { FeedDay, FeedList, FeedRow } from "@/components/console/feed";
 import { IncidentWiki } from "@/components/console/incident-wiki";
 import { IncidentActionBoundary } from "@/components/console/incident-action-boundary";
 import { LevelBadge, StatusBadge } from "@/components/console/incident-badges";
-import { IncidentStatusForm, TakeForm } from "@/components/console/incident-status-form";
+import { IncidentFinishDialog, IncidentStatusForm, TakeForm } from "@/components/console/incident-status-form";
 import { IncidentMoreMenu } from "@/components/console/incidents/incident-more-menu";
+import { RequestSources } from "@/components/console/incidents/request-sources";
 import { BlockIpButton } from "@/components/console/block-ip-button";
 import { UnblockIpButton } from "@/components/console/unblock-ip-button";
 import { StorageUnavailable } from "@/components/console/storage-error";
@@ -31,9 +32,10 @@ import { ROLE_RANK, verdictState } from "@/lib/shared/incidents";
 import { closingEvent, incidentMarkdown } from "@/lib/shared/incident-wiki";
 import { attackHref, changeVerb, firstTakeAfterUnassign, formatWhen, respondModeLabel, incidentTargets, incidentTechniques, nextAction, plainTags, plural, reactionView } from "@/lib/shared/incident-view";
 import { parseSimilarLine } from "@/lib/shared/incident-lines";
+import { chainTargets, requestSourceScope } from "@/lib/shared/incident-sources";
 import { toDtParam } from "@/lib/shared/filters";
 import { fmtNum, formatTs, toDate } from "@/lib/shared/time";
-import { agentVerdictsFor, incidentComments, incidentFirstResponse, incidentGet, incidentStateHistory, blockCandidatesFor, verdictGet, responseLog, respondStatus, triageVerdictClaim, INCIDENT_STATUSES } from "@/lib/argus-queries";
+import { agentVerdictsFor, incidentComments, incidentRequestSources, incidentFirstResponse, incidentGet, incidentStateHistory, blockCandidatesFor, verdictGet, responseLog, respondStatus, triageVerdictClaim, INCIDENT_STATUSES } from "@/lib/argus-queries";
 import { MarkdownBody } from "@/components/console/markdown-body";
 import { VERDICT_RU } from "@/lib/shared/triage-verdict";
 import { closureLabelText, isOpsIncident } from "@/lib/shared/closure-label";
@@ -73,7 +75,17 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
   // модели — ответ человека должен быть независим от них. Не запрашиваем вовсе,
   // чтобы ничего не утекло в разметку страницы.
   const blind = hideVerdicts(inc);
-  const [vr, ur, rr, cr, hr, fr, tr, ar, mr] = await Promise.all([
+  // Откуда запросы: адрес-субъект — сразу, иначе узкая выборка журнала (субъект
+  // или узел, источники, окно ±5 минут); пометки IP — после неё, одним запросом.
+  const sourceScope = requestSourceScope(inc, actorIp);
+  const sourcesQuery = safeQuery(() => sourceScope && sourceScope.by !== "ip" ? incidentRequestSources(sourceScope) : Promise.resolve(null));
+  const markIps = async () => {
+    const sr = await sourcesQuery;
+    const ips = canEdit ? [sourceScope?.by === "ip" ? sourceScope.ip : null, ...(sr.ok ? sr.data?.rows.map((x) => x.ip) ?? [] : [])] : [];
+    const all = [profileAddress, ...ips].filter((ip): ip is string => !!ip);
+    return all.length ? ipMarks(all) : [];
+  };
+  const [vr, ur, rr, cr, hr, fr, tr, ar, mr, sr] = await Promise.all([
     safeQuery(() => blind ? Promise.resolve(null) : verdictGet(id)),
     safeQuery(() => session.role === "admin" ? listUsers() : Promise.resolve([])),
     safeQuery(() => responseLog({ incidentId: id, limit: 20 })),
@@ -82,9 +94,11 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
     safeQuery(() => incidentFirstResponse(id)),
     safeQuery(() => blind ? Promise.resolve(null) : triageVerdictClaim(id)),
     safeQuery(() => blind ? Promise.resolve([]) : agentVerdictsFor(id)),
-    safeQuery(() => profileAddress ? ipMarks([profileAddress]) : Promise.resolve([])),
+    safeQuery(markIps),
+    sourcesQuery,
   ]);
   const actorMark = mr.ok ? mr.data.find((mark) => mark.ip === profileAddress) : undefined;
+  const marks = new Map(mr.ok ? mr.data.map((mark) => [mark.ip, mark]) : []);
   const triageClaim = tr.ok ? tr.data : null;
   const agentVerdicts = ar.ok ? ar.data : [];
   // Отметка новой сессии появляется раньше её текста. В списке могут
@@ -101,7 +115,7 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
   const comments = cr.ok ? (blind ? blindComments(cr.data) : cr.data) : [];
   const changes = hr.ok ? hr.data : [];
   const firstResponse = fr.ok ? fr.data : null;
-  const missing = [!vr.ok && "анализ модели", !ur.ok && "список сотрудников", !rr.ok && "журнал реагирования", !cr.ok && "записи команды", !hr.ok && "история изменений", !fr.ok && "время первой реакции", !tr.ok && "отметка текущего разбора", !ar.ok && "вердикты агента", !mr.ok && "пометку IP"].filter(Boolean);
+  const missing = [!vr.ok && "анализ модели", !ur.ok && "список сотрудников", !rr.ok && "журнал реагирования", !cr.ok && "записи команды", !hr.ok && "история изменений", !fr.ok && "время первой реакции", !tr.ok && "отметка текущего разбора", !ar.ok && "вердикты агента", !mr.ok && "пометку IP", !sr.ok && "адреса клиентов"].filter(Boolean);
 
   const techniques = incidentTechniques(inc.tags);
   const tags = plainTags(inc.tags);
@@ -163,7 +177,14 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {action === "take" && <TakeForm incidentId={inc.incident_id} />}
-            {action === "finish" && <Button asChild><Link href="#work">Завершить…</Link></Button>}
+            {action === "finish" && <IncidentFinishDialog
+              incidentId={inc.incident_id}
+              status={inc.status}
+              ops={isOpsIncident(inc.tags)}
+              attack={attackFormOptions(inc.tags)}
+              blind={blind}
+              exceptions={options}
+            />}
             {hasAnalysis && <Button variant="outline" asChild><a href="#analysis">Анализ модели <ArrowDown data-icon="inline-end" aria-hidden /></a></Button>}
             <IncidentMoreMenu id={inc.incident_id} />
           </div>
@@ -186,6 +207,7 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
           <Fact label="Когда"><span title={formatTs(inc.first_ts)}>{formatWhen(inc.first_ts, now)} UTC</span> <span className="text-muted-foreground">· <Ago ts={inc.first_ts} now={now} /></span></Fact>
           <Fact label="Источник">{inc.sources.length ? inc.sources.join(", ") : <span className="text-muted-foreground">—</span>}</Fact>
         </dl>
+        <RequestSources scope={sourceScope} data={sr.ok ? sr.data : null} error={!sr.ok} targets={chainTargets(inc.chain)} marks={marks} journal={journal} />
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border pt-3 text-sm">
           {reaction ? (
             <span className="inline-flex items-center gap-2" style={{ color: reaction.tone === "muted" ? undefined : TONE_COLOR[reaction.tone] }}>

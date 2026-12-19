@@ -422,7 +422,7 @@ test("карточка C3: пустая цепочка без «· 1», ATT&CK �
   const busy = await pageText(await incident.default(props({ id: "INC-7" })));
   assert.match(busy, /В работе у analyst1 · время взятия не записано/);
   assert.doesNotMatch(busy, /не зафиксирована в журнале/);
-  assert.match(busy, /Завершить…/, "своему инциденту в работе — главное действие «Завершить»");
+  assert.match(busy, /Завершить инцидент/, "своему инциденту в работе — главное действие «Завершить инцидент»");
 });
 
 /* ===== Источники ===== */

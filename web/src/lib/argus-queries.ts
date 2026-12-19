@@ -27,9 +27,10 @@ function engineError(scope: string, err: unknown): string {
 export { INCIDENT_STATUSES, EXCEPTION_FIELDS, isIncidentStatus, type IncidentStatus } from "./shared/incidents";
 import { isIncidentStatus, type IncidentStatus } from "./shared/incidents";
 import type { ClosureLabel } from "./shared/closure-label";
+import { SOURCES_SHOWN, type RequestSourceScope } from "./shared/incident-sources";
 import { addrSQL, blockState, GROUP_ROWS_PAGE, GROUPS_PAGE, isSubnetKey, levelOfRank, SCAN_GROUP_RULES, subnetSQL, type BlockRow, type BlockState } from "./shared/scan-groups";
 import { AGENT_VERDICT_SESSION_ORDER } from "./shared/triage-verdict";
-import { INCIDENT_LEVELS, numConditions, ordinalConditions, timeCondition, type NumRange, type TimeFilter } from "./shared/filters";
+import { INCIDENT_LEVELS, numConditions, ordinalConditions, timeCondition, toChParam, type NumRange, type TimeFilter } from "./shared/filters";
 import type { IncidentRanges } from "./shared/page-filters";
 import { incidentIpSql } from "./shared/ip-profile";
 
@@ -541,6 +542,44 @@ export async function incidentFirstResponse(id: string): Promise<string | null> 
 		   AND revision > (SELECT maxIf(revision, kind = 'unassign') FROM incident_state_events WHERE incident_id = {id:String})`, { id },
 	);
 	return rows[0] && Number(rows[0].takes) > 0 ? rows[0].responded_at : null;
+}
+
+export type IncidentRequestSources = {
+  /** Адреса по убыванию числа событий, не больше SOURCES_SHOWN. */
+  rows: { ip: string; n: number }[];
+  /** Всего различных адресов в окне. */
+  ips: number;
+  /** Всего событий с адресом в окне. */
+  events: number;
+};
+
+/**
+ * Откуда шли запросы инцидента: топ src_ip событий его субъекта (или узла) в
+ * окне инцидента ±5 минут по его источникам. events — миллиарды строк с
+ * сортировкой по ts: окно всегда ограничено (requestSourceScope, не больше
+ * суток), субъект и адрес попадают в bloom-индексы, ответ — LIMIT строк.
+ */
+export async function incidentRequestSources(scope: Exclude<RequestSourceScope, { by: "ip" }>): Promise<IncidentRequestSources> {
+  const sources = scope.sources.slice(0, 20);
+  const params: Record<string, string | number> = {
+    from: toChParam(scope.fromMs), to: toChParam(scope.toMs + 999), value: scope.value, limit: SOURCES_SHOWN,
+    ...Object.fromEntries(sources.map((s, i) => [`src${i}`, s])),
+  };
+  const match = scope.by === "actor" ? "actor_name = {value:String}" : "node = {value:String}";
+  const rows = await chQuery<{ ip: string; n: string | number; ips: string | number; events: string | number }>(
+    `SELECT src_ip AS ip, count() AS n, count() OVER () AS ips, sum(n) OVER () AS events
+     FROM events
+     WHERE ts >= toDateTime64({from:String}, 3, 'UTC') AND ts <= toDateTime64({to:String}, 3, 'UTC')
+       AND source IN (${sources.map((_, i) => `{src${i}:String}`).join(", ")})
+       AND ${match} AND src_ip != ''
+     GROUP BY src_ip ORDER BY n DESC, ip LIMIT {limit:UInt32}`,
+    params, { max_execution_time: 10 },
+  );
+  return {
+    rows: rows.map((r) => ({ ip: r.ip, n: Number(r.n) })),
+    ips: rows[0] ? Number(rows[0].ips) : 0,
+    events: rows[0] ? Number(rows[0].events) : 0,
+  };
 }
 
 export type VerdictRow = {

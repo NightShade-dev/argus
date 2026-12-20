@@ -18,17 +18,12 @@ const paths: Array<[string, () => Promise<unknown>]> = [
     (await import("../src/lib/dashboards")).runPanelQuery("SELECT 1 AS n", "24h")],
   ["export", async () =>
     (await import("../src/lib/search")).searchExport({ index: "events", q: "", range: "24h", page: 1 }, 1)],
-  ["triage", async () =>
-    (await import("../src/lib/triage-queries")).ruleHistory("fixture-rule", "INC-4")],
   ["actors", async () =>
     (await import("../src/lib/actors")).getPerson("fixture-person")],
   ["labels", async () =>
     (await import("../src/lib/argus-queries")).incidentLabels("2026-01-01T00:00:00Z", 1)],
   ["INSERT FORMAT JSONEachRow", async () =>
-    (await import("../src/lib/argus-queries")).saveAgentVerdict({
-      incident_id: "INC-4", session_id: "fixture-session", agent: "fixture-bot",
-      verdict: "true_positive", confidence: 0.5, human_needed: 1, verdict_json: "{}", markdown: "fixture",
-    })],
+    (await import("../src/lib/argus-queries")).addIncidentComment("INC-4", "fixture-user", "fixture\nmarkdown")],
 ];
 
 for (const [name, run] of paths) {

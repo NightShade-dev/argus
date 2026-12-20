@@ -39,6 +39,8 @@ const AUDIT_LABELS: Record<string, string> = {
   "session.login": "вошёл в консоль",
   "session.login.failed": "неудачный вход",
   "session.totp.lock": "вход заблокирован: много неверных кодов 2FA",
+  // triage.* — записи прежнего разбора агентом (/api/triage/* удалён): новых нет,
+  // старые остаются в журнале и должны читаться по-человечески.
   "triage.reopen": "переоткрыл разбор",
   "triage.session": "агент начал сессию разбора",
   "triage.session.revoke": "отозвал сессию агента",

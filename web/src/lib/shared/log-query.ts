@@ -1,7 +1,5 @@
 // Простой API журнала для агентов: GET /api/v1/log над argus.events. Разбор
 // параметров и сборка параметризованного SQL — чистые функции, без БД и Next.
-import { appendTerm } from "./search-query";
-import type { TriageBinding } from "./triage";
 
 export const LOG_LEVELS = ["info", "low", "medium", "high", "critical"] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
@@ -101,18 +99,6 @@ export function parseLogParams(sp: URLSearchParams, now = Date.now()): LogParse 
   return { ok: true, params: out };
 }
 
-/** Строка запроса поиска из фильтров-сущностей: ею проверяется область сессии
- *  разбора (checkTriageFilters) — те же правила, что у /api/search. */
-export function logScopeQuery(p: LogParams): string {
-  let q = "";
-  if (p.actor) q = appendTerm(q, "actor", p.actor, { literal: true });
-  if (p.node) q = appendTerm(q, "node", p.node, { literal: true });
-  if (p.src_ip) q = appendTerm(q, "src", p.src_ip, { literal: true });
-  if (p.action) q = appendTerm(q, "action", p.action, { literal: true });
-  if (p.log) q = appendTerm(q, "source", p.log, { literal: true });
-  return q;
-}
-
 /** 'YYYY-MM-DD HH:MM:SS.mmm' (UTC) для parseDateTime64BestEffort. */
 export const chTs = (ms: number): string => new Date(ms).toISOString().replace("T", " ").replace("Z", "");
 
@@ -124,9 +110,8 @@ export type LogSql = { sql: string; params: Record<string, string | number> };
 // pii — признак ПДн в строке: по нему MCP скрывает свободный текст (object, attrs) в профиле triage.
 export const LOG_COLUMNS = `ts, source, source_class, action, outcome, severity, actor_name, actor_kind, object, node, session_id, src_ip, dst_ip, value, unit, attrs, pii`;
 
-/** Параметризованный SQL: значения только через {name:Type}. bind — привязка
- *  строк сессии разбора (обязательный предикат; пусто — ни одной строки). */
-export function buildLogSql(p: LogParams, window: { fromMs: number; toMs?: number }, bind?: TriageBinding): LogSql {
+/** Параметризованный SQL: значения только через {name:Type}. */
+export function buildLogSql(p: LogParams, window: { fromMs: number; toMs?: number }): LogSql {
   const params: Record<string, string | number> = { from: chTs(window.fromMs), limit: p.limit };
   const conds = [`ts >= parseDateTime64BestEffort({from:String}, 3, 'UTC')`];
   if (window.toMs !== undefined) {
@@ -150,18 +135,6 @@ export function buildLogSql(p: LogParams, window: { fromMs: number; toMs?: numbe
   if (p.q) {
     params.q = p.q;
     conds.push(`positionCaseInsensitiveUTF8(concat(object, ' ', raw), {q:String}) > 0`);
-  }
-  if (bind) {
-    const parts: string[] = [];
-    if (bind.actors.length) {
-      bind.actors.forEach((a, i) => (params[`ba${i}`] = a));
-      parts.push(`actor_name IN (${bind.actors.map((_, i) => `{ba${i}:String}`).join(", ")})`);
-    }
-    if (bind.nodes.length) {
-      bind.nodes.forEach((n, i) => (params[`bn${i}`] = n));
-      parts.push(`node IN (${bind.nodes.map((_, i) => `{bn${i}:String}`).join(", ")})`);
-    }
-    conds.push(parts.length ? `(${parts.join(" OR ")})` : "0");
   }
   return { sql: `SELECT ${LOG_COLUMNS} FROM events WHERE ${conds.join(" AND ")} ORDER BY ts DESC LIMIT {limit:UInt32}`, params };
 }

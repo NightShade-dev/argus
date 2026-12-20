@@ -32,8 +32,6 @@ type IndexDef = {
   select: string;
   severity: { col: string; thresholds: SeverityThresholds };
   notMuted?: string;
-  /** Колонки привязки строк сессии разбора (SearchInput.bind). */
-  bindCols: { actor?: string; node: string };
 };
 
 const NOT_MUTED = `rule_id NOT IN (SELECT rule_id FROM console_rule_mutes GROUP BY rule_id HAVING argMax(muted, updated_at) = 1)`;
@@ -69,7 +67,6 @@ export const INDEXES: Record<IndexKey, IndexDef> = {
              arrayStringConcat(rule_groups, ', ') AS groups, arrayStringConcat(mitre_ids, ', ') AS mitre, full_log, raw`,
     severity: { col: "rule_level", thresholds: SEVERITY.alerts },
     notMuted: NOT_MUTED,
-    bindCols: { node: "agent_name" },
   },
   events: {
     table: "events",
@@ -107,7 +104,6 @@ export const INDEXES: Record<IndexKey, IndexDef> = {
     ],
     select: `toString(ts) AS time, severity, source, source_class, action, outcome, actor_name, object, node, src_ip, dst_ip, src_port, dst_port, proto, pii, toString(attrs) AS attributes, raw`,
     severity: { col: "severity", thresholds: SEVERITY.events },
-    bindCols: { actor: "actor_name", node: "node" },
   },
 };
 
@@ -135,11 +131,8 @@ export type SearchInput = {
   /** Порог уровня индекса (rule_level у alerts, severity у events): не ниже / не выше. */
   levelMin?: number;
   levelMax?: number;
-  /** false — без фасетов (сессия разбора): запрос фасетов не выполняется. */
+  /** false — без фасетов: запрос фасетов не выполняется. */
   facets?: boolean;
-  /** Сессия разбора: строки только своего субъекта или своих узлов —
-   *  обязательный предикат в WHERE (и строк, и гистограммы). */
-  bind?: { actors: string[]; nodes: string[] };
 };
 
 export type SearchResult = {
@@ -255,18 +248,7 @@ export function buildWhere(input: SearchInput): Built {
     const c = termCondition(def, t, p, errors);
     if (c) conds.push(t.negate ? `NOT (${c})` : c);
   }
-  if (input.bind) conds.push(bindCondition(def, input.bind, p));
   return { where: conds.join(" AND "), params, error: errors[0] ?? null, bucketMinutes };
-}
-
-/** Привязка строк сессии разбора: (actor IN … OR node IN …); у алертов —
- *  только agent_name IN …. Нечем привязать — «0»: ни одной строки. */
-function bindCondition(def: IndexDef, bind: { actors: string[]; nodes: string[] }, p: (v: string | number, type: string) => string): string {
-  const parts: string[] = [];
-  const list = (vs: string[]) => vs.map((v) => p(v, "String")).join(", ");
-  if (def.bindCols.actor && bind.actors.length) parts.push(`${def.bindCols.actor} IN (${list(bind.actors)})`);
-  if (bind.nodes.length) parts.push(`${def.bindCols.node} IN (${list(bind.nodes)})`);
-  return parts.length ? `(${parts.join(" OR ")})` : "0";
 }
 
 const NUM_OPS: Record<Op, string> = { "=": "=", "!=": "!=", ">": ">", ">=": ">=", "<": "<", "<=": "<=" };

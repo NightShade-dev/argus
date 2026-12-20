@@ -1,29 +1,17 @@
-import { apiGuard, outOfScope } from "@/lib/auth";
+import { apiGuard } from "@/lib/auth";
 import { chQuery, incidentComments, incidentFirstResponse, incidentGet, incidentStateHistory, verdictGet } from "@/lib/argus-queries-export";
-import { incidentAccess } from "@/lib/shared/triage";
-import { relatedSummaries } from "@/lib/triage-queries";
 import { blindActions, blindComments, hideVerdicts } from "@/lib/blind";
 
 // GET /api/incidents/INC-12 — полная карточка для отчёта: инцидент (последняя
 // версия), история статусов, вердикт аналитика, действия оператора. Доступ —
 // по той же сессии, что и консоль. История — из журнала console_audit
 // (append-only), а не из версий ReplacingMergeTree: те исчезают после merge.
-// Токен triage-session: свой инцидент — полностью, связанный — минимальной
-// сводкой, любой другой — 403 out_of_scope.
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }): Promise<Response> {
-  const guard = await apiGuard(req, "default", { triage: true });
+  const guard = await apiGuard(req, "default");
   if (guard.response) return guard.response;
   const { id } = await ctx.params;
   if (!/^INC-\d{1,9}$/.test(id)) return Response.json({ error: "некорректный id" }, { status: 400 });
-  const scope = guard.session.triage;
-  const access = scope ? incidentAccess(scope, id) : "own";
-  if (access === "out_of_scope") return outOfScope("инцидент не входит в сессию разбора");
   try {
-    if (scope && access === "related") {
-      const summary = (await relatedSummaries(scope)).find((r) => r.incident_id === id);
-      if (!summary) return Response.json({ error: "не найден" }, { status: 404 });
-      return Response.json({ incident: summary, scope: "related" });
-    }
     const [incident, verdict, history, actions, comments, firstResponseAt] = await Promise.all([
       incidentGet(id),
       verdictGet(id),
@@ -41,8 +29,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     ]);
     if (!incident) return Response.json({ error: "не найден" }, { status: 404 });
     // Слепая выборка: выгрузка — та же консоль, анализ модели скрыт до завершения,
-    // вместе с его копиями в комментариях agent:* и аудите triage.verdict*.
-    // Сессии разбора (агенту) он и так не нужен для своего вердикта.
+    // вместе со старыми копиями вердиктов агента (комментарии agent:*, аудит triage.verdict*).
     const blind = hideVerdicts(incident);
     return Response.json(
       { incident, first_response_at: firstResponseAt, history, history_truncated: history.length === 10_000,

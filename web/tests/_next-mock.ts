@@ -24,13 +24,12 @@ export type QueryMocks = {
   requestRevokeExclusion: typeof import("../src/lib/argus-queries").requestRevokeExclusion;
   addException: (...args: unknown[]) => Promise<void>;
   addIncidentComment: (...args: unknown[]) => Promise<void>;
-  incidentCommentExists: (id: string, commentId: string) => Promise<boolean>;
   deactivateException: (...args: unknown[]) => Promise<void>;
   incidentTransition: typeof import("../src/lib/argus-queries").incidentTransition;
   userEmails: () => Promise<Record<string, string>>;
   setUserEmail: (name: string, email: string, by: string) => Promise<void>;
   setRespondMode: (...args: unknown[]) => Promise<void>;
-  /** Запросы маршрутов API к ClickHouse (сессии разбора): по умолчанию — пусто. */
+  /** Запросы маршрутов API к ClickHouse: по умолчанию — пусто. */
   chQuery: (sql: string, params?: Record<string, string | number>) => Promise<Record<string, unknown>[]>;
   incidentComments: (id: string, limit?: number) => Promise<unknown[]>;
   incidentFirstResponse: (id: string) => Promise<string | null>;
@@ -40,15 +39,6 @@ export type QueryMocks = {
   /** По умолчанию — sourcesHealth без пропущенных, чтобы тесты, подменяющие sourcesHealth, работали и для маршрута. */
   sourcesHealthReport: () => Promise<{ sources: unknown[]; omitted: number }>;
   incidentsList: (...args: unknown[]) => Promise<unknown>;
-  saveTriageRevocation: (sessionId: string, incidentId: string, expiresAt: string) => Promise<void>;
-  triageRevocations: () => Promise<Map<string, number>>;
-  saveTriageVerdict: typeof import("../src/lib/argus-queries").saveTriageVerdict;
-  triageVerdictClaim: typeof import("../src/lib/argus-queries").triageVerdictClaim;
-  triageVerdictWinner: (incidentId: string) => Promise<string | null>;
-  claimTriageVerdict: (input: { incidentId: string; sessionId: string; actor: string }) => Promise<string>;
-  saveAgentVerdict: (row: Record<string, unknown>) => Promise<void>;
-  agentVerdictsFor: (incidentId: string, limit?: number) => Promise<Record<string, unknown>[]>;
-  agentVerdictBySession: (incidentId: string, sessionId: string) => Promise<Record<string, unknown> | null>;
   /** Запросы страниц консоли (обзор, лента, источники, правила, настройки): по умолчанию — пусто. */
   incidentStats: () => Promise<{ total: number; open: number; escalated: number; pii: number; criticalOpen?: number }>;
   incidentQueueStats: (user: string) => Promise<import("../src/lib/argus-queries").IncidentQueueStats>;
@@ -147,7 +137,6 @@ export function installNextMocks(): Mocks {
     requestRevokeExclusion: async () => ({ error: "движок недоступен" }),
     addException: async () => undefined,
     addIncidentComment: async () => undefined,
-    incidentCommentExists: async () => false,
     deactivateException: async () => undefined,
     incidentTransition: async () => undefined,
     userEmails: async () => ({}),
@@ -161,15 +150,6 @@ export function installNextMocks(): Mocks {
     sourcesHealth: async () => [],
     sourcesHealthReport: async () => ({ sources: await queries.sourcesHealth(), omitted: 0 }),
     incidentsList: async () => ({ rows: [], total: 0, page: 1, pageSize: 50 }),
-    saveTriageRevocation: async () => undefined,
-    triageRevocations: async () => new Map(),
-    saveTriageVerdict: async () => false,
-    triageVerdictClaim: async () => null,
-    triageVerdictWinner: async () => null,
-    claimTriageVerdict: async (m) => m.sessionId,
-    saveAgentVerdict: async () => undefined,
-    agentVerdictsFor: async () => [],
-    agentVerdictBySession: async () => null,
     incidentStats: async () => ({ total: 0, open: 0, escalated: 0, pii: 0, criticalOpen: 0 }),
     incidentQueueStats: async () => ({ total: 0, criticalOpen: 0, overdue: 0, unassigned: 0, mine: 0, scans: { criticalOpen: 0, overdue: 0, unassigned: 0, mine: 0 } }),
     // По умолчанию сводка сканов — из подменённых групп, чтобы тесты групп не задавали её отдельно.

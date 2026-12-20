@@ -9,9 +9,7 @@ import { assertOpenAPIResponse } from "./_openapi-response";
 const mocks = installNextMocks();
 const auth = loadAuth();
 const API = "agreement-review-api-" + "a".repeat(40);
-const ISSUER = "agreement-review-issuer-" + "i".repeat(40);
 process.env.ARGUS_API_TOKEN = API;
-process.env.ARGUS_TRIAGE_ISSUER_TOKEN = ISSUER;
 
 /* eslint-disable @typescript-eslint/no-require-imports -- Next/auth mocks до маршрутов */
 const { GET } = require("../src/app/api/incidents/agreement/route") as typeof import("../src/app/api/incidents/agreement/route");
@@ -25,7 +23,6 @@ beforeEach(() => {
   seq++;
   mocks.jar.clear();
   mocks.headers.clear();
-  auth.forgetTriageMemory();
 });
 
 const request = (token?: string) => new Request("http://x/api/incidents/agreement?window=7d", {
@@ -57,21 +54,10 @@ test("agreement: роли analyst/admin получают метрики, viewer 
   }
 });
 
-test("agreement: API-токен разрешён; issuer и подписанная triage-session получают 403 до запроса метрик", async (t) => {
-  const fetch = t.mock.method(globalThis, "fetch", async () => new Response(""));
-  const issued = await auth.signTriageToken({
-    incidentId: "INC-7", related: {}, entities: [], bind: { actors: [], nodes: [] },
-    searchFrom: new Date(Date.now() - 3_600_000).toISOString(), ttlSec: 300,
-  });
+test("agreement: API-токен разрешён; неверный bearer — 401 даже с cookie администратора", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => new Response(""));
   // Администраторская cookie не должна подменить предъявленный bearer.
   await auth.createSession(`sso:agreement-review-bearer-${seq}`, "admin", true);
-  for (const token of [ISSUER, issued.token]) {
-    const before = fetch.mock.callCount();
-    const response = await GET(request(token));
-    assert.equal(response.status, 403);
-    await assertOpenAPIResponse("/api/incidents/agreement", response);
-    assert.equal(fetch.mock.callCount(), before);
-  }
   assert.equal((await GET(request("invalid-review-token"))).status, 401);
   mocks.jar.clear();
   const response = await GET(request(API));

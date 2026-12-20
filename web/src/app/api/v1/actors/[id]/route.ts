@@ -8,9 +8,7 @@ import { aliasKey, holdPolicy, isHeld } from "@/lib/shared/actors";
 // by_source_class,nodes,src_ips,incidents},"logins":[…],"hosts":[…],"network":[…],
 // "apps":[…],"changes":[…],"incidents":[{id,level,status,rule_id,rule_title,
 // created_at}],"timeline":[элементы в форме /api/v1/log]}. 404 — персоны нет.
-// Доступ — как у /api/v1/actors; токен сессии разбора получает только субъект
-// своего инцидента, окно не раньше first_ts − 30 дней, строки привязаны к
-// субъекту и узлам инцидента. Каждый вызов — actor.view в журнале действий.
+// Доступ — как у /api/v1/actors. Каждый вызов — actor.view в журнале действий.
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }): Promise<Response> {
   const { id } = await ctx.params;
   const r = await actorApi(req, id, "actor.view");

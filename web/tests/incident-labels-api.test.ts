@@ -55,7 +55,7 @@ test("labels API: невозможная дата отклоняется 400", a
   await assertOpenAPIResponse("/api/incidents/labels", response);
 });
 
-test("labels API: границы limit и доступ cookie/API/issuer совпадают с OpenAPI", async (t) => {
+test("labels API: границы limit и доступ cookie/API совпадают с OpenAPI", async (t) => {
   const limits: string[] = [];
   t.mock.method(globalThis, "fetch", async (input: URL | string | Request) => {
     limits.push(new URL(input instanceof Request ? input.url : String(input)).searchParams.get("param_limit") ?? "");
@@ -78,8 +78,4 @@ test("labels API: границы limit и доступ cookie/API/issuer сов�
   const api = await route.GET(new Request("http://x/api/incidents/labels", { headers: { authorization: `Bearer ${process.env.ARGUS_API_TOKEN}` } }));
   assert.equal(api.status, 200);
   await assertOpenAPIResponse("/api/incidents/labels", api);
-  process.env.ARGUS_TRIAGE_ISSUER_TOKEN = "labels-issuer-review-" + "i".repeat(40);
-  const issuer = await route.GET(new Request("http://x/api/incidents/labels", { headers: { authorization: `Bearer ${process.env.ARGUS_TRIAGE_ISSUER_TOKEN}` } }));
-  assert.equal(issuer.status, 403);
-  await assertOpenAPIResponse("/api/incidents/labels", issuer);
 });

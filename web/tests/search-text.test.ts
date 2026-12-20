@@ -200,9 +200,9 @@ test("страница не получена — ошибка ответа (ка
   assert.deepEqual(r.rows, []);
 });
 
-test("сессия разбора: фасеты не запрашиваются вовсе", async () => {
+test("facets: false — фасеты не запрашиваются вовсе", async () => {
   const seen = mockClickHouse((sql) => (isRows(sql) ? { body: rowsBody(1) } : { body: JSON.stringify({ bucket: "b", low: 1, high: 0, critical: 0 }) }));
-  const r = await search({ index: "events", q: "x", range: "24h", page: 1, facets: false, bind: { actors: ["a"], nodes: [] } });
+  const r = await search({ index: "events", q: "x", range: "24h", page: 1, facets: false });
   assert.equal(seen.filter(isFacets).length, 0);
   assert.equal(r.facets_sample, null);
   assert.deepEqual(r.incomplete, []);

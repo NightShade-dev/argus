@@ -10,7 +10,9 @@
   (`argus init` новый `ARGUS_TRIAGE_ISSUER_TOKEN` не генерирует). API-смоук — 9 шагов вместо 13.
   Профиль `triage` у `argus-mcp` (`ARGUS_MCP_PROFILE=triage`, `ARGUS_MCP_TRIAGE_TOKEN`,
   `ARGUS_PSEUDONYM_KEY`) не меняется. Таблицы `triage_session_revocations`, `triage_verdicts`,
-  `triage_verdict_claims(_v2)` и `agent_verdicts` с данными остаются, миграций нет, гранты и
-  политики строк в `migrate.sh` прежние; метрики согласия (`/rules/agreement`) считаются по
+  `triage_verdict_claims(_v2)` и `agent_verdicts` с данными остаются, миграций нет. Гранты INSERT
+  на них у `argus_console` убраны: на существующих установках их снимает следующий прогон
+  `migrator` (REVOKE ALL перед перевыдачей), чтение через `SELECT ON argus.*` и политики строк
+  `argus_ro_blind` прежние; метрики согласия (`/rules/agreement`) считаются по
   накопленным вердиктам, а старые комментарии `agent:*` и аудит `triage.verdict*` по слепым
   незавершённым инцидентам по-прежнему скрыты.

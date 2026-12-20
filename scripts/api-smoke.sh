@@ -96,7 +96,7 @@ if [ "$ingested" = 1 ]; then
 else skip 3 "приём не прошёл"; fi
 
 # ── 4. список инцидентов ─────────────────────────────────────────────────────
-code=$(req GET "$ARGUS_URL/api/incidents" "$ARGUS_API_TOKEN")
+code=$(req GET "$ARGUS_URL/api/incidents" "$ARGUS_API_TOKEN"); code4=$code
 INCIDENTS=""
 if [ "$code" = 200 ]; then
   INCIDENTS=$(jget '.rows[].incident_id')
@@ -110,6 +110,7 @@ if [ -n "$INC" ]; then
   if [ "$code" = 200 ] && [ "$(jget .incident.incident_id)" = "$INC" ]; then
     pass 5 "GET /api/incidents/$INC → 200: $(jget .incident.level) $(jget .incident.rule_id), записей истории $(jget '.history | length')"
   else fail 5 "GET /api/incidents/$INC → $code: $(snippet)"; fi
+elif [ "$code4" != 200 ]; then skip 5 "список инцидентов не получен"
 else skip 5 "инцидентов нет — сначала make demo"; fi
 
 # ── 6. резолв алиаса из identities.yml ───────────────────────────────────────

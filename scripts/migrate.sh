@@ -190,7 +190,7 @@ mkuser argus_ro "${CLICKHOUSE_RO_PASSWORD:-}" \
     "SELECT ON argus.*"
 
 # Слепая выборка (web/src/lib/blind.ts, engine labels.go): панели и предпросмотр SQL
-# пишут любой SELECT от argus_ro — вердикт агента и анализ модели по слепому
+# пишут любой SELECT от argus_ro — старые вердикты агента и анализ модели по слепому
 # незавершённому инциденту скрываются политиками строк. Хэш тот же: первые два байта
 # SHA-256 от incident_id (big-endian) по модулю 100 < 25; «завершён» — статус closed /
 # false_positive в incidents_current. Остальные пользователи политик не имеют и видят
@@ -220,9 +220,9 @@ fi
 # непустых партах events, прежде чем /api/sources её читает (web/src/lib/argus-queries.ts,
 # SOURCE_LAST_READY); без права запрос падал с 497 и источники отвечали 503.
 # INSERT в triage_session_revocations, triage_verdicts, triage_verdict_claims(_v2) и
-# agent_verdicts консоли больше не нужен: прежний разбор агентом (/api/triage/*) удалён.
-# Гранты оставлены, пока таблицы не удалены (решение владельца), чтобы существующие
-# установки не расходились с чистой.
+# agent_verdicts консоли не выдаётся: прежний разбор агентом (/api/triage/*) удалён.
+# На существующих установках грант снимает REVOKE ALL в mkuser при следующем прогоне;
+# чтение (метрики согласия, слепая выборка) остаётся через SELECT ON argus.*.
 mkuser argus_console "${CLICKHOUSE_CONSOLE_PASSWORD:-}" \
     "allow_ddl = 0 READONLY, max_execution_time = 30 MAX 60, max_memory_usage = 2000000000 MAX 4000000000, max_result_rows = 20000 MAX 100000, max_concurrent_queries_for_user = 16" \
     "SELECT ON argus.*" \
@@ -231,9 +231,7 @@ mkuser argus_console "${CLICKHOUSE_CONSOLE_PASSWORD:-}" \
     "INSERT ON argus.console_rule_mutes" \
     "INSERT ON argus.rule_exceptions" "INSERT ON argus.console_audit" \
     "INSERT ON argus.console_dashboards" "INSERT ON argus.console_settings" \
-    "INSERT ON argus.incident_comments" "INSERT ON argus.triage_session_revocations" \
-    "INSERT ON argus.triage_verdicts" "INSERT ON argus.triage_verdict_claims" \
-    "INSERT ON argus.triage_verdict_claims_v2" "INSERT ON argus.agent_verdicts" \
+    "INSERT ON argus.incident_comments" \
     "INSERT ON argus.identities" "INSERT ON argus.identity_aliases" \
     "SELECT(database, table, active, rows, projections) ON system.parts"
 

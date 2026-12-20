@@ -102,6 +102,7 @@
     - scripts/telemetry-sample.sh
     - scripts/gen-sample.sh
     - scripts/bench-ingest.sh
+    - scripts/actor-rollup-backfill.sh
 
 # Свои правила — вне checkout: поставляемые движок берёт из образа, поэтому
 # обновление кода не меняет правила под ещё работающим старым движком (rc34).

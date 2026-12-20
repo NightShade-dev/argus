@@ -331,7 +331,7 @@ async function chQuerySized<T>(sql: string, params: Record<string, string | numb
  *  параметры, а TTL длиннее кванта — запрос из соседнего кванта не ждёт истечения.
  *  CONSOLE_QUERY_CACHE_TTL_SEC переопределяет (0 — кэш выключен; тесты страниц так и
  *  работают, у каждого теста свои ответы ClickHouse). */
-export const CACHE_TTL_MS = 60_000;
+export const CACHE_TTL_MS = 300_000;
 function cacheTtlMs(): number {
   const raw = process.env.CONSOLE_QUERY_CACHE_TTL_SEC;
   const sec = raw === undefined || raw === "" ? NaN : Number(raw);
@@ -369,10 +369,15 @@ function sweepCache(now: number): void {
   }
 }
 
+/** Квант сводных страниц («Субъекты», «IP и сервисы»): их агрегаты за дни, и отставание
+ *  на минуты не меняет картины, а повторный заход в пределах кванта не идёт в ClickHouse. */
+export const SUMMARY_CACHE_QUANTUM_MS = 300_000;
+
 /** «Сейчас» для кэшируемых страниц: начало текущего кванта. Окно «последние 7 дней»
- *  кончается не позже чем CACHE_QUANTUM_MS назад — ровно та свежесть, что даёт кэш. */
-export function cacheNow(now = Date.now()): number {
-  return Math.floor(now / CACHE_QUANTUM_MS) * CACHE_QUANTUM_MS;
+ *  кончается не позже чем quantumMs назад — ровно та свежесть, что даёт кэш. Квант не
+ *  длиннее TTL, иначе повтор внутри кванта уже не застанет запись в кэше. */
+export function cacheNow(now = Date.now(), quantumMs = CACHE_QUANTUM_MS): number {
+  return Math.floor(now / quantumMs) * quantumMs;
 }
 
 function cacheKey(scope: string, sql: string, params: Record<string, string | number>, settings: ChSettings): string {

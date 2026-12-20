@@ -107,3 +107,9 @@ test("cacheNow округляет вниз до кванта", () => {
   assert.equal(cacheNow(CACHE_QUANTUM_MS * 10 + 1), CACHE_QUANTUM_MS * 10);
   assert.equal(cacheNow(CACHE_QUANTUM_MS * 10 - 1), CACHE_QUANTUM_MS * 9);
 });
+
+test("квант сводных страниц не длиннее TTL кэша", async () => {
+  const { SUMMARY_CACHE_QUANTUM_MS, CACHE_TTL_MS } = await import("../src/lib/clickhouse");
+  assert.ok(SUMMARY_CACHE_QUANTUM_MS <= CACHE_TTL_MS);
+  assert.equal(cacheNow(SUMMARY_CACHE_QUANTUM_MS * 3 + 5, SUMMARY_CACHE_QUANTUM_MS), SUMMARY_CACHE_QUANTUM_MS * 3);
+});

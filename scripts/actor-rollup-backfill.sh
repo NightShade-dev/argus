@@ -53,6 +53,9 @@ fi
 # ARGUS_BACKFILL_CH — замена клиента для проверки скрипта без docker compose
 # (команда, читающая SQL из stdin).
 export CLICKHOUSE_PASSWORD="${CLICKHOUSE_PASSWORD:-}"
+# Потолок одной вставки заполнения: меньше общего лимита сервера, чтобы приёму событий
+# всегда оставалась память; сверх max_bytes_before_external_group_by — сброс на диск.
+INSERT_SETTINGS="${ARGUS_BACKFILL_INSERT_SETTINGS:-max_memory_usage = 1200000000, max_bytes_before_external_group_by = 500000000, max_threads = 2}"
 q() {
   if [ -n "${ARGUS_BACKFILL_CH:-}" ]; then
     printf '%s' "$1" | $ARGUS_BACKFILL_CH
@@ -160,9 +163,14 @@ backfill() {
       if awk '$2 != 0 {f=1} END {exit !f}' <<<"$hours"; then
         q "ALTER TABLE argus.$t DELETE WHERE hour IN ($list) SETTINGS mutations_sync = 2"
       fi
-      src="FROM (SELECT $cols FROM argus.events WHERE toDateTime(toStartOfHour(ts), 'UTC') IN ($list)"
-      src+=" AND ts >= toDateTime64($day_lo, 3, 'UTC') AND ts < toDateTime64($day_hi, 3, 'UTC'))"
-      q "INSERT INTO argus.$t ${sel/FROM argus.events/$src}"
+      # По часу за вставку и с потолком памяти: сутки одним INSERT на argus1 (всплеск
+      # NetFlow 22.11) упирались в общий лимит ClickHouse, и OvercommitTracker задевал
+      # вставки коллектора. Группировка сверх потолка уходит на диск, а не в память.
+      while read -r h _; do
+        src="FROM (SELECT $cols FROM argus.events WHERE toDateTime(toStartOfHour(ts), 'UTC') = toDateTime($h, 'UTC')"
+        src+=" AND ts >= toDateTime64($h, 3, 'UTC') AND ts < toDateTime64($(( h + 3600 )), 3, 'UTC'))"
+        q "INSERT INTO argus.$t ${sel/FROM argus.events/$src} SETTINGS $INSERT_SETTINGS" || true
+      done <<<"$hours"
       echo "$t: $(day "$day_lo"): пересобрано часов: $n"
     done
     # Обе отметки одной вставкой: backfill_to — час mv_since, от которого сверено без

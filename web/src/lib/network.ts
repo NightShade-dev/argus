@@ -104,7 +104,7 @@ function webHourlyInput(w: Window, coverFromMs: number | null, dims: string[]): 
   return { sql: parts.join("\nUNION ALL\n"), params };
 }
 
-export async function networkTraffic(f: NetworkFilters, opts: { now?: number; cacheScope?: string } = {}) {
+export async function networkTraffic(f: NetworkFilters, opts: { now?: number; cacheScope?: string; cacheTtlMs?: number } = {}) {
   if (f.error) throw new Error(f.error);
   const until = opts.now ?? Date.now();
   const params: Record<string, string | number> = {};
@@ -124,7 +124,7 @@ export async function networkTraffic(f: NetworkFilters, opts: { now?: number; ca
   if (f.listed) dims.push("rep = 'listed'");
   const input = webHourlyInput({ fromMs: until - RANGES[f.range].hours * 3_600_000, toMs: until }, await rollupCoverage("events_web_hourly"), dims);
   Object.assign(params, input.params);
-  const q = <T,>(sql: string) => opts.cacheScope ? chQueryCached<T>(sql, params, {}, { scope: opts.cacheScope }) : chQuery<T>(sql, params);
+  const q = <T,>(sql: string) => opts.cacheScope ? chQueryCached<T>(sql, params, {}, { scope: opts.cacheScope, ttlMs: opts.cacheTtlMs }) : chQuery<T>(sql, params);
   // Keep the IPtoASN and reputation snapshot from the same observation.
   // Never take a WAF Host header or a path as the service identity.
   const [counts, services, addresses] = await Promise.all([

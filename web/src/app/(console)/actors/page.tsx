@@ -13,7 +13,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { cacheNow, safeQuery } from "@/lib/clickhouse";
+import { safeQuery, summaryCache } from "@/lib/clickhouse";
 import { listPersons, unboundSubjectsPage, type PersonSummary } from "@/lib/actors";
 import { requireActorAccess } from "@/lib/actors-access";
 import { parseActorRange, type ActorRange } from "@/lib/shared/actors";
@@ -71,8 +71,9 @@ export default async function ActorsPage({ searchParams }: PageProps<"/actors">)
   // Один период на всю страницу: и персоны, и учётки без владельца.
   // Пресет считается от начала кванта кэша: повторный заход и другие сотрудники той же
   // роли в пределах кванта получают агрегаты из короткого кэша (clickhouse.ts).
-  const at = cacheNow(now.getTime());
-  const cache = { cacheScope: `console:${session.role}` };
+  const summary = summaryCache(now.getTime());
+  const at = summary.now;
+  const cache = { cacheScope: `console:${session.role}`, cacheTtlMs: summary.ttlMs };
   const [pr, ur] = await Promise.all([
     safeQuery(() => listPersons(window ?? range, at, cache)),
     safeQuery(() => unboundSubjectsPage(window ?? range, 30, at, cache)),

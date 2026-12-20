@@ -115,13 +115,13 @@ const INCIDENT_SQL_MAX = 64 * 1024;
 const DAY_MS = 86_400_000;
 
 /** Запрос паспорта: с областью кэша — через короткий кэш (clickhouse.ts), без неё — напрямую. */
-function q<T>(sql: string, params: Record<string, string | number>, scope: string | undefined): Promise<T[]> {
-  return scope ? chQueryCached<T>(sql, params, SEARCH_SETTINGS, { scope }) : chQuery<T>(sql, params);
+function q<T>(sql: string, params: Record<string, string | number>, scope: string | undefined, ttlMs?: number): Promise<T[]> {
+  return scope ? chQueryCached<T>(sql, params, SEARCH_SETTINGS, { scope, ttlMs }) : chQuery<T>(sql, params);
 }
 
 /** Где кэшировать: область видимости смотрящего (роль консоли, сессия разбора). Без неё
  *  результаты не кэшируются — общий кэш включает только вызывающий, знающий, кто смотрит. */
-export type CacheOptions = { cacheScope?: string };
+export type CacheOptions = { cacheScope?: string; /** TTL записи; без него — умолчание кэша. */ cacheTtlMs?: number };
 
 /** Часы, ещё не покрытые свёртком (до заполнения прошлого), читаются из events с
  * группировкой по часу. Больше суток таких часов в большом архиве — сутками за запрос:
@@ -194,7 +194,7 @@ export async function listPersons(range: ActorRange | Window, now = Date.now(), 
                FROM (SELECT weight, last_seen, ${plan.hits} AS hits FROM (${input.sql}))
                WHERE notEmpty(hits) GROUP BY hits)
          ARRAY JOIN ${plan.who} AS p GROUP BY p`,
-        { ...input.params, ...plan.params }, opts.cacheScope,
+        { ...input.params, ...plan.params }, opts.cacheScope, opts.cacheTtlMs,
       );
     };
     let step = await activityBatchMs(w, cover);
@@ -441,7 +441,7 @@ export async function unboundSubjectsPage(range: ActorRange | Window, limit = 30
       `SELECT actor_name, sum(weight) AS count, toString(min(first_seen)) AS first_ts, toString(max(last_seen)) AS last_ts, groupUniqArray(5)(source) AS sources
        FROM (${input.sql})
        GROUP BY actor_name ORDER BY count DESC LIMIT {limit:UInt32}`,
-      { ...input.params, limit: pool }, opts.cacheScope,
+      { ...input.params, limit: pool }, opts.cacheScope, opts.cacheTtlMs,
     ),
     allAliases(),
   ]);

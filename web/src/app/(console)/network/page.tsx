@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { requirePageSession } from "@/lib/auth";
-import { cacheNow, SUMMARY_CACHE_QUANTUM_MS, safeQuery } from "@/lib/clickhouse";
+import { cacheNow, safeQuery, summaryCache } from "@/lib/clickhouse";
 import { StatRowSkeleton, TableSkeleton } from "@/components/console/skeletons";
 import { ipComments, ipIncidents, ipProfile, ipMarks, recentIpMarks, IP_INCIDENTS_SHOWN } from "@/lib/ip-profiles";
 import { getPerson } from "@/lib/actors";
@@ -197,7 +197,9 @@ async function Recent({ f, term }: { f: NetworkFilters; term: string }) {
 
 async function Traffic({ f, readMarks, cacheScope }: { f: NetworkFilters; readMarks: boolean; cacheScope: string }) {
   // Окно — от начала кванта кэша: повторный заход в пределах кванта не идёт в ClickHouse.
-  const r = await safeQuery(() => networkTraffic(f, { now: cacheNow(undefined, SUMMARY_CACHE_QUANTUM_MS), cacheScope }));
+  // Час — живая картина: квант карточки; сутки и дольше — сводный квант и TTL.
+  const summary = f.range === "1h" ? { now: cacheNow(), ttlMs: undefined } : summaryCache();
+  const r = await safeQuery(() => networkTraffic(f, { now: summary.now, cacheScope, cacheTtlMs: summary.ttlMs }));
   if (!r.ok) return <StorageUnavailable reason={r.error} />;
   const { counts, services, addresses } = r.data;
   if (!Number(counts.total)) return (

@@ -108,8 +108,37 @@ test("cacheNow округляет вниз до кванта", () => {
   assert.equal(cacheNow(CACHE_QUANTUM_MS * 10 - 1), CACHE_QUANTUM_MS * 9);
 });
 
-test("квант сводных страниц не длиннее TTL кэша", async () => {
-  const { SUMMARY_CACHE_QUANTUM_MS, CACHE_TTL_MS } = await import("../src/lib/clickhouse");
-  assert.ok(SUMMARY_CACHE_QUANTUM_MS <= CACHE_TTL_MS);
-  assert.equal(cacheNow(SUMMARY_CACHE_QUANTUM_MS * 3 + 5, SUMMARY_CACHE_QUANTUM_MS), SUMMARY_CACHE_QUANTUM_MS * 3);
+test("сводный квант не длиннее действующего TTL", async () => {
+  const { summaryCache, SUMMARY_CACHE_QUANTUM_MS } = await import("../src/lib/clickhouse");
+  const saved = process.env.CONSOLE_QUERY_CACHE_TTL_SEC;
+  const t = SUMMARY_CACHE_QUANTUM_MS * 7 + 61_000;
+  try {
+    delete process.env.CONSOLE_QUERY_CACHE_TTL_SEC;
+    assert.deepEqual(summaryCache(t), { now: SUMMARY_CACHE_QUANTUM_MS * 7, ttlMs: SUMMARY_CACHE_QUANTUM_MS });
+    process.env.CONSOLE_QUERY_CACHE_TTL_SEC = "60";
+    const short = summaryCache(t);
+    assert.equal(short.ttlMs, 60_000);
+    assert.equal(short.now, Math.floor(t / 60_000) * 60_000);
+    assert.ok(t - short.now < short.ttlMs);
+    process.env.CONSOLE_QUERY_CACHE_TTL_SEC = "0";
+    assert.deepEqual(summaryCache(t), { now: cacheNow(t), ttlMs: 0 });
+  } finally {
+    if (saved === undefined) delete process.env.CONSOLE_QUERY_CACHE_TTL_SEC;
+    else process.env.CONSOLE_QUERY_CACHE_TTL_SEC = saved;
+  }
+});
+
+test("явный ttlMs записи важнее умолчания", async (t) => {
+  const saved = process.env.CONSOLE_QUERY_CACHE_TTL_SEC;
+  try {
+    process.env.CONSOLE_QUERY_CACHE_TTL_SEC = "0";
+    clearQueryCache();
+    const calls = mockCh(t, rows);
+    await chQueryCached("SELECT ttl", {}, {}, { scope: "s", ttlMs: 300_000 });
+    await chQueryCached("SELECT ttl", {}, {}, { scope: "s", ttlMs: 300_000 });
+    assert.equal(calls(), 1);
+  } finally {
+    if (saved === undefined) delete process.env.CONSOLE_QUERY_CACHE_TTL_SEC;
+    else process.env.CONSOLE_QUERY_CACHE_TTL_SEC = saved;
+  }
 });

@@ -102,7 +102,19 @@
     - scripts/telemetry-sample.sh
     - scripts/gen-sample.sh
     - scripts/bench-ingest.sh
-    - scripts/actor-rollup-backfill.sh
+
+# Скрипты, которых нет в старых тегах: бит — только если файл есть (откат на тег
+# без них не должен ронять роль). В git они и так 100755.
+- name: Исполняемые биты скриптов новых версий
+  ansible.builtin.shell: |
+    set -eu
+    for f in scripts/actor-rollup-backfill.sh; do
+      if [ -f "$f" ] && [ ! -x "$f" ]; then chmod 0755 "$f"; echo "changed $f"; fi
+    done
+  args:
+    chdir: "{{ argus_dir }}"
+  register: argus_new_script_bits
+  changed_when: "'changed' in argus_new_script_bits.stdout"
 
 # Свои правила — вне checkout: поставляемые движок берёт из образа, поэтому
 # обновление кода не меняет правила под ещё работающим старым движком (rc34).

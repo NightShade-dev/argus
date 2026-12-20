@@ -53,6 +53,12 @@ fi
 # ARGUS_BACKFILL_CH — замена клиента для проверки скрипта без docker compose
 # (команда, читающая SQL из stdin).
 export CLICKHOUSE_PASSWORD="${CLICKHOUSE_PASSWORD:-}"
+# Потолок одной вставки заполнения: меньше общего лимита сервера, чтобы приёму событий
+# всегда оставалась память; сверх max_bytes_before_external_group_by — сброс на диск.
+# Пустое значение — без потолка (SETTINGS не добавляется). Значение уходит в SQL как есть:
+# переменную задаёт оператор хоста, не внешний ввод.
+INSERT_SETTINGS="${ARGUS_BACKFILL_INSERT_SETTINGS-max_memory_usage = 1200000000, max_bytes_before_external_group_by = 500000000, max_threads = 2}"
+with_settings() { if [ -n "$INSERT_SETTINGS" ]; then printf '%s SETTINGS %s' "$1" "$INSERT_SETTINGS"; else printf '%s' "$1"; fi; }
 q() {
   if [ -n "${ARGUS_BACKFILL_CH:-}" ]; then
     printf '%s' "$1" | $ARGUS_BACKFILL_CH
@@ -98,13 +104,14 @@ diff_hours() {
        SELECT hour AS h, $(dst_counts "$t") AS n FROM argus.$t
        WHERE hour >= toDateTime($a, 'UTC') AND hour < toDateTime($b, 'UTC')
        GROUP BY h) AS r USING (h)
-     WHERE e.n != r.n ORDER BY h FORMAT TSV"
+     WHERE e.n != r.n ORDER BY h
+     $([ -n "$INSERT_SETTINGS" ] && printf 'SETTINGS %s' "$INSERT_SETTINGS") FORMAT TSV"
 }
 
 day() { date -u -d "@$1" +%F 2>/dev/null || echo "$1"; }
 
 backfill() {
-  local t="$1" mv="mv_$1" src cols state since from to upper cutoff lower day_lo day_hi sel hours list n tries bad=0
+  local t="$1" mv="mv_$1" src cols state since from to upper cutoff lower day_lo day_hi sel hours list n tries bad=0 failed err h
   state="$(q "SELECT key, toUnixTimestamp(argMax(at, updated_at)) FROM argus.rollup_state
               WHERE name = '$t' GROUP BY key FORMAT TSV")"
   since="$(awk '$1 == "mv_since" {print $2}' <<<"$state")"
@@ -160,10 +167,23 @@ backfill() {
       if awk '$2 != 0 {f=1} END {exit !f}' <<<"$hours"; then
         q "ALTER TABLE argus.$t DELETE WHERE hour IN ($list) SETTINGS mutations_sync = 2"
       fi
-      src="FROM (SELECT $cols FROM argus.events WHERE toDateTime(toStartOfHour(ts), 'UTC') IN ($list)"
-      src+=" AND ts >= toDateTime64($day_lo, 3, 'UTC') AND ts < toDateTime64($day_hi, 3, 'UTC'))"
-      q "INSERT INTO argus.$t ${sel/FROM argus.events/$src}"
-      echo "$t: $(day "$day_lo"): пересобрано часов: $n"
+      # По часу за вставку и с потолком памяти: сутки одним INSERT на argus1 (всплеск
+      # NetFlow 22.11) упирались в общий лимит ClickHouse, и OvercommitTracker задевал
+      # вставки коллектора. Группировка сверх потолка уходит на диск, а не в память.
+      # Упавший час не прячется: он печатается с причиной (stderr clickhouse-client выше),
+      # остальные часы суток всё равно пересобираются, а повтор возьмёт только упавшие.
+      # Ошибка не по памяти (синтаксис, неизвестная настройка) повтором не лечится — стоп.
+      failed=0
+      while read -r h _; do
+        src="FROM (SELECT $cols FROM argus.events WHERE toDateTime(toStartOfHour(ts), 'UTC') = toDateTime($h, 'UTC')"
+        src+=" AND ts >= toDateTime64($h, 3, 'UTC') AND ts < toDateTime64($(( h + 3600 )), 3, 'UTC'))"
+        if ! err="$(q "$(with_settings "INSERT INTO argus.$t ${sel/FROM argus.events/$src}")" 2>&1 >/dev/null)"; then
+          failed=$(( failed + 1 ))
+          echo "backfill: $t: час $(date -u -d "@$h" '+%F %H:00' 2>/dev/null || echo "$h") не вставлен (SETTINGS: ${INSERT_SETTINGS:-нет}): $(head -c 300 <<<"$err" | tr '\n' ' ')" >&2
+          grep -q 'Code: 241' <<<"$err" || { echo "backfill: ошибка не из-за памяти — повтор не поможет" >&2; return 1; }
+        fi
+      done <<<"$hours"
+      echo "$t: $(day "$day_lo"): пересобрано часов: $(( n - failed )), не вставлено: $failed"
     done
     # Обе отметки одной вставкой: backfill_to — час mv_since, от которого сверено без
     # пропусков; консоль верит backfill_from, только если backfill_to не раньше её часа.

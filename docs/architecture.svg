@@ -51,10 +51,10 @@
   <text x="522" y="166" class="t">incidents, comments,</text>
   <text x="522" y="184" class="t">state_events</text>
   <text x="522" y="208" class="t">incident_verdicts (движок)</text>
-  <text x="522" y="226" class="t">agent_verdicts (агенты)</text>
+  <text x="522" y="226" class="t">agent_verdicts (архив)</text>
   <text x="522" y="250" class="t">identities, identity_aliases</text>
   <text x="522" y="268" class="m">алиасы с valid_from / valid_to</text>
-  <text x="522" y="286" class="t">webhook_deliveries, revocations</text>
+  <text x="522" y="286" class="t">webhook_deliveries</text>
   <text x="522" y="304" class="t" fill="#999">wazuh_alerts, policy_verdicts</text>
   <text x="522" y="322" class="m">TTL 180 д · миграции в git</text>
 
@@ -80,16 +80,16 @@
   <rect x="20" y="410" width="470" height="120" class="opt"/>
   <text x="32" y="432" class="a" fill="#999">Внешний агент разбора — любой раннер</text>
   <text x="32" y="454" class="t">1. вебхук incident.created (HMAC) → приёмник</text>
-  <text x="32" y="472" class="t">2. POST /api/triage/sessions {incident_id} → токен области</text>
-  <text x="32" y="490" class="t">3. чтение: argus-mcp · /api/triage/context · /api/v1/log</text>
-  <text x="32" y="508" class="t">4. POST /api/triage/verdicts — JSON по схеме, один на сессию</text>
+  <text x="32" y="472" class="t">2. чтение: argus-mcp · /api/incidents/{id} · /api/v1/log</text>
+  <text x="32" y="490" class="t">3. итог — в трекер или чат раннера,</text>
+  <text x="32" y="508" class="t">   статус инцидента меняет аналитик</text>
 
   <rect x="560" y="410" width="410" height="120" class="opt"/>
   <text x="572" y="432" class="a" fill="#999">argus-mcp (Go)</text>
   <text x="572" y="454" class="t">search_events · get_log · get_incident</text>
   <text x="572" y="472" class="t">list_incidents · sources_health</text>
   <text x="572" y="490" class="t">профиль triage: редакция, псевдонимы,</text>
-  <text x="572" y="508" class="t">область одного инцидента</text>
+  <text x="572" y="508" class="t">только точные фильтры</text>
 
   <!-- arrows -->
   <path d="M220,120 L278,120" class="ln"/>
@@ -103,5 +103,5 @@
   <text x="1016" y="300" class="m" transform="rotate(90 1016,300)">incident.created, HMAC</text>
   <path d="M490,470 L558,470" class="lo"/>
   <path d="M870,350 L870,380 L300,380 L300,408" class="lo"/>
-  <text x="310" y="398" class="m">sessions · context · log · verdicts</text>
+  <text x="310" y="398" class="m">incidents · search · log (чтение)</text>
 </svg>

@@ -25,7 +25,6 @@ npm run build && npm start
 | `WAZUH_API_URL`, `WAZUH_API_USER`, `WAZUH_API_PASSWORD`, `WAZUH_INSECURE_TLS`, `WAZUH_CA_FILE`, `WAZUH_CERT_SHA256` | Wazuh API для раздела «Управление» (модуль Wazuh) |
 | `AUTH_FILE` | файл пользователей и сессий (в compose — `/data/auth.json`, том `web-auth`); стартовый пароль admin — в файле рядом |
 | `ARGUS_API_TOKEN` | bearer-токен для `/api/*` (MCP, скрипты; только чтение, ≥32 символов) |
-| `ARGUS_TRIAGE_ISSUER_TOKEN`, `ARGUS_TRIAGE_SESSION_REQUESTS`, `ARGUS_TRIAGE_ANCHOR_MAX_SPREAD` | учётка-эмитент сессий разбора (`POST /api/triage/sessions`), бюджет запросов на сессию (100), порог частых значений для якорей (5) |
 | `ARGUS_INTEGRATION_WAZUH` | `1` — разделы модуля Wazuh (`/wazuh/*`), индекс `alerts` в поиске |
 | `ARGUS_SESSION_IDLE_HOURS`, `ARGUS_SESSION_MAX_HOURS`, `ARGUS_SSO_SESSION_MAX_HOURS` | скользящая сессия консоли: продлевается при активности на «простой» (12 ч), но не дальше потолка от входа — локальная 168 ч (7 суток), SSO 12 ч (роль из групп IdP пересматривается при повторном входе) |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_SERVICE_NAME` | трассировка запросов консоли (OpenTelemetry, OTLP/HTTP protobuf): без адреса выключена. Спаны: запрос страницы/API, рендер, каждый запрос к ClickHouse (`clickhouse SELECT events` — операция и таблица, без SQL и параметров), вызовы движка. До отправки из спанов вырезаются query-строки URL, SQL, заголовки и похожие на секреты тексты ошибок; статика, live-tail и `/api/version` не трассируются |
@@ -38,7 +37,7 @@ npm run build && npm start
 ## Структура
 
 - `src/app/(console)/` — страницы консоли; каждая сама проверяет сессию (`requirePageSession`).
-- `src/app/api/` — JSON/CSV API для отчётов, MCP и агентов разбора; спецификация — `../api/openapi.yaml`, консоль отдаёт её как `/openapi.yaml`.
+- `src/app/api/` — JSON/CSV API для отчётов, MCP и скриптов; спецификация — `../api/openapi.yaml`, консоль отдаёт её как `/openapi.yaml`.
 - `src/lib/` — доступ к ClickHouse (`clickhouse.ts`: таймауты, `safeQuery`, короткие ошибки), запросы, server actions.
 - `src/lib/shared/` — чистые модули без `server-only`: время (`time.ts`), метки (`labels.ts`), спецификация дашборда, диапазоны.
 - `src/components/console/` — компоненты консоли; `src/components/ui/` — shadcn/ui.
@@ -51,8 +50,8 @@ npm run build && npm start
 копирует её в `public/openapi.yaml`, и консоль отдаёт её без аутентификации по `GET /openapi.yaml`;
 `GET /api/version` с сессией или токеном возвращает этот путь в поле `openapi`. Копия в `public/`
 хранится в git — контекст сборки Docker ограничен `web/`. Тест `tests/openapi.test.ts` проверяет,
-что копия совпадает с источником, каждый `route.ts` в `src/app/api` описан в спецификации (и наоборот),
-а встроенная схема вердикта равна `src/lib/shared/triage-verdict.schema.json`. После правки
+что копия совпадает с источником и каждый `route.ts` в `src/app/api` описан в спецификации (и наоборот).
+После правки
 спецификации — `npm run sync-openapi`.
 
 ## Проверки
@@ -68,11 +67,10 @@ npm run check        # всё вместе
 
 - `ux-*` — форматирование времени, ключи серий графиков, спецификация дашборда, метки, `?next=`;
 - `auth-*`, `oidc*`, `totp`, `csp`, `console-grants` — вход, роли, SSO, 2FA, заголовки;
-- `actors-api`, `log-api`, `triage-*`, `incidents-pagination`, `search-*`, `api-limits` — маршруты
+- `actors-api`, `log-api`, `incidents-pagination`, `search-*`, `api-limits` — маршруты
   `src/app/api/*` через `require` после моков `_next-mock.ts`;
-- `triage-claim-ch` — живой ClickHouse: конкурентный claim вердикта агента; выполняется при
-  `ARGUS_TEST_CLICKHOUSE_URL` (+ `_USER`, `_PASSWORD`, БД `argus`), иначе пропускается — так его
-  гоняет CI (`services: clickhouse`).
+- `*-ch` — живой ClickHouse; выполняются при `ARGUS_TEST_CLICKHOUSE_URL` (+ `_USER`, `_PASSWORD`,
+  БД `argus`), иначе пропускаются — так их гоняет CI (`services: clickhouse`).
 
 Без тестов маршрутов: `api/version`, `api/events/tail`, `api/auth/oidc/*` (логика SSO покрыта
 `oidc.test.ts` на уровне `lib`). Против живого стенда — `../scripts/api-smoke.sh`.

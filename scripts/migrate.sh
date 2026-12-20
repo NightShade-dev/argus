@@ -205,6 +205,8 @@ if [ -n "${CLICKHOUSE_RO_PASSWORD:-}" ]; then
         echo "reinterpretAsUInt16(reverse(substring(SHA256($1), 1, 2))) % 100 >= 25
           OR $1 IN (SELECT incident_id FROM argus.incidents_current WHERE status IN ('closed', 'false_positive'))"
     }
+    # agent_verdicts, комментарии agent:* и аудит triage.verdict* — накопленные данные
+    # прежнего разбора агентом: новых нет, старые скрываются так же.
     ch --query "CREATE ROW POLICY OR REPLACE argus_ro_blind ON argus.incident_verdicts FOR SELECT USING $(disclosed incident_id) TO argus_ro"
     ch --query "CREATE ROW POLICY OR REPLACE argus_ro_blind ON argus.agent_verdicts FOR SELECT USING $(disclosed incident_id) TO argus_ro"
     ch --query "CREATE ROW POLICY OR REPLACE argus_ro_blind ON argus.incident_comments FOR SELECT USING NOT startsWith(author, 'agent:') OR $(disclosed incident_id) TO argus_ro"
@@ -217,6 +219,10 @@ fi
 # system.parts (пять колонок) — проверка, что проекция p_source_last есть во всех
 # непустых партах events, прежде чем /api/sources её читает (web/src/lib/argus-queries.ts,
 # SOURCE_LAST_READY); без права запрос падал с 497 и источники отвечали 503.
+# INSERT в triage_session_revocations, triage_verdicts, triage_verdict_claims(_v2) и
+# agent_verdicts консоли больше не нужен: прежний разбор агентом (/api/triage/*) удалён.
+# Гранты оставлены, пока таблицы не удалены (решение владельца), чтобы существующие
+# установки не расходились с чистой.
 mkuser argus_console "${CLICKHOUSE_CONSOLE_PASSWORD:-}" \
     "allow_ddl = 0 READONLY, max_execution_time = 30 MAX 60, max_memory_usage = 2000000000 MAX 4000000000, max_result_rows = 20000 MAX 100000, max_concurrent_queries_for_user = 16" \
     "SELECT ON argus.*" \

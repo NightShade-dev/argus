@@ -12,14 +12,17 @@ export function isBlindIncident(id: string): boolean {
   return crypto.createHash("sha256").update(id).digest().readUInt16BE(0) % 100 < BLIND_PERCENT;
 }
 
-/** Скрыть вердикт агента и анализ модели: слепой инцидент, пока он не завершён. */
+/** Скрыть анализ модели и копии старых вердиктов агента: слепой инцидент, пока он не завершён. */
 export function hideVerdicts(inc: { incident_id: string; status: string }): boolean {
   return inc.status !== "closed" && inc.status !== "false_positive" && isBlindIncident(inc.incident_id);
 }
 
-/** Копии вердикта агента вне самого вердикта: triage/verdicts кладёт его Markdown
- *  в комментарий от agent:<имя>, а категорию и уверенность — в аудит triage.verdict*.
- *  Пока hideVerdicts, их отдавать нельзя ни в JSON, ни в Markdown, ни в props страницы. */
+/** Копии вердикта агента вне самого вердикта: прежний разбор агентом
+ *  (/api/triage/verdicts, удалён) клал его Markdown в комментарий от agent:<имя>,
+ *  а категорию и уверенность — в аудит triage.verdict*. Новых таких записей нет,
+ *  но старые остаются в базе, и метрики согласия (blind-metrics) по-прежнему
+ *  считаются по ним: пока hideVerdicts, их нельзя отдавать ни в JSON, ни в
+ *  Markdown, ни в props страницы. */
 export function blindComments<T extends { author: string }>(comments: T[]): T[] {
   return comments.filter((c) => !c.author.startsWith("agent:"));
 }

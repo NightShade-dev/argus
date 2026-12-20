@@ -1,5 +1,4 @@
-// API паспорта субъекта: роли (viewer — 403), токен API, токен сессии разбора
-// (только субъект своего инцидента, окно и привязка строк), аудит strict,
+// API паспорта субъекта: роли (viewer — 403), токен API, аудит strict,
 // PUT /api/v1/identities (422 с путём), DELETE алиаса. ClickHouse — подмена
 // fetch по тексту SQL, как в incidents-pagination.test.ts.
 import { test, before } from "node:test";
@@ -13,9 +12,7 @@ import { chTs } from "../src/lib/shared/log-query";
 const auth = loadAuth();
 const mocks = installNextMocks();
 const API = "a".repeat(40);
-const ISSUER = "i".repeat(40);
 process.env.ARGUS_API_TOKEN = API;
-process.env.ARGUS_TRIAGE_ISSUER_TOKEN = ISSUER;
 
 /* eslint-disable @typescript-eslint/no-require-imports -- маршруты грузятся после моков */
 type Ctx = { params: Promise<Record<string, string>> };
@@ -25,7 +22,6 @@ const actorRoute = require("../src/app/api/v1/actors/[id]/route") as Route;
 const reportRoute = require("../src/app/api/v1/actors/[id]/report/route") as Route;
 const identitiesRoute = require("../src/app/api/v1/identities/route") as Route;
 const aliasesRoute = require("../src/app/api/v1/identities/[person]/aliases/route") as Route;
-const sessionsRoute = require("../src/app/api/triage/sessions/route") as Route;
 const actions = require("../src/lib/actor-actions") as typeof import("../src/lib/actor-actions");
 /* eslint-enable @typescript-eslint/no-require-imports */
 
@@ -34,7 +30,7 @@ const actions = require("../src/lib/actor-actions") as typeof import("../src/lib
 const PERSONS = [
   { person_id: "i.petrov", display: "Иван Петров", kind: "person", team: "platform", note: "VIP" },
   { person_id: "a.sidorov", display: "Алексей Сидоров", kind: "person", team: "ops", note: "" },
-  // Тот же логин, но алиас закончился до инцидента INC-7 (first_ts 2026-10-12): не субъект сессии разбора.
+  // Тот же логин, но алиас закончился до инцидента INC-7 (first_ts 2026-10-12).
   { person_id: "early", display: "Прежний владелец", kind: "person", team: "", note: "" },
 ];
 const ALIASES = [
@@ -105,14 +101,6 @@ globalThis.fetch = (async (url: URL | string, init?: RequestInit) => {
   return rows([]);
 }) as typeof fetch;
 
-// Сессия разбора по INC-7 (субъект project_7_bot, узел runner-07) — через argus-queries (подменены).
-const INC7 = {
-  incident_id: "INC-7", rule_id: "a41c-cicd-007", rule_title: "CI job echoed a secret", level: "high", status: "new",
-  owner: "", note: "", actor_name: "project_7_bot", node: "runner-07", sources: ["gitlab.ci"], event_count: 1,
-  first_ts: "2026-10-12 04:01:38.000", last_ts: "2026-10-12 04:01:38.000", created_at: "2026-10-12 04:02:00", pii: 0,
-  chain: [], tags: [], enrichment: [], similar: [],
-};
-mocks.queries.incidentGet = async (id) => (id === "INC-7" ? { ...INC7 } : null);
 mocks.queries.chQuery = async (sql) => (sql.includes("FROM events") ? [{ k: "ip", v: "10.20.4.31" }] : []);
 
 const bearer = (path: string, token: string, init: RequestInit = {}) => new Request(`http://x${path}`, { ...init, headers: { authorization: `Bearer ${token}`, "content-type": "application/json", ...(init.headers ?? {}) } });
@@ -166,7 +154,6 @@ test("резолв: токен API — unbound/resolved/ambiguous, 400 на му
   assert.equal(audits.length, 6);
   assert.equal(audits[0].user, "api-token");
   assert.equal(audits[0].target, "nobody");
-  assert.equal((await resolveRoute.GET!(bearer("/api/v1/actors?alias=x", ISSUER))).status, 403, "issuer паспорта не читает");
 });
 
 test("паспорт: токен API — форма ответа, 404 на неизвестную персону, инциденты только в интервале алиаса", async () => {
@@ -190,7 +177,7 @@ test("паспорт: токен API — форма ответа, 404 на не�
   assert.equal(body.logins[0].pii, 1);
   assert.equal(body.hosts[0].pii, 0);
   assert.deepEqual(body.ambiguous, [], "форма ambiguous — алиасы персоны {kind, value}");
-  assert.equal(body.person.note, "VIP", "без сессии разбора заметка видна");
+  assert.equal(body.person.note, "VIP", "заметка видна");
   assert.equal(body.logins.length, 1);
   assert.equal(body.hosts.length, 1);
   assert.deepEqual(body.network, []);
@@ -207,7 +194,7 @@ test("паспорт: токен API — форма ответа, 404 на не�
   assert.ok(incSql.sql.includes("lowerUTF8(actor_name) IN ({l0:String}, {l1:String})") && !incSql.sql.includes(" actor_name IN"), incSql.sql);
   assert.equal(incSql.params.get("param_l0"), "project_7_bot");
   assert.ok(![...incSql.params.values()].includes("held_bot"), "удержанный алиас не ищет инциденты");
-  assert.ok(!tl.sql.includes("actor_name IN"), "без сессии разбора привязки строк нет");
+  assert.ok(!tl.sql.includes("actor_name IN"), "привязки строк нет");
   assert.equal((await actorRoute.GET!(bearer("/api/v1/actors/nobody", API), ctx({ id: "nobody" }))).status, 404);
   assert.equal((await actorRoute.GET!(bearer("/api/v1/actors/i.petrov?range=1h", API), ctx({ id: "i.petrov" }))).status, 400);
   assert.equal((await actorRoute.GET!(bearer("/api/v1/actors/Bad%20Id", API), ctx({ id: "Bad Id" }))).status, 400);
@@ -266,68 +253,6 @@ test("аудит strict: без записи о просмотре данные 
   } finally {
     mocks.queries.audit = orig;
   }
-});
-
-test("токен сессии разбора: только субъект своего инцидента, окно и привязка строк", async () => {
-  const issued = await sessionsRoute.POST!(bearer("/api/triage/sessions", ISSUER, { method: "POST", body: JSON.stringify({ incident_id: "INC-7" }) }));
-  const issuedText = await issued.text();
-  assert.equal(issued.status, 201, issuedText);
-  const { token } = JSON.parse(issuedText) as { token: string };
-  const foreign = await resolveRoute.GET!(bearer("/api/v1/actors?alias=other", token));
-  assert.equal(foreign.status, 403);
-  assert.equal((await foreign.json()).error, "out_of_scope");
-  assert.equal((await resolveRoute.GET!(bearer("/api/v1/actors?alias=10.0.0.5", token))).status, 403, "IP не субъект");
-  const own = await resolveRoute.GET!(bearer("/api/v1/actors?alias=project_7_bot", token));
-  assert.equal(own.status, 200);
-  assert.equal((await own.json()).matches[0].person_id, "i.petrov");
-  assert.equal(mocks.audit.at(-1)?.user.startsWith("triage:"), true);
-
-  const other = await actorRoute.GET!(bearer("/api/v1/actors/a.sidorov", token), ctx({ id: "a.sidorov" }));
-  assert.equal(other.status, 403);
-  assert.equal((await other.json()).error, "out_of_scope");
-  // Исторический алиас не делает персону субъектом: алиас должен действовать в момент инцидента.
-  const early = await actorRoute.GET!(bearer("/api/v1/actors/early", token), ctx({ id: "early" }));
-  assert.equal(early.status, 403, "алиас закончился 2026-10-05, инцидент 2026-10-12");
-  assert.equal((await early.json()).error, "out_of_scope");
-  assert.equal((await actorRoute.GET!(bearer("/api/v1/actors/early", API), ctx({ id: "early" }))).status, 200, "токену API та же персона доступна");
-  const from = since();
-  const mine = await actorRoute.GET!(bearer("/api/v1/actors/i.petrov?range=30d", token), ctx({ id: "i.petrov" }));
-  const body = await mine.json();
-  assert.equal(mine.status, 200, JSON.stringify(body));
-  const bound = /\(actor_name IN \(\{ba0:String\}\) OR node IN \(\{bn0:String\}\)\)/;
-  const tl = lastTimeline(from)!;
-  assert.match(tl.sql, bound, "строки привязаны к субъекту и узлу инцидента");
-  assert.equal(tl.params.get("param_ba0"), "project_7_bot");
-  assert.equal(tl.params.get("param_bn0"), "runner-07");
-  assert.ok(tl.params.get("param_from")! >= "2026-09-12 04:01", `окно не раньше first_ts − 30 дней: ${tl.params.get("param_from")}`);
-  // Привязка и окно — на все части отчёта, не только таймлайн.
-  // Сводка и гистограмма читают строки субъекта (actorHourlyInput): начало окна — в
-  // точном часе (ri_from) или в часах свёртка/events (ri_rf, ri_uf — секунды/мс).
-  const windowStart = (p: URLSearchParams) => p.get("param_ri_from")
-    ?? chTs(p.get("param_ri_uf") ? Number(p.get("param_ri_uf")) : Number(p.get("param_ri_rf")) * 1000);
-  for (const marker of ["ARRAY JOIN [('class'", "GROUP BY h, section"]) {
-    const q = calls.slice(from).find((c) => c.sql.includes(marker))!;
-    assert.ok(q, marker);
-    assert.match(q.sql, bound, `${marker}: привязка строк`);
-    assert.ok(windowStart(q.params) >= "2026-09-12 04:01", `${marker}: окно области`);
-  }
-  assert.deepEqual(body.incidents.map((i: { id: string }) => i.id), ["INC-7"], "только свой инцидент и связанные (INC-8 того же субъекта — нет)");
-  const incQ = calls.slice(from).find((c) => c.sql.includes("FROM incidents_current WHERE ("))!;
-  assert.ok(/incident_id IN \(\{ids:Array\(String\)\}\)[\s\S]*ORDER BY created_at DESC LIMIT 200/.test(incQ.sql), "область — в SQL до LIMIT, иначе 200 чужих инцидентов вытеснят свой");
-  assert.equal(incQ.params.get("param_ids"), "['INC-7']", "свой инцидент (связанных у сессии в этом тесте нет)");
-  const apiInc = calls.find((c) => c.sql.includes("FROM incidents_current WHERE (") && !c.sql.includes("incident_id IN"));
-  assert.ok(apiInc, "без сессии разбора фильтра по инцидентам нет");
-  assert.equal(body.summary.incidents, 1);
-  assert.deepEqual(body.aliases.map((a: { kind: string; value: string }) => `${a.kind}=${a.value}`), ["login=project_7_bot", "login=project_7_bot"], "только алиасы, совпавшие с областью; ip 10.0.0.5 не отдаётся");
-  assert.ok(!tl.sql.includes("src_ip = "), "чужой алиас не участвует и в выборке");
-  assert.equal(body.person.note, "", "заметка скрыта");
-  assert.equal(body.person.team, "", "команда скрыта");
-  assert.equal(body.timeline.length, 2);
-  assert.ok(!("raw" in body.timeline[0]));
-  // Экспорт — выгрузка ПДн: токену сессии разбора закрыт, агенту хватает JSON в области инцидента.
-  const md = await reportRoute.GET!(bearer("/api/v1/actors/i.petrov/report", token), ctx({ id: "i.petrov" }));
-  assert.equal(md.status, 403);
-  assert.equal((await identitiesRoute.PUT!(bearer("/api/v1/identities", token, { method: "PUT", body: "{}" }))).status, 403, "сессия разбора не пишет identities");
 });
 
 test("PUT /api/v1/identities: токен API или admin; 422 с путём; upsert source=api; аудит", async () => {

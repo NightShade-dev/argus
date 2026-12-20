@@ -3,8 +3,8 @@ import "server-only";
 // Метрики слепой выборки (web/src/lib/shared/blind-metrics.ts). Только завершённые
 // инциденты: последняя закрывающая метка человека попадает в окно, и сейчас
 // инцидент closed / false_positive в incidents_current. Вердикт агента — вердикт
-// последней сессии разбора, начатой не позже этой метки (одна сессия — один вердикт,
-// как в карточке). Ответы DevOps (правила ops.*, без disposition) входят в число ответов
+// последней сессии разбора, начатой не позже этой метки (одна сессия — один вердикт;
+// agent_verdicts — накопленные вердикты прежнего разбора агентом). Ответы DevOps (правила ops.*, без disposition) входят в число ответов
 // и в долю ложных (статус false_positive), в согласие с агентом — нет. Запрос
 // уходит без настроек, даже без умолчания консоли (max_execution_time: null), и
 // исполним от argus_ro: его политики argus_ro_blind скрывают только незавершённые
@@ -13,8 +13,7 @@ import { ForbiddenError, requirePageSession, type Session } from "./auth";
 import { chQuery } from "./clickhouse";
 import { ROLE_RANK } from "./shared/incidents";
 import { chTs } from "./shared/log-query";
-import { AGENT_VERDICT_SESSION_ORDER } from "./shared/triage-verdict";
-import { AGREEMENT_WINDOWS, VERDICT_DISPOSITION, assembleAgreement, type AgreementSqlRow, type AgreementWindow } from "./shared/blind-metrics";
+import { AGENT_VERDICT_SESSION_ORDER, AGREEMENT_WINDOWS, VERDICT_DISPOSITION, assembleAgreement, type AgreementSqlRow, type AgreementWindow } from "./shared/blind-metrics";
 
 const VERDICTS = Object.keys(VERDICT_DISPOSITION).map((v) => `'${v}'`).join(", ");
 const DISPOSITIONS = Object.values(VERDICT_DISPOSITION).map((v) => `'${v}'`).join(", ");
@@ -40,7 +39,7 @@ export const AGREEMENT_SQL = `WITH
     WHERE incident_id IN (SELECT incident_id FROM closes) AND status IN ('closed', 'false_positive')
   ),
   sessions AS (
-    -- Вердикт сессии — как в карточке (agentVerdictsFor): самая ранняя строка сессии.
+    -- Вердикт сессии — самая ранняя строка сессии (одна сессия — один вердикт).
     -- Псевдонимы не совпадают с колонками, поэтому prefer_column_name_to_alias, которую
     -- профиль argus_ro передать не позволил бы, не нужна.
     SELECT incident_id AS session_incident, session_id AS session,
@@ -89,8 +88,7 @@ export async function requireAgreementAccess(): Promise<Session> {
   return session;
 }
 
-/** API: сессия консоли от аналитика и выше или bearer ARGUS_API_TOKEN. Сессия
- *  разбора и issuer — нет: агенту незачем знать, как часто с ним согласны люди. */
+/** API: сессия консоли от аналитика и выше или bearer ARGUS_API_TOKEN. */
 export function agreementApiForbidden(s: Session): Response | null {
   if (s.kind === "api-token") return null;
   if (s.kind === "console" && ROLE_RANK[s.role] >= ROLE_RANK.analyst) return null;

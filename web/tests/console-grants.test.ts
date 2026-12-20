@@ -4,7 +4,7 @@
 // ошибку прав на каждый INSERT — моки запросов в тестах этого не видят.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 const root = path.resolve(__dirname, "../..");
@@ -27,7 +27,17 @@ test("каждая таблица из INSERT INTO консоли есть в г
   const grants = consoleInsertGrants();
   const tables = new Set([...insertTables("web/src/lib/argus-queries.ts"), ...insertTables("web/src/lib/queries.ts"), ...insertTables("web/src/lib/actors.ts")]);
   assert.ok(tables.has("identity_aliases"), "разбор самого теста: INSERT INTO identity_aliases должен найтись");
-  assert.ok(tables.has("triage_verdicts"), "разбор самого теста: INSERT INTO triage_verdicts должен найтись");
   const missing = [...tables].filter((t) => !grants.has(t));
   assert.deepEqual(missing, [], `нет гранта INSERT для argus_console: ${missing.join(", ")}`);
+});
+
+test("лишних грантов INSERT у argus_console нет: каждой таблице соответствует INSERT INTO в консоли", () => {
+  const files = readdirSync(path.join(root, "web/src"), { recursive: true, encoding: "utf8" })
+    .filter((f) => /\.tsx?$/.test(f)).map((f) => path.join("web/src", f));
+  const tables = new Set(files.flatMap(insertTables));
+  const extra = [...consoleInsertGrants()].filter((t) => !tables.has(t));
+  assert.deepEqual(extra, [], `грант INSERT без записи из консоли: ${extra.join(", ")}`);
+  for (const t of ["agent_verdicts", "triage_verdicts", "triage_verdict_claims", "triage_verdict_claims_v2", "triage_session_revocations"]) {
+    assert.ok(!consoleInsertGrants().has(t), `${t}: разбор агентом удалён, INSERT консоли не нужен`);
+  }
 });

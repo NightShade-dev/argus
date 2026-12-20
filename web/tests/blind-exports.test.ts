@@ -1,12 +1,11 @@
-// Слепой разбор должен скрывать и копии вердикта: triage/verdicts сохраняет
-// Markdown в комментарии agent:*, а категорию/уверенность — в console_audit.
+// Слепой разбор должен скрывать и копии вердикта агента: прежний разбор агентом
+// (/api/triage/verdicts, удалён) сохранял Markdown в комментарии agent:*, а
+// категорию/уверенность — в console_audit. Такие записи остаются в базе.
 // Исполняются настоящие API routes и серверная страница; подменено хранилище.
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
 import { installNextMocks, loadAuth } from "./_next-mock";
 import { assertOpenAPIResponse } from "./_openapi-response";
-import { VERDICT_OK } from "./_verdict-fixture";
-import { agentCommentId, renderVerdictMarkdown, type VerdictDoc } from "../src/lib/shared/triage-verdict";
 import { isBlindIncident } from "../src/lib/blind";
 
 const auth = loadAuth();
@@ -17,10 +16,10 @@ const agent = "review-bot", session = "blind-review-session";
 const agentText = "BlindAgentDecisionMustStayHidden";
 const humanText = "HumanIndependentObservation";
 const engineText = "BlindEngineDecisionMustStayHidden";
-const markdown = renderVerdictMarkdown({ ...VERDICT_OK, incident_id: id, summary: agentText } as VerdictDoc, agent, session);
+const markdown = `**Вердикт агента: подтверждённая атака (true positive) · нужен человек**\n\n### Итог\n\n${agentText}`;
 let status = "in_progress";
 const incident = {
-  incident_id: id, created_at: ts, updated_at: ts, rule_id: VERDICT_OK.rule_id, rule_title: "Review fixture",
+  incident_id: id, created_at: ts, updated_at: ts, rule_id: "a41c-auth-001", rule_title: "Review fixture",
   level: "high", tags: ["attack.t1110"], owner: "sso:blind-review", note: "", actor_name: "fixture-bot",
   node: "fixture-node", sources: ["fixture"], event_count: 1, first_ts: ts, last_ts: ts, pii: 0,
   chain: [], enrichment: [], similar: [],
@@ -30,7 +29,7 @@ const engineVerdict = {
   evidence: [], first_action: "", actions: [], confidence: 0.9, shown: 1, tokens: 1, latency_ms: 1, error: "",
 };
 const comments = [
-  { comment_id: agentCommentId(session), incident_id: id, created_at: ts, author: `agent:${agent}`, body: markdown },
+  { comment_id: "fedcba98-7654-4321-8fed-cba987654321", incident_id: id, created_at: ts, author: `agent:${agent}`, body: markdown },
   { comment_id: "01234567-89ab-4cde-8fab-0123456789ab", incident_id: id, created_at: ts, author: "analyst", body: humanText },
 ];
 const actions = [
@@ -48,10 +47,6 @@ mocks.queries.incidentStateHistory = async () => status === "closed" ? [{
   ops_cause: "", ops_act_now: null, ops_urgency: null, ops_action: "", blind: true, labeled_by_human: true,
 }] : [];
 mocks.queries.chQuery = async (sql) => sql.includes("FROM console_audit") ? actions : [];
-mocks.queries.agentVerdictsFor = async () => [{
-  incident_id: id, session_id: session, agent, verdict: "true_positive", confidence: 0.9,
-  human_needed: 1, markdown, verdict_json: "{}", created_at: ts,
-}];
 
 /* eslint-disable @typescript-eslint/no-require-imports -- настоящие маршруты после установки Next/auth/storage mocks */
 type Route = { GET: (req: Request, ctx: { params: Promise<{ id: string }> }) => Promise<Response> };
@@ -79,7 +74,7 @@ test("blind JSON: комментарий агента не раскрывает 
   assert.ok(!JSON.stringify(body.comments).includes(agentText), "копия Markdown вердикта в agent:* тоже должна быть скрыта");
 });
 
-test("blind JSON: аудит triage.verdict не раскрывает категорию решения агента", async () => {
+test("blind JSON: старый аудит triage.verdict не раскрывает категорию решения агента", async () => {
   status = "in_progress";
   const response = await jsonRoute.GET(request(), ctx());
   assert.equal(response.status, 200);

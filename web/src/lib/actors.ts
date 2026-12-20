@@ -9,7 +9,6 @@ import { ClickHouseError, chCommand, chQuery as chQueryRaw, chQueryCached, safeQ
 import { actorHourlyInput, rollupCoverage } from "./actor-rollup";
 import { SEARCH_SETTINGS } from "./search";
 import { chTs, LOG_COLUMNS, toLogItem, type LogItem } from "./shared/log-query";
-import type { TriageBinding } from "./shared/triage";
 import { buildTrace, TRACE_BUCKET_SEC, TRACE_NETWORK_TOP, TRACE_ROWS_MAX, type ActorTrace, type TraceRow } from "./shared/actor-trace";
 import {
   activityPlan, activeHours, formEncodedBytes, recentFromMs, rollupLookup,
@@ -119,7 +118,7 @@ function q<T>(sql: string, params: Record<string, string | number>, scope: strin
   return scope ? chQueryCached<T>(sql, params, SEARCH_SETTINGS, { scope, ttlMs }) : chQuery<T>(sql, params);
 }
 
-/** Где кэшировать: область видимости смотрящего (роль консоли, сессия разбора). Без неё
+/** Где кэшировать: область видимости смотрящего (роль консоли). Без неё
  *  результаты не кэшируются — общий кэш включает только вызывающий, знающий, кто смотрит. */
 export type CacheOptions = { cacheScope?: string; /** TTL записи; без него — умолчание кэша. */ cacheTtlMs?: number };
 
@@ -460,13 +459,8 @@ export async function unboundSubjectsPage(range: ActorRange | Window, limit = 30
 type IncidentRaw = Omit<ActorIncident, "created_at"> & { created_s: string; actor_name: string; first_s: string };
 
 export type ReportOptions = {
-  /** Окно вместо окна периода (сессия разбора: не раньше first_ts − 30 дней). */
+  /** Окно вместо окна периода. */
   window?: Window;
-  /** Привязка строк сессии разбора — обязательный предикат всех частей отчёта
-   *  (сводки, источники, разделы, таймлайн), не только таймлайна. */
-  bind?: TriageBinding;
-  /** Сессия разбора видит только свой инцидент и связанные с ним. */
-  incidentIds?: string[];
   now?: number;
   /** false — не запрашивать выборки по разделам (sections — раскладка таймлайна,
    *  sections_skipped: true). По умолчанию — запрашивать (API, экспорт). */
@@ -481,18 +475,17 @@ const EMPTY_SUMMARY: SummaryAggregates = { classes: [], nodes: [], ips: [], sour
 const SUMMARY_LIMITS = { node: 50, ip: 50, source: 100 } as const;
 
 /** Строки событий субъекта за окно (форма actorHourlyInput) с точным предикатом по
- *  алиасам и, у сессии разбора, привязкой — общий источник сводки и гистограммы. */
+ *  алиасам — общий источник сводки и гистограммы. */
 export type SubjectRows = { sql: string; params: Record<string, string | number> };
 
-export async function subjectRows(aliases: Alias[], w: Window, bind?: TriageBinding): Promise<SubjectRows> {
+export async function subjectRows(aliases: Alias[], w: Window): Promise<SubjectRows> {
   const input = actorHourlyInput({
     window: w, boundaries: aliasBoundaries(aliases, w), coverFromMs: await rollupCoverage("events_actor_hourly"),
     lookup: rollupLookup(aliases), eventsFilter: aliasPrefilter(aliases),
   });
   const pred = aliasPredicate(aliases, w, "h_", "at");
   const params: Record<string, string | number> = { ...input.params, ...pred.params };
-  const bindSql = bind ? ` AND ${bindPredicate(bind, params)}` : "";
-  return { sql: `SELECT * FROM (${input.sql}) WHERE ${pred.sql}${bindSql}`, params };
+  return { sql: `SELECT * FROM (${input.sql}) WHERE ${pred.sql}`, params };
 }
 
 /**
@@ -544,19 +537,6 @@ export async function subjectHistogram(rows: SubjectRows, opts: CacheOptions = {
   return res.map((r) => ({ hourMs: Number(r.h) * 1000, section: r.section, n: Number(r.n) }));
 }
 
-function bindPredicate(bind: TriageBinding, params: Record<string, string | number>): string {
-  const parts: string[] = [];
-  if (bind.actors.length) {
-    bind.actors.forEach((a, i) => (params[`ba${i}`] = a));
-    parts.push(`actor_name IN (${bind.actors.map((_, i) => `{ba${i}:String}`).join(", ")})`);
-  }
-  if (bind.nodes.length) {
-    bind.nodes.forEach((n, i) => (params[`bn${i}`] = n));
-    parts.push(`node IN (${bind.nodes.map((_, i) => `{bn${i}:String}`).join(", ")})`);
-  }
-  return parts.length ? `(${parts.join(" OR ")})` : "0";
-}
-
 /**
  * Паспорт за период: сводка по классам источников, узлы, адреса, покрытие
  * источников, инциденты (actor_name ∈ субъектных алиасов, действовавших на
@@ -572,19 +552,11 @@ export async function actorReport(person: Person, aliases: Alias[], range: Actor
   // Предфильтр по индексу idx_actor_keys: без него каждая агрегация читала всё окно.
   const pf = aliasPrefilter(aliases);
   const params: Record<string, string | number> = { ...pred.params, ...pf.params, from: chTs(w.fromMs), to: chTs(w.toMs) };
-  const bind = opts.bind ? ` AND ${bindPredicate(opts.bind, params)}` : "";
-  const base = `ts >= parseDateTime64BestEffort({from:String}, 3, 'UTC') AND ts < parseDateTime64BestEffort({to:String}, 3, 'UTC') AND ${pf.sql} AND ${pred.sql}${bind}`;
+  const base = `ts >= parseDateTime64BestEffort({from:String}, 3, 'UTC') AND ts < parseDateTime64BestEffort({to:String}, 3, 'UTC') AND ${pf.sql} AND ${pred.sql}`;
 
   // Инциденты: actor_name инцидента среди субъектных алиасов (без удержанных) — для email/login без учёта регистра.
   const subject = activeAliases(aliases).filter((a) => ACTOR_KINDS.includes(a.kind));
   const incParams: Record<string, string | number> = { from: chTs(w.fromMs), to: chTs(w.toMs) };
-  // Сессия разбора: разрешённые инциденты отбираются в SQL до LIMIT — иначе 200
-  // других инцидентов субъекта вытеснили бы свой. Array(String) параметром.
-  let incScope = "";
-  if (opts.incidentIds) {
-    incParams.ids = `[${opts.incidentIds.map((id) => `'${id.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`).join(",")}]`;
-    incScope = " AND incident_id IN ({ids:Array(String)})";
-  }
   const incParts: string[] = [];
   for (const [kinds, expr] of [[subject.filter((a) => LOWERCASE_KINDS.includes(a.kind)), aliasColumnExpr("login", "actor_name")], [subject.filter((a) => !LOWERCASE_KINDS.includes(a.kind)), "actor_name"]] as const) {
     if (!kinds.length) continue;
@@ -596,7 +568,7 @@ export async function actorReport(person: Person, aliases: Alias[], range: Actor
   // Сводка и гистограмма — по строкам субъекта (свёрток по часам). Гистограмма сужает
   // окно сырых выборок до часов, где набираются последние limit событий: ORDER BY ts DESC
   // LIMIT по всему окну читал все гранулы субъекта за период. Не прочиталась — всё окно.
-  const rowsP = subjectRows(aliases, w, opts.bind);
+  const rowsP = subjectRows(aliases, w);
   const histP = safeQuery(async () => subjectHistogram(await rowsP, opts));
   const narrow = async (section?: string) => {
     const hist = await histP;
@@ -617,7 +589,7 @@ export async function actorReport(person: Person, aliases: Alias[], range: Actor
     // Алиасы created_s/first_s: одноимённый алиас затенял бы колонку в WHERE (String против DateTime).
     safeQuery(() => incParts.length === 0 ? Promise.resolve([]) : chQuery<IncidentRaw>(
       `SELECT incident_id AS id, level, status, rule_id, rule_title, toString(created_at) AS created_s, actor_name, toString(first_ts) AS first_s
-       FROM incidents_current WHERE (${incParts.join(" OR ")})${incScope}
+       FROM incidents_current WHERE (${incParts.join(" OR ")})
          AND created_at >= parseDateTimeBestEffort({from:String}) AND created_at < parseDateTimeBestEffort({to:String})
        ORDER BY created_at DESC LIMIT 200`, incParams)),
     safeQuery(async () => recent(base, await narrow())),
@@ -634,9 +606,7 @@ export async function actorReport(person: Person, aliases: Alias[], range: Actor
   if (!summary.ok) missing.push("сводка по классам", "узлы", "адреса", "источники");
   const { classes: byClass, nodes: nodeStats, ips: ipStats, sources: coverage } = summary.ok ? summary.data : EMPTY_SUMMARY;
   // Инцидент — субъекта, только если алиас действовал на first_ts инцидента.
-  const allowed = opts.incidentIds ? new Set(opts.incidentIds) : null;
   const incidents: ActorIncident[] = take(incRows, "инциденты", [] as IncidentRaw[])
-    .filter((i) => !allowed || allowed.has(i.id))
     .filter((i) => subject.some((a) => aliasMatches(a, i.actor_name) && aliasActiveAt(a, Date.parse(i.first_s.replace(" ", "T") + "Z"))))
     .map(({ id, level, status, rule_id, rule_title, created_s }) => ({ id, level, status, rule_id, rule_title, created_at: created_s }));
   const timeline: LogItem[] = take(tl, "таймлайн", [] as Record<string, unknown>[]).map(toLogItem);

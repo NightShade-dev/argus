@@ -6,7 +6,7 @@ import { parseRawRef } from "@/lib/shared/journal";
 // Сырое событие одной строки журнала: лента консоли получает строки в кратком
 // виде (без raw) и догружает текст при раскрытии строки. Ключ — поля строки
 // time, received (UTC) и id из ленты или tail. Доступ: как у tail (сессия консоли
-// или bearer, сессиям разбора закрыт), лимит — свой (API_RATE.raw).
+// или bearer), лимит — свой (API_RATE.raw).
 export async function GET(req: Request): Promise<Response> {
   const guard = await apiGuard(req, "raw"); // свой лимит: раскрытия не делят бакет с опросом tail
   if (guard.response) return guard.response;

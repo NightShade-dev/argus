@@ -6,7 +6,6 @@
 // до чтения данных. Нужен ARGUS_TEST_CLICKHOUSE_URL (в CI — сервис clickhouse у job web).
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { serializeLiveFile, applyAllMigrations, ch, liveSkip as skip } from "./_ch-live";
 import { parseJournalParams, parseTailCursor } from "../src/lib/shared/journal";
 import { SILENCE_MIN_SEC } from "../src/lib/shared/source-health";
@@ -97,23 +96,17 @@ test("чтение: запросы инцидентов, журнала, ста�
   const lic = await a.licenseStats();
   assert.ok(lic.peak_eps_30d >= 1, `пик EPS по heartbeat: ${lic.peak_eps_30d}`);
   assert.ok(lic.sources >= 3);
-  await a.triageRevocations(); await a.triageVerdictClaim("INC-0"); await a.triageVerdictWinner("INC-0"); await a.triageVerdictEpoch("INC-0");
-  await a.agentVerdictsFor("INC-0"); await a.agentVerdictBySession("INC-0", "s");
 });
 
-test("запись: аудит, исключения, комментарии, отзыв сессии — вставка и обратное чтение", { skip }, async () => {
+test("запись: аудит, исключения, комментарии — вставка и обратное чтение", { skip }, async () => {
   const a = q();
   await a.audit(`user-${RUN}`, "test.audit", "target", "живой ClickHouse", { strict: true });
   assert.ok((await a.auditTail(50)).some((r) => r.user === `user-${RUN}`), "аудит читается обратно");
   await a.addException({ rule_id: `r-${RUN}`, field: "src_ip", value: "10.0.0.1", reason: "тест", incident_id: `INC-${RUN}`, created_by: "admin" });
   assert.ok((await a.listExceptions()).some((x) => x.rule_id === `r-${RUN}`));
   await a.deactivateException(`r-${RUN}`, "src_ip", "10.0.0.1", "admin");
-  const commentId = randomUUID();
-  await a.addIncidentComment(`INC-${RUN}`, "admin", "комментарий", { commentId });
-  assert.equal(await a.incidentCommentExists(`INC-${RUN}`, commentId), true);
+  await a.addIncidentComment(`INC-${RUN}`, "admin", "комментарий");
   assert.equal((await a.incidentComments(`INC-${RUN}`)).length, 1);
-  await a.saveTriageRevocation(`s-${RUN}`, `INC-${RUN}`, new Date(Date.now() + 600_000).toISOString().slice(0, 19).replace("T", " "));
-  assert.ok((await a.triageRevocations()).has(`s-${RUN}`));
 });
 
 test("исключения в одну секунду: последняя запись определяет активность и автора", { skip }, async () => {
@@ -156,8 +149,6 @@ test("журнал и поиск: лента, live-tail с курсором, п�
     const r = await s.search({ index, q: RUN, range: "24h", page: 1, facets: true });
     assert.equal(r.error, null, `${index}: ${r.error}`);
   }
-  const bound = await s.search({ index: "events", q: "", range: "24h", page: 1, facets: false, bind: { actors: [`actor-${RUN}`], nodes: [] } });
-  assert.equal(bound.error, null); assert.ok(bound.total >= 1800, `строки субъекта за сутки: ${bound.total}`);
   const exp = await s.searchExport({ index: "events", q: RUN, range: "24h", page: 1 }, 10, false);
   assert.equal(exp.error, null); assert.equal(exp.rows.length, 10);
 });

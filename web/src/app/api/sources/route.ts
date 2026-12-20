@@ -3,8 +3,7 @@ import { sourcesHealthReport } from "@/lib/argus-queries";
 
 // GET /api/sources — живость источников: события за час, EPS, последний heartbeat.
 export async function GET(req: Request): Promise<Response> {
-  // Живость источников не раскрывает инциденты — доступна и сессии разбора.
-  const g = await apiGuard(req, "default", { triage: true });
+  const g = await apiGuard(req, "default");
   if (g.response) return g.response;
   try {
     // omitted — замолчавших источников сверх предела (самые давние), в sources не вошли.

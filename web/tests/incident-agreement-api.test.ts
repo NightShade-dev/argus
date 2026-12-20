@@ -69,12 +69,9 @@ test("agreement API: токен API — 200; неизвестное окно —
   assert.deepEqual(await assertOpenAPIResponse("/api/incidents/agreement", down), { error: "хранилище недоступно" });
 });
 
-test("agreement API: сессия разбора и issuer не допущены даже после apiGuard", () => {
+test("agreement API: viewer консоли не допущен, analyst и API-токен — да", () => {
   const base = { user: "x", role: "admin" as const, sso: false, mustChangePassword: false };
-  for (const kind of ["triage-session", "issuer"] as const) {
-    const res = agreementApiForbidden({ ...base, kind } as Session);
-    assert.equal(res?.status, 403, kind);
-  }
+  assert.equal(agreementApiForbidden({ ...base, kind: "console", role: "viewer" } as Session)?.status, 403);
   assert.equal(agreementApiForbidden({ ...base, kind: "console", role: "analyst" } as Session), null);
   assert.equal(agreementApiForbidden({ ...base, kind: "api-token" } as Session), null);
 });

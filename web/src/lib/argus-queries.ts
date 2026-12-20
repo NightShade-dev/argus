@@ -29,7 +29,6 @@ import { isIncidentStatus, type IncidentStatus } from "./shared/incidents";
 import type { ClosureLabel } from "./shared/closure-label";
 import { SOURCES_SHOWN, type IncidentGrouping, type RequestSourceScope, type ScopeColumn } from "./shared/incident-sources";
 import { addrSQL, blockState, GROUP_ROWS_PAGE, GROUPS_PAGE, isSubnetKey, levelOfRank, SCAN_GROUP_RULES, subnetSQL, type BlockRow, type BlockState } from "./shared/scan-groups";
-import { AGENT_VERDICT_SESSION_ORDER } from "./shared/triage-verdict";
 import { INCIDENT_LEVELS, numConditions, ordinalConditions, timeCondition, toChParam, type NumRange, type TimeFilter } from "./shared/filters";
 import type { IncidentRanges } from "./shared/page-filters";
 import { incidentIpSql } from "./shared/ip-profile";
@@ -401,29 +400,16 @@ export async function incidentComments(id: string, limit = 200): Promise<Inciden
   return rows.reverse();
 }
 
-/** Комментарий с заданным comment_id (идемпотентная запись агента) или с новым UUID. */
-export async function addIncidentComment(id: string, author: string, body: string, opts: { commentId?: string } = {}): Promise<void> {
+/** Комментарий с новым UUID. */
+export async function addIncidentComment(id: string, author: string, body: string): Promise<void> {
   // JSONEachRow экранирует переводы строк Markdown: String query-параметр
   // ClickHouse отклоняет сырые многострочные значения.
   const row = {
-    comment_id: opts.commentId ?? crypto.randomUUID(), incident_id: id,
+    comment_id: crypto.randomUUID(), incident_id: id,
     created_at: new Date().toISOString().replace("T", " ").replace("Z", ""),
     author, body,
   };
-  // Токен дедупликации — страховка от двойной вставки при повторе с тем же
-  // comment_id (действует, если у таблицы включено окно дедупликации); дубли
-  // по comment_id в любом случае схлопываются при чтении (incidentComments).
-  const settings: Record<string, string | number> = opts.commentId ? { insert_deduplicate: 1, insert_deduplication_token: `comment:${opts.commentId}` } : {};
-  await chCommand(`INSERT INTO incident_comments FORMAT JSONEachRow\n${JSON.stringify(row)}`, {}, settings);
-}
-
-/** Есть ли комментарий с таким comment_id у инцидента (повтор записи агента). */
-export async function incidentCommentExists(id: string, commentId: string): Promise<boolean> {
-  const rows = await chQuery<{ c: string | number }>(
-    `SELECT count() AS c FROM incident_comments WHERE incident_id = {id:String} AND comment_id = {cid:UUID}`,
-    { id, cid: commentId },
-  );
-  return Number(rows[0]?.c ?? 0) > 0;
+  await chCommand(`INSERT INTO incident_comments FORMAT JSONEachRow\n${JSON.stringify(row)}`);
 }
 
 
@@ -1036,195 +1022,6 @@ export async function audit(user: string, action: string, target: string, detail
     console.error("audit:", err instanceof Error ? err.message : err);
     if (opts.strict) throw new Error("журнал действий недоступен — действие отменено");
   }
-}
-
-/* ===== Отзыв сессий разбора (triage-session) ===== */
-
-/** Записать отзыв: без записи сессию не отзываем — иначе после рестарта
- *  консоли токен снова действовал бы. */
-export async function saveTriageRevocation(sessionId: string, incidentId: string, expiresAt: string): Promise<void> {
-  await chCommand(
-    `INSERT INTO triage_session_revocations (session_id, incident_id, expires_at)
-     SELECT {sid:String}, {inc:String}, parseDateTimeBestEffort({exp:String})`,
-    { sid: sessionId, inc: incidentId, exp: expiresAt },
-  );
-}
-
-/* ===== Отметки вердиктов разбора и вердикты агента ===== */
-
-// Победитель определяется не порядком видимости строк и не now64(3), а
-// дедупликацией вставки ClickHouse: claim по (incident_id, epoch) пишется с
-// insert_deduplication_token, и сервер при добавлении куска проверяет токен под
-// блокировкой таблицы — вторая вставка с тем же токеном молча отбрасывается.
-// Это атомарное «создать, если нет» между любыми процессами; победитель
-// неизменяем. epoch — поколение инцидента: число строк reopened в журнале
-// (не время: now64(3) бывает равным у двух снятий или меньшим после отката
-// часов, а счётчик строк только растёт — журнал без TTL и удалений). После
-// снятия отметки человеком токен новый, claim возможен снова.
-
-export type TriageVerdictState = "reopened";
-
-/** Снимаем только показанную оператору отметку. Повторно проверяем владельца
- *  и поколение при записи. Одновременные вставки одной эпохи разделяют токен,
- *  но только победитель увидит в журнале свой идентификатор запроса. */
-export async function saveTriageVerdict(input: { incidentId: string; state: TriageVerdictState; sessionId: string; epoch: number; actor: string }): Promise<boolean> {
-  // Без окна MergeTree молча игнорирует токен. Не снимаем отметку, если
-  // миграция 0042 ещё не применена или окно отключили вручную.
-  const [table] = await chQuery<{ engine_full: string }>(
-    `SELECT engine_full FROM system.tables WHERE database = currentDatabase() AND name = 'triage_verdicts'`,
-  );
-  if (!table || !/\bnon_replicated_deduplication_window\s*=\s*[1-9]\d*\b/.test(table.engine_full)) {
-    throw new Error("не настроена дедупликация снятий отметок разбора (миграция 0042)");
-  }
-  const request = crypto.randomUUID();
-  const { incidentId: inc, sessionId: sid, epoch, state, actor } = input;
-  await chCommand(
-    `INSERT INTO triage_verdicts (incident_id, state, session_id, actor, updated_at, reopen_request_id)
-     SELECT {inc:String}, {state:String}, {sid:String}, {actor:String}, now64(3), {request:String}
-     FROM triage_verdict_claims_v2 AS c
-     WHERE c.incident_id = {inc:String} AND c.epoch = {epoch:Int64}
-       AND c.epoch = (SELECT toInt64(count()) FROM triage_verdicts WHERE incident_id = {inc:String} AND state = 'reopened')
-     GROUP BY c.incident_id, c.epoch
-     HAVING argMin(c.session_id, (c.claimed_at, c.session_id)) = {sid:String}`,
-    { inc, state, sid, actor, request, epoch },
-    { async_insert: 0, insert_deduplicate: 1, insert_deduplication_token: `triage-reopen:${inc}:${epoch}` },
-  );
-  const rows = await chQuery(
-    `SELECT 1 FROM triage_verdicts WHERE incident_id = {inc:String} AND state = 'reopened'
-       AND session_id = {sid:String} AND reopen_request_id = {request:String} LIMIT 1`,
-    { inc, sid, request },
-  );
-  return rows.length === 1;
-}
-
-/** Поколение инцидента: число reopened в журнале (0 — снятий не было). */
-export async function triageVerdictEpoch(incidentId: string): Promise<number> {
-  const rows = await chQuery<{ e: string | number }>(
-    `SELECT count() AS e FROM triage_verdicts WHERE incident_id = {inc:String} AND state = 'reopened'`,
-    { inc: incidentId },
-  );
-  return Number(rows[0]?.e ?? 0);
-}
-
-async function claimOwner(incidentId: string, epoch: number): Promise<string | null> {
-  const rows = await chQuery<{ session_id: string }>(
-    `SELECT session_id FROM triage_verdict_claims_v2 WHERE incident_id = {inc:String} AND epoch = {epoch:Int64}
-     ORDER BY claimed_at, session_id LIMIT 1`,
-    { inc: incidentId, epoch },
-  );
-  return rows[0]?.session_id ?? null;
-}
-
-/** Сессия, владеющая отметкой текущей эпохи инцидента (null — отметки нет). */
-export async function triageVerdictWinner(incidentId: string): Promise<string | null> {
-  return claimOwner(incidentId, await triageVerdictEpoch(incidentId));
-}
-
-/** Атомарно занять отметку вердикта инцидента и вернуть сессию-победителя (свою
- *  или чужую). Вставка с тем же токеном отбрасывается сервером, поэтому после её
- *  возврата кусок победителя уже виден, и чтение отдаёт одного и того же
- *  победителя всем участникам гонки. Бросает ошибку, если за время claim человек
- *  снял отметку (reopened): вызывающий повторяет запрос. */
-export async function claimTriageVerdict(input: { incidentId: string; sessionId: string; actor: string }): Promise<string> {
-  const epoch = await triageVerdictEpoch(input.incidentId);
-  const existing = await claimOwner(input.incidentId, epoch);
-  if (existing !== null) return existing;
-  await chCommand(
-    `INSERT INTO triage_verdict_claims_v2 (incident_id, epoch, session_id, actor, claimed_at)
-     VALUES ({inc:String}, {epoch:Int64}, {sid:String}, {actor:String}, now64(3))`,
-    { inc: input.incidentId, epoch, sid: input.sessionId, actor: input.actor },
-    { insert_deduplicate: 1, insert_deduplication_token: `triage-claim:${input.incidentId}:${epoch}` },
-  );
-  const winner = await claimOwner(input.incidentId, epoch);
-  if (winner === null) throw new Error("отметка записана, но не читается");
-  if ((await triageVerdictEpoch(input.incidentId)) !== epoch) throw new Error("отметка снята во время записи");
-  return winner;
-}
-
-export type TriageClaim = { epoch: number; incident_id: string; session_id: string; claimed_at: string };
-
-/** Действующая отметка инцидента (claim текущей эпохи) или null. */
-export async function triageVerdictClaim(incidentId: string): Promise<TriageClaim | null> {
-  const rows = await chQuery<Omit<TriageClaim, "epoch"> & { epoch: string | number }>(
-    `SELECT c.epoch AS epoch, c.incident_id AS incident_id, argMin(c.session_id, (c.claimed_at, c.session_id)) AS session_id,
-            toString(min(c.claimed_at)) AS claimed_at
-     FROM triage_verdict_claims_v2 AS c
-     WHERE c.incident_id = {inc:String}
-       AND c.epoch = (SELECT toInt64(count()) FROM triage_verdicts WHERE incident_id = {inc:String} AND state = 'reopened')
-     GROUP BY c.incident_id, c.epoch`,
-    { inc: incidentId },
-  );
-  return rows[0] ? { ...rows[0], epoch: Number(rows[0].epoch) } : null;
-}
-
-export type AgentVerdictRow = {
-  incident_id: string;
-  session_id: string;
-  agent: string;
-  created_at: string;
-  verdict: string;
-  confidence: number;
-  human_needed: number;
-  verdict_json: string;
-  markdown: string;
-};
-
-/** Записать вердикт агента (документ и Markdown). JSONEachRow: String-параметр
- *  ClickHouse не принимает сырые переводы строк Markdown. */
-export async function saveAgentVerdict(row: Omit<AgentVerdictRow, "created_at">): Promise<void> {
-  const created_at = new Date().toISOString().replace("T", " ").replace("Z", "");
-  // Одна сессия — один вердикт: токен дедупликации по session_id (если у таблицы
-  // включено окно дедупликации), а при чтении всегда берётся самая ранняя строка сессии.
-  await chCommand(`INSERT INTO agent_verdicts FORMAT JSONEachRow\n${JSON.stringify({ ...row, created_at })}`, {}, { insert_deduplicate: 1, insert_deduplication_token: `agent-verdict:${row.incident_id}:${row.session_id}` });
-}
-
-/** Одна строка на сессию — самая ранняя, при равном времени — по документу:
- *  параллельные записи одной сессии читают одного и того же победителя. */
-// ClickHouse подставляет псевдонимы SELECT вместо одноимённых колонок во всём запросе:
-// `argMin(verdict_json, (created_at, verdict_json)) AS verdict_json` превращается в агрегат
-// внутри агрегата (ILLEGAL_AGGREGATION, замечено на стенде). Поэтому запросы идут с
-// prefer_column_name_to_alias = 1, а агрегат по created_at назван first_created.
-const AGENT_VERDICT_COLS = `incident_id, session_id, argMin(agent, ${AGENT_VERDICT_SESSION_ORDER}) AS agent, toString(min(created_at)) AS first_created,
-  argMin(verdict, ${AGENT_VERDICT_SESSION_ORDER}) AS verdict, argMin(confidence, ${AGENT_VERDICT_SESSION_ORDER}) AS confidence, argMin(human_needed, ${AGENT_VERDICT_SESSION_ORDER}) AS human_needed,
-  argMin(verdict_json, ${AGENT_VERDICT_SESSION_ORDER}) AS verdict_json, argMin(markdown, ${AGENT_VERDICT_SESSION_ORDER}) AS markdown`;
-
-const AGENT_VERDICT_SETTINGS = { prefer_column_name_to_alias: 1 };
-
-/** Вердикты агентов по инциденту, новые первыми. */
-export async function agentVerdictsFor(incidentId: string, limit = 20): Promise<AgentVerdictRow[]> {
-  const rows = await chQuery<AgentVerdictRow>(
-    `SELECT ${AGENT_VERDICT_COLS} FROM agent_verdicts WHERE incident_id = {inc:String}
-     GROUP BY incident_id, session_id ORDER BY first_created DESC LIMIT {limit:UInt32}`,
-    { inc: incidentId, limit: clampInt(limit, 1, 200, 20) },
-    AGENT_VERDICT_SETTINGS,
-  );
-  return rows.map(agentVerdictRow);
-}
-
-/** Вердикт сессии разбора, если она его уже записала (одна сессия — один вердикт). */
-export async function agentVerdictBySession(incidentId: string, sessionId: string): Promise<AgentVerdictRow | null> {
-  const rows = await chQuery<AgentVerdictRow>(
-    `SELECT ${AGENT_VERDICT_COLS} FROM agent_verdicts WHERE incident_id = {inc:String} AND session_id = {sid:String}
-     GROUP BY incident_id, session_id LIMIT 1`,
-    { inc: incidentId, sid: sessionId },
-    AGENT_VERDICT_SETTINGS,
-  );
-  return rows[0] ? agentVerdictRow(rows[0]) : null;
-}
-
-/** Строка ClickHouse → AgentVerdictRow: first_created → created_at, числа — числами. */
-function agentVerdictRow(r: AgentVerdictRow & { first_created?: string }): AgentVerdictRow {
-  const { first_created, ...rest } = r;
-  return { ...rest, created_at: first_created ?? r.created_at, confidence: Number(r.confidence), human_needed: Number(r.human_needed) };
-}
-
-/** Ещё не истёкшие отзывы: jti → срок токена (мс). */
-export async function triageRevocations(): Promise<Map<string, number>> {
-  const rows = await chQuery<{ session_id: string; exp: string | number }>(
-    `SELECT session_id, toUnixTimestamp(max(expires_at)) AS exp FROM triage_session_revocations
-     WHERE expires_at > now() GROUP BY session_id`,
-  );
-  return new Map(rows.map((r) => [r.session_id, Number(r.exp) * 1000]));
 }
 
 export type AuditRow = { ts: string; user: string; action: string; target: string; detail: string };

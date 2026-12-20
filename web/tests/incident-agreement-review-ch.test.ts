@@ -21,7 +21,6 @@ serializeLiveFile({
 
 /* eslint-disable @typescript-eslint/no-require-imports -- _ch-live задаёт env до загрузки запросов */
 const metrics = () => require("../src/lib/blind-metrics") as typeof import("../src/lib/blind-metrics");
-const queries = () => require("../src/lib/argus-queries") as typeof import("../src/lib/argus-queries");
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 const run = randomBytes(6).toString("hex");
@@ -66,7 +65,7 @@ async function state(id: string, revision: number, at: number, status: string, d
 async function verdict(id: string, session: string, at: number, value: string): Promise<void> {
   // Сырые дубли допустимы схемой MergeTree. INSERT без idempotency token
   // моделирует уже существующую историю / повторную загрузку. Читатели обязаны
-  // соблюдать тот же контракт «первая строка сессии», что agentVerdictsFor.
+  // соблюдать контракт «первая строка сессии» (AGENT_VERDICT_SESSION_ORDER).
   const row = {
     incident_id: id, session_id: session, agent: "review-fixture", created_at: chTs(at),
     verdict: value, confidence: 0.9, human_needed: 0,
@@ -84,12 +83,6 @@ test("agreement: поздний дубль старой сессии не зам
   await verdict(id, newer, now - 3 * DAY, "false_positive");
   await verdict(id, older, now - 2 * DAY, "true_positive");
   await state(id, 1, now - DAY, "closed", "malicious");
-
-  const canonical = await queries().agentVerdictsFor(id);
-  assert.equal(canonical.length, 2, "контроль: два вердикта сессий, а не три сырые строки");
-  assert.equal(canonical[0].session_id, newer);
-  assert.equal(canonical[0].verdict, "false_positive");
-  assert.equal((await queries().agentVerdictBySession(id, older))?.created_at, chTs(now - 5 * DAY));
 
   const result = await metrics().agreementMetrics("7d", now);
   const row = result.rules.find((r) => r.rule_id === ruleId);

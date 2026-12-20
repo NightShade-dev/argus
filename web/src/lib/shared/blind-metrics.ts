@@ -13,7 +13,13 @@ export function parseAgreementWindow(raw: string | null | undefined): AgreementW
   return Object.hasOwn(AGREEMENT_WINDOWS, raw) ? (raw as AgreementWindow) : null;
 }
 
-/** Категория вердикта агента (argus-triage/v3) → ответ человека (миграция 0033).
+/** Одна строка на сессию разбора в agent_verdicts — самая ранняя, при равном
+ *  времени — по документу. Таблица — наследие прежнего разбора агентом
+ *  (/api/triage/*, удалён): новые вердикты не пишутся, метрики согласия
+ *  считаются по накопленным. */
+export const AGENT_VERDICT_SESSION_ORDER = "(created_at, verdict_json)";
+
+/** Категория вердикта агента (схема argus-triage/v3) → ответ человека (миграция 0033).
  *  undetermined и неизвестные значения ни с чем не сравниваются. */
 export const VERDICT_DISPOSITION = {
   true_positive: "malicious",

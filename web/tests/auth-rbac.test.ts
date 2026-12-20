@@ -79,7 +79,6 @@ test("матрица incident-actions × роли: viewer — отказ, analys
     { name: "unblockIpForm", run: () => incidents.unblockIpFormAction(formData({ ip: "203.0.113.7", reason: "тест" })) },
     { name: "reanalyze", run: () => incidents.reanalyzeAction({ error: null }, formData({ incident_id: "INC-1" })) },
     { name: "removeException", run: () => incidents.removeExceptionAction(formData({ rule_id: "r1", field: "node", value: "x" })) },
-    { name: "reopenTriage", run: () => incidents.reopenTriageAction({ error: null }, formData({ incident_id: "INC-1" })) },
   ];
   for (const user of ["viewer1", "analyst1", "admin"]) {
     await login(user);

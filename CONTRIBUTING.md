@@ -43,9 +43,9 @@ make check
 make lint
 ```
 
-Для консоли: `cd web && npm test && npm run lint && npm run typecheck`; тест живого
-ClickHouse (`tests/triage-claim-ch.test.ts`) выполняется при заданном
-`ARGUS_TEST_CLICKHOUSE_URL`, иначе пропускается. Для конкретного Go-модуля:
+Для консоли: `cd web && npm test && npm run lint && npm run typecheck`; тесты живого
+ClickHouse (`tests/*-ch.test.ts`) выполняются при заданном
+`ARGUS_TEST_CLICKHOUSE_URL`, иначе пропускаются. Для конкретного Go-модуля:
 `cd collector && go test ./...` (аналогично `engine`, `policyd`, `mcp`, `triage`).
 Правила — `./scripts/argus rules test`. На живом стенде (`make up-dev && make demo`) —
 `./scripts/api-smoke.sh`: контракты API консоли для агентов. CI дополнительно

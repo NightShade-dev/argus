@@ -15,8 +15,7 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { generateTotpSecret, verifyTotp } from "./totp";
 import { safeNextPath } from "./shared/next-path";
-import { audit, saveTriageRevocation, triageRevocations } from "./argus-queries";
-import { isEntityKind, TRIAGE_ENTITIES_MAX, TRIAGE_ENTITY_MAX_LEN, TRIAGE_RELATIONS, TRIAGE_SESSION_REQUESTS, TRIAGE_TTL_MAX_SEC, type TriageBinding, type TriageEntity, type TriageRelation, type TriageScope } from "./shared/triage";
+import { audit } from "./argus-queries";
 
 const AUTH_FILE = path.resolve(/*turbopackIgnore: true*/ process.env.AUTH_FILE ?? "./.auth.json");
 /** Стартовый пароль admin: файл 0600 рядом с auth.json, удаляется при первой смене. */
@@ -588,115 +587,6 @@ async function totpChallengeKey(): Promise<Uint8Array> {
   return crypto.createHmac("sha256", state.sessionSecret).update("login-totp-challenge").digest();
 }
 
-/** Отдельный ключ: токен triage-session нельзя принять за JWT сессии консоли и наоборот. */
-async function triageKey(): Promise<Uint8Array> {
-  const state = await getAuthState();
-  return crypto.createHmac("sha256", state.sessionSecret).update("triage-session").digest();
-}
-
-const TRIAGE_TYP = "triage-session";
-const TRIAGE_AUD = "argus-triage";
-
-/** Выпуск токена triage-session. Область считает вызывающий (lib/triage-queries),
- *  здесь — только подпись и потолки. */
-export async function signTriageToken(input: {
-  incidentId: string; related: Record<string, TriageRelation>; entities: TriageEntity[]; bind: TriageBinding; searchFrom: string; ttlSec: number;
-}): Promise<{ token: string; scope: TriageScope }> {
-  const ttl = Math.min(TRIAGE_TTL_MAX_SEC, Math.max(60, Math.floor(input.ttlSec) || TRIAGE_TTL_MAX_SEC));
-  const sessionId = crypto.randomUUID();
-  const exp = Math.floor(Date.now() / 1000) + ttl;
-  const seen = new Set<string>();
-  const entities: TriageEntity[] = [];
-  for (const e of input.entities) {
-    const value = e.value.trim();
-    const key = `${e.kind}\u0000${value}`; // регистр значим, как в SQL
-    if (!isEntityKind(e.kind) || !value || value.length > TRIAGE_ENTITY_MAX_LEN || seen.has(key)) continue;
-    seen.add(key);
-    entities.push({ kind: e.kind, value, ...(e.weak && { weak: true }) });
-    if (entities.length >= TRIAGE_ENTITIES_MAX) break;
-  }
-  // Сущность в токене — [вид, значение] или [вид, значение, 1] (частая, только
-  // в паре): якорем она служит только в полях своего вида (fieldEntityKind).
-  // bd — привязка строк поиска (обязательный предикат, search.ts).
-  const bind: TriageBinding = { actors: input.bind.actors.filter(Boolean), nodes: input.bind.nodes.filter(Boolean) };
-  const token = await new SignJWT({ typ: TRIAGE_TYP, rel: input.related, ent: entities.map((e) => (e.weak ? [e.kind, e.value, 1] : [e.kind, e.value])), bd: bind, sf: input.searchFrom })
-    .setProtectedHeader({ alg: "HS256" })
-    .setSubject(input.incidentId)
-    .setAudience(TRIAGE_AUD)
-    .setJti(sessionId)
-    .setIssuedAt()
-    .setExpirationTime(exp)
-    .sign(await triageKey());
-  return { token, scope: { sessionId, incidentId: input.incidentId, related: input.related, entities, bind, searchFrom: input.searchFrom, expiresAt: new Date(exp * 1000).toISOString() } };
-}
-
-/** Отозванные сессии разбора (jti → срок токена, мс). Источник правды —
- *  argus.triage_session_revocations: список читается один раз на процесс и
- *  дальше ведётся в памяти, отзыв пишется в базу до того, как вступить в
- *  силу. Пока список не прочитан (ClickHouse недоступен), токены разбора не
- *  принимаются: отказ безопаснее, чем пропустить отозванный. */
-let revokedTriage: Map<string, number> | null = null;
-let revokedLoading: Promise<Map<string, number> | null> | null = null;
-
-async function revokedSessions(): Promise<Map<string, number> | null> {
-  if (revokedTriage) return revokedTriage;
-  revokedLoading ??= triageRevocations()
-    .then((m) => (revokedTriage = m))
-    .catch((err) => {
-      console.error("triage revocations:", err instanceof Error ? err.message : err);
-      return null;
-    })
-    .finally(() => (revokedLoading = null));
-  return revokedLoading;
-}
-
-/** Сбросить состояние сессий разбора в памяти — как после рестарта процесса (тесты). */
-export function forgetTriageMemory(): void {
-  revokedTriage = null;
-  revokedLoading = null;
-  triageUsage.clear();
-}
-
-export async function revokeTriageSession(scope: TriageScope): Promise<void> {
-  await saveTriageRevocation(scope.sessionId, scope.incidentId, scope.expiresAt);
-  (await revokedSessions())?.set(scope.sessionId, Date.parse(scope.expiresAt));
-  triageUsage.delete(scope.sessionId);
-}
-
-export async function verifyTriageToken(token: string, now = Date.now()): Promise<TriageScope | null> {
-  try {
-    const { payload } = await jwtVerify(token, await triageKey(), { audience: TRIAGE_AUD, algorithms: ["HS256"] });
-    const incidentId = String(payload.sub ?? "");
-    const sessionId = String(payload.jti ?? "");
-    if (payload.typ !== TRIAGE_TYP || !/^INC-\d{1,9}$/.test(incidentId) || !sessionId || !payload.exp) return null;
-    // Срок — не больше часа от выпуска, даже если ключ подписал больший.
-    if (!payload.iat || payload.exp - payload.iat > TRIAGE_TTL_MAX_SEC) return null;
-    const revoked = await revokedSessions();
-    if (!revoked) return null;
-    for (const [id, until] of revoked) if (until < now) revoked.delete(id);
-    if (revoked.has(sessionId)) return null;
-    const rel = payload.rel && typeof payload.rel === "object" ? (payload.rel as Record<string, unknown>) : {};
-    const related: Record<string, TriageRelation> = {};
-    for (const [id, r] of Object.entries(rel)) {
-      if (/^INC-\d{1,9}$/.test(id) && id !== incidentId && TRIAGE_RELATIONS.includes(r as TriageRelation)) related[id] = r as TriageRelation;
-    }
-    const entities: TriageEntity[] = Array.isArray(payload.ent)
-      ? payload.ent.flatMap((e): TriageEntity[] => {
-        if (!Array.isArray(e) || (e.length !== 2 && !(e.length === 3 && e[2] === 1)) || !isEntityKind(e[0]) || typeof e[1] !== "string") return [];
-        return [{ kind: e[0], value: e[1], ...(e.length === 3 && { weak: true }) }];
-      })
-      : [];
-    const searchFrom = typeof payload.sf === "string" && Number.isFinite(Date.parse(payload.sf)) ? payload.sf : new Date(now).toISOString();
-    // Без привязки (bd) поиск не вернёт ни строки: предикат «0».
-    const bd = payload.bd && typeof payload.bd === "object" ? (payload.bd as Record<string, unknown>) : {};
-    const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x !== "") : []);
-    const bind: TriageBinding = { actors: strings(bd.actors), nodes: strings(bd.nodes) };
-    return { sessionId, incidentId, related, entities, bind, searchFrom, expiresAt: new Date(payload.exp * 1000).toISOString() };
-  } catch {
-    return null;
-  }
-}
-
 /** Вызывается только после успешной проверки пароля. */
 export async function beginLoginTotp(user: string): Promise<void> {
   const state = await getAuthState();
@@ -745,11 +635,11 @@ export function cookieSecure(): boolean {
   return process.env.NODE_ENV === "production";
 }
 
-/** Как аутентифицирован запрос: сессия консоли (кука), служебный bearer
- *  ARGUS_API_TOKEN, учётка triage-issuer или токен triage-session. Проверки
+/** Как аутентифицирован запрос: сессия консоли (кука) или служебный bearer
+ *  ARGUS_API_TOKEN. Проверки
  *  прав опираются на kind, а не на имя пользователя: локальный viewer с
  *  логином api-token остаётся наблюдателем консоли. */
-export type SessionKind = "console" | "api-token" | "issuer" | "triage-session";
+export type SessionKind = "console" | "api-token";
 
 export type Session = {
   kind: SessionKind;
@@ -758,10 +648,6 @@ export type Session = {
   sso: boolean;
   /** Встроенный admin со стартовым паролем: до смены разрешены только смена пароля и выход. */
   mustChangePassword: boolean;
-  /** Токен triage-session: область чтения агента разбора (только API). */
-  triage?: TriageScope;
-  /** Служебная учётка triage-issuer: только выпуск triage-session. */
-  issuer?: true;
 };
 
 /** JWT сессии. Локальный пользователь получает tv = его tokenVersion;
@@ -903,26 +789,10 @@ export function bearerTokenValid(given: string, configured: string | undefined, 
   return crypto.timingSafeEqual(a, b);
 }
 
-/** Похоже на JWT (три части base64url): такие bearer проверяются как triage-session. */
-const JWT_RE = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
-
-/** Токен учётки triage-issuer: задан, достаточно длинный и не совпадает с
- *  ARGUS_API_TOKEN (иначе любой держатель API-токена выпускал бы сессии). */
-function issuerTokenValid(given: string): boolean {
-  const issuer = process.env.ARGUS_TRIAGE_ISSUER_TOKEN;
-  if (!issuer || issuer === process.env.ARGUS_API_TOKEN) return false;
-  return bearerTokenValid(given, issuer);
-}
-
 export async function apiSession(req: Request): Promise<Session | null> {
   const auth = req.headers.get("authorization") ?? "";
   if (auth.startsWith("Bearer ")) {
     const given = auth.slice(7).trim();
-    const triage = JWT_RE.test(given) ? await verifyTriageToken(given) : null;
-    if (triage) return { kind: "triage-session", user: `triage:${triage.sessionId}`, role: "viewer", sso: false, mustChangePassword: false, triage };
-    if (issuerTokenValid(given)) {
-      return { kind: "issuer", user: "triage-issuer", role: "viewer", sso: false, mustChangePassword: false, issuer: true };
-    }
     if (bearerTokenValid(given, process.env.ARGUS_API_TOKEN)) {
       return { kind: "api-token", user: "api-token", role: "viewer", sso: false, mustChangePassword: false };
     }
@@ -936,59 +806,11 @@ export async function apiSession(req: Request): Promise<Session | null> {
 // raw — свой бакет: раскрытие строк журнала не должно съедать лимит опроса tail (и наоборот).
 export const API_RATE = { default: 60, export: 5, tail: 120, raw: 120 } as const;
 
-/** Запросов за сессию разбора: ARGUS_TRIAGE_SESSION_REQUESTS или 100. */
-export function triageSessionBudget(): number {
-  const n = Number(process.env.ARGUS_TRIAGE_SESSION_REQUESTS);
-  return Number.isInteger(n) && n > 0 ? n : TRIAGE_SESSION_REQUESTS;
-}
-
-/** Счётчик запросов сессий разбора: jti → { сколько, до какого срока }. */
-const triageUsage = new Map<string, { used: number; until: number }>();
-
-/** Сколько запросов осталось у сессии разбора (без учёта текущего). */
-export function triageRequestsLeft(scope: TriageScope): number {
-  return Math.max(0, triageSessionBudget() - (triageUsage.get(scope.sessionId)?.used ?? 0));
-}
-
-function chargeTriage(scope: TriageScope, now: number): boolean {
-  for (const [id, u] of triageUsage) if (u.until < now) triageUsage.delete(id);
-  const u = triageUsage.get(scope.sessionId) ?? { used: 0, until: Date.parse(scope.expiresAt) };
-  if (u.used >= triageSessionBudget()) return false;
-  u.used++;
-  triageUsage.set(scope.sessionId, u);
-  return true;
-}
-
-/** Отказ вне области сессии разбора — один формат во всех маршрутах. */
-export function outOfScope(detail = "вне области сессии разбора"): Response {
-  return Response.json({ error: "out_of_scope", detail }, { status: 403 });
-}
-
-export type ApiGuardOptions = {
-  /** Маршрут сам проверяет область triage-session (иначе такой токен — 403). */
-  triage?: boolean;
-  /** Не тратить бюджет сессии разбора: закрытие сессии должно пройти и
-   *  после исчерпания лимита. Лимит в минуту действует. */
-  uncharged?: boolean;
-  /** Маршрут только для triage-issuer (выпуск сессий). */
-  issuer?: boolean;
-};
-
-/** Общий вход API-маршрутов: 401 без сессии, 429 при превышении лимита.
- *  Токены triage-session и triage-issuer пускаются только туда, где это
- *  явно разрешено: новый маршрут по умолчанию им закрыт. */
-export async function apiGuard(req: Request, kind: keyof typeof API_RATE = "default", opts: ApiGuardOptions = {}): Promise<{ session: Session; response?: undefined } | { session?: undefined; response: Response }> {
+/** Общий вход API-маршрутов: 401 без сессии, 429 при превышении лимита. */
+export async function apiGuard(req: Request, kind: keyof typeof API_RATE = "default"): Promise<{ session: Session; response?: undefined } | { session?: undefined; response: Response }> {
   const session = await apiSession(req);
   if (!session) return { response: Response.json({ error: "нужна сессия или bearer-токен" }, { status: 401 }) };
-  if (!!opts.issuer !== !!session.issuer) return { response: outOfScope(session.issuer ? "учётка выпускает только сессии разбора" : "только для triage-issuer") };
-  if (session.triage) {
-    if (!opts.triage || kind === "export") return { response: outOfScope() };
-    // Свой бакет у каждой сессии: агенты не делят лимит общего ARGUS_API_TOKEN.
-    if (!opts.uncharged && !chargeTriage(session.triage, Date.now())) {
-      return { response: Response.json({ error: "budget_exhausted", detail: "лимит запросов сессии разбора исчерпан" }, { status: 429 }) };
-    }
-  }
-  const rl = rateLimit(`${kind}|${session.triage ? "triage" : session.sso ? "sso" : "local"}|${session.user}`, API_RATE[kind]);
+  const rl = rateLimit(`${kind}|${session.sso ? "sso" : "local"}|${session.user}`, API_RATE[kind]);
   if (!rl.ok) {
     return { response: Response.json({ error: "слишком много запросов" }, { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }) };
   }

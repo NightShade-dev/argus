@@ -6,14 +6,14 @@ EDR/XDR, Kubernetes, CI/CD, NetFlow, syslog и телеметрии хостов
 правилами из git. Правило безопасности и правило эксплуатации пишутся одинаково:
 «20 отказов SSH на узле за полчаса» и «диск занят больше 90 % три замера подряд» —
 один язык, одна лента инцидентов, одна отработка. Каждый инцидент может получить разбор
-языковой модели (локальной, с редакцией ПДн) и разбор внешнего агента через нейтральный
-API. Wazuh подключается как модуль, а не как центр системы. Комплаенс — Policy-as-Code
+языковой модели (локальной, с редакцией ПДн); внешний агент подключается через подписанные
+вебхуки и API. Wazuh подключается как модуль, а не как центр системы. Комплаенс — Policy-as-Code
 на OPA/Rego.
 
 Поток данных: источники → `collector` (Go) → `argus.events` → `engine` (Go): правила →
 инциденты → уведомления, вебхуки, LLM-разбор → консоль `web` (Next.js) за Caddy `:8443`.
-Внешние агенты читают журнал через `argus-mcp` или `GET /api/v1/log` и возвращают вердикт
-через `POST /api/triage/verdicts`. Поверх журнала строится паспорт сотрудника: срез по человеку
+Внешние агенты получают подписанные вебхуки и читают журнал через `argus-mcp` или
+`GET /api/v1/log`. Поверх журнала строится паспорт сотрудника: срез по человеку
 за период с учётом времени действия его алиасов (`/actors`). Схема — в [docs/architecture.svg](docs/architecture.svg).
 
 ## Компоненты
@@ -103,7 +103,7 @@ API. Wazuh подключается как модуль, а не как цент
   Разделы модуля Wazuh (алерты, CVE, MITRE ATT&CK, политики, агенты, управление
   менеджером) появляются при `ARGUS_INTEGRATION_WAZUH=1`.
 - `mcp/` — `argus-mcp`: MCP-сервер для агентов (Claude Code, Cursor) поверх API консоли,
-  профили `full` и `triage` (редакция, псевдонимы, область одного инцидента).
+  профили `full` и `triage` (редакция, псевдонимы, только точные фильтры).
 - `caddy/` — TLS-терминация: консоль `:8443`, вебхуки коллектора `:8089`.
 
 ## Запуск
@@ -115,7 +115,7 @@ make demo                   # записанный трафик и неделя 
 ```
 
 `argus init` генерирует пароли семи пользователей ClickHouse, `ENGINE_TOKEN`,
-`ARGUS_INGEST_TOKEN`, `ARGUS_API_TOKEN`, `ARGUS_MCP_HTTP_TOKEN`, `ARGUS_TRIAGE_ISSUER_TOKEN`,
+`ARGUS_INGEST_TOKEN`, `ARGUS_API_TOKEN`, `ARGUS_MCP_HTTP_TOKEN`,
 `ARGUS_PSEUDONYM_KEY`, `POLICYD_TOKEN`,
 `BACKUP_KEY` (`openssl rand -hex 24`), существующие значения не трогает — его можно
 повторять при апгрейде, чтобы дописать новые переменные. Пароль API менеджера Wazuh
@@ -855,7 +855,7 @@ IP из `[hostname]`) → адрес отправителя. Происхожд�
 ## Вебхуки и подключение агента разбора
 
 ARGUS не знает, какой агент или трекер стоит снаружи. Любой раннер — Claude Code,
-Codex, n8n, cron-скрипт — подключается через три нейтральных контракта:
+Codex, n8n, cron-скрипт — подключается через два нейтральных контракта:
 
 1. **Выход: подписанный вебхук.** Движок отправляет `incident.created` (новый инцидент)
    и `incident.escalated` (аналитик перевёл инцидент в «Эскалирован») во все цели
@@ -874,52 +874,30 @@ Codex, n8n, cron-скрипт — подключается через три н�
    максимум 5 мин), прочие 4xx — окончательный отказ. Очередь — 1000 событий, сверх неё событие
    отбрасывается с метрикой `dropped`. Дедуп по ключу `инцидент|событие` в
    `argus.webhook_deliveries` (180 дней) переживает перезапуск; семантика — «хотя бы один раз».
-2. **Чтение: сессия с областью одного инцидента.** Приёмник вебхука открывает сессию
-   `POST /api/triage/sessions {"incident_id": "INC-12", "ttl_sec": 3600}` с bearer
-   `ARGUS_TRIAGE_ISSUER_TOKEN` и получает короткоживущий токен, которым агент читает ровно этот
-   инцидент и связанные с ним события — через REST (`/api/triage/context`, `/api/search`,
-   `/api/v1/log`, `/api/sources`) или через `argus-mcp` в профиле `triage`. Что именно зашито в
-   область и как сервер её держит — в разделе «Сессия разбора» ниже.
-3. **Запись: вердикт обратно в ARGUS.** Агент сдаёт итог одним вызовом
-   `POST /api/triage/verdicts` с тем же токеном сессии: тело — JSON по схеме
-   `argus-triage/v3` (`web/src/lib/shared/triage-verdict.schema.json`: вердикт
-   `true_positive | benign_true_positive | false_positive | undetermined`, `confidence`,
-   `human_needed`, `summary`, `evidence` со ссылками на выданные в сессии события и инциденты,
-   `gaps`, `recommendation`, признаки инъекции). Сервер проверяет схему, совпадение инцидента с
-   токеном, что все ссылки входят в область сессии, что свободный текст — простой текст (URL,
-   HTML, упоминания, обратные кавычки и управляющие символы отклоняются), совпадение `level` и
-   `rule_id` с инцидентом, и принимает один вердикт на сессию (`409 verdict_exists`). Отказ —
-   `422 {"error":"invalid_verdict","rejections":[{path, code}]}` с кодами `schema`, `incident`,
-   `unknown_ref`, `unsafe_text`; тело не больше 64 КБ. Необязательное поле `agent` (имя раннера,
-   `[a-z0-9._-]`) попадает в автора комментария. Принятый вердикт ложится в `argus.agent_verdicts`
-   (миграция 0024), рендерится в Markdown по фиксированному шаблону и появляется комментарием
-   `agent:<имя>` в карточке инцидента; ответ — `201 {id, incident_id, markdown}`.
-   Вердикт агента не меняет статус инцидента и не даёт полномочий на блокировку: решение —
-   за аналитиком. Кнопка «Разрешить повторный разбор» снимает только показанную
-   в карточке отметку и позволяет запросить новую сессию. Из нескольких
-   одновременных запросов подтверждается один. Если за время работы в другой
-   вкладке отметка изменилась, обновите карточку.
+2. **Чтение: API консоли или `argus-mcp`.** Приёмник вебхука читает карточку инцидента
+   (`GET /api/incidents/INC-12`) и журнал (`GET /api/search`, `GET /api/v1/log`,
+   `GET /api/sources`) с bearer `ARGUS_API_TOKEN` или через `argus-mcp`. Для агента с облачной
+   моделью — `argus-mcp` в профиле `triage` (отдельный `ARGUS_MCP_TRIAGE_TOKEN` или
+   `ARGUS_MCP_PROFILE=triage`): редакция до модели, псевдонимы, только точные фильтры
+   (раздел «Поиск и MCP для агентов» ниже). Итог разбора агент возвращает туда, откуда пришла задача (трекер,
+   чат); статус инцидента меняет аналитик в консоли.
+
+Прежний обратный канал — сессии разбора `/api/triage/*` и вердикт агента в карточке —
+удалён: маршруты отвечают 404, `ARGUS_TRIAGE_ISSUER_TOKEN` не используется. Таблицы
+`triage_*` и `agent_verdicts` с накопленными данными остаются; по `agent_verdicts`
+по-прежнему считаются метрики согласия (`/rules/agreement`).
 
 Минимальный приёмник на `curl`:
 
 ```sh
 # 1. вебхук пришёл: проверить подпись, взять incident.id
-# 2. открыть сессию
-TOKEN=$(curl -sS -H "Authorization: Bearer $ARGUS_TRIAGE_ISSUER_TOKEN" \
-  -d '{"incident_id":"INC-12","ttl_sec":1800}' https://argus/api/triage/sessions | jq -r .token)
-# 3. прочитать карточку и журнал источника за сутки
-curl -sS -H "Authorization: Bearer $TOKEN" https://argus/api/triage/context
-curl -sS -H "Authorization: Bearer $TOKEN" https://argus/api/triage/schema    # JSON Schema вердикта (argus-triage/v3), ETag/304
-curl -sS -H "Authorization: Bearer $TOKEN" 'https://argus/api/v1/log?log=ci&level=high&since=24h'
-# 4. сдать вердикт
-curl -sS -H "Authorization: Bearer $TOKEN" -d @verdict.json https://argus/api/triage/verdicts
+# 2. прочитать карточку и журнал источника за сутки
+curl -sS -H "Authorization: Bearer $ARGUS_API_TOKEN" https://argus/api/incidents/INC-12
+curl -sS -H "Authorization: Bearer $ARGUS_API_TOKEN" 'https://argus/api/v1/log?log=ci&level=high&since=24h'
 ```
 
-Для Claude Code тот же путь — через `argus-mcp` (`-e ARGUS_MCP_TRIAGE_TOKEN=$TOKEN`): инструменты
-`get_incident`, `search_events`, `get_log`, `sources_health` и `submit`-вызов делает сам
-`POST /api/triage/verdicts`. Изоляция раннера (сеть, файловая система, набор инструментов
-модели) — ответственность того, кто его запускает; ARGUS ограничивает только то, что агент
-видит и что может записать.
+Изоляция раннера (сеть, файловая система, набор инструментов модели) — ответственность того,
+кто его запускает.
 
 ### Журнал для агентов: `GET /api/v1/log`
 
@@ -942,8 +920,7 @@ GET /api/v1/log?actor=i.petrov&since=30d&format=ndjson
 | `limit` | по умолчанию 200, не больше 1000 |
 | `format` | `json` (`{"items":[…],"count":n}`) или `ndjson` |
 
-Авторизация — `ARGUS_API_TOKEN` (весь журнал) или токен сессии разбора (только область
-инцидента, иначе `403`). В ответе каждое событие несёт `value` и `unit` — числовое измерение,
+Авторизация — сессия консоли или `ARGUS_API_TOKEN`. В ответе каждое событие несёт `value` и `unit` — числовое измерение,
 если источник его передал (см. «Телеметрия хостов»).
 
 ## Поиск и MCP для агентов
@@ -1044,47 +1021,6 @@ docker compose --profile mcp up -d mcp     # Streamable HTTP на 127.0.0.1:1809
 
 Claude Code: `claude mcp add argus -e ARGUS_URL=https://localhost:8443 -e ARGUS_INSECURE_TLS=1 -e ARGUS_API_TOKEN=... -- ./bin/argus-mcp`
 (для агента с облачной моделью — `-e ARGUS_MCP_PROFILE=triage` и `-e ARGUS_PSEUDONYM_KEY=...`).
-
-### Сессия разбора (`triage-session`)
-
-Агент разбора читает ARGUS по короткоживущему токену, а сервер сам ограничивает, что ему видно.
-Изоляция живёт на сервере, а не в промпте.
-
-- **Выпуск.** `POST /api/triage/sessions {"incident_id": "INC-12", "ttl_sec": 3600}` с bearer
-  `ARGUS_TRIAGE_ISSUER_TOKEN` (учётка `triage-issuer`, ≥32 символов, не равна `ARGUS_API_TOKEN`;
-  читать ей ничего нельзя). Срок — не больше 60 минут. Ответ: `token`, `session_id`,
-  `incident_id`, `expires_at`, `related_ids`. Выпуск пишется в журнал (`triage.session`).
-- **Область**, зашитая в токен: свой инцидент; связанные — общий субъект (`same_subject`), узел
-  (`same_node`), IP (`same_remote_ip`, в цепочке — по границам адреса, не подстрокой) или
-  домен/хеш (`same_ioc`) в окне ±7 дней, не больше 20; сущности инцидента с видом — субъект
-  (поле `actor`), узел (`node`), IP (`src`/`dst`) и атрибуты `domain`, `hash`, `md5`, `sha1`,
-  `sha256`, `token_id`, `secret_id` (`attr.<имя>`) его событий в окне ±1 ч.
-- **Привязка строк — граница изоляции.** В каждый запрос поиска сессии сервер добавляет
-  обязательный предикат: события — только своего субъекта или своего узла
-  (`actor_name IN (…) OR node IN (…)`). Привязка зашита в токен при выпуске; нечем привязать —
-  предикат `0`, поиск пуст. Якоря ниже только сужают запрос внутри этой привязки.
-- **Частые значения — не якоря.** Распространённость считается один раз при выпуске за всё окно
-  поиска (от `first_ts − 30 дней` до момента выпуска). Значение, которое встречается больше чем у
-  `ARGUS_TRIAGE_ANCHOR_MAX_SPREAD` (по умолчанию **5**) разных субъектов или узлов, в область не
-  попадает: DNS-сервер, шлюз, прокси, общий реестр образов видят все машины. Субъект и узел самого
-  инцидента проверяются так же: частые (`root`, общий сервер) — якорь только в паре с сущностью
-  другого вида. Подсчёт ограничен 10 с: не уложился — сессия выдаётся, но значения не становятся
-  якорями (отказ безопасный, не 503). Значения сравниваются точно, с учётом регистра.
-- **Что доступно.** `GET /api/triage/context` — карточка, история, комментарии, вердикт движка,
-  связанные и `rule_history` (90 дней, только счётчики). `GET /api/incidents/INC-N` — свой
-  полностью, связанный сводкой, остальные — `403 {"error":"out_of_scope"}`. `GET /api/search` и
-  `GET /api/v1/log` — только равенство по полям (без свободного текста, отрицаний и масок),
-  **каждое** поле-сущность — значение своего вида из области (иначе `403`), окно не раньше
-  `first_ts − 30 дней`, до 200 строк, без `raw` и без фасетов. `GET /api/sources`.
-  `POST /api/triage/verdicts` — один вердикт на сессию. `DELETE /api/triage/sessions` — закрыть
-  сессию. Список инцидентов, markdown, выгрузка — `403`. Новый маршрут API для такого токена
-  закрыт, пока явно не разрешён в `apiGuard`.
-- **Лимит** — `ARGUS_TRIAGE_SESSION_REQUESTS` (100) запросов за сессию, затем
-  `429 {"error":"budget_exhausted"}`, плюс 60 в минуту у каждой сессии отдельно.
-- **Отзыв** (`DELETE /api/triage/sessions`) пишется в `argus.triage_session_revocations`
-  (миграция 0019, TTL) и переживает рестарт консоли. Список отзывов читается один раз на процесс:
-  это верно, пока `web` — одна реплика. **Ограничение:** счётчик бюджета — в памяти процесса,
-  после рестарта `web` он начинается заново; при нескольких репликах бюджет считается в каждой.
 
 ## Телеметрия хостов и единые правила
 
@@ -1299,9 +1235,8 @@ policies:
 
 **Для агентов.** `GET /api/v1/actors?alias=<значение>&at=<время>` — резолв алиаса в персону
 (`resolved | unbound | ambiguous`), `GET /api/v1/actors/<person>?range=7d` — паспорт в JSON, в
-`argus-mcp` — инструмент `get_actor`. Токен сессии разбора получает паспорт только субъекта своего
-инцидента и только в окне области, с той же редакцией, что у `search_events`; экспорт Markdown
-(`/report`) такому токену закрыт. Алиас, который в окне делят две персоны, попадает в поле
+`argus-mcp` — инструмент `get_actor` (в профиле `triage` — с той же редакцией, что у
+`search_events`). Алиас, который в окне делят две персоны, попадает в поле
 `ambiguous`, а не приписывается одной из них.
 
 Чего паспорт не покрывает: что приложение прочитало внутри себя (какая запись открыта) — это уровень
@@ -1361,7 +1296,7 @@ Wazuh — популярный open-source HIDS, поэтому его подд�
    а правило `rules/ops/argus-disk-low.yml` заводит инцидент при 90 % и закрывает его, когда
    место вернётся; порог меняется в правиле.
 2. **Секреты** — `./scripts/argus init`: семь паролей ClickHouse, `ENGINE_TOKEN`,
-   `ARGUS_INGEST_TOKEN`, `ARGUS_API_TOKEN`, `ARGUS_MCP_HTTP_TOKEN`, `ARGUS_TRIAGE_ISSUER_TOKEN`,
+   `ARGUS_INGEST_TOKEN`, `ARGUS_API_TOKEN`, `ARGUS_MCP_HTTP_TOKEN`,
    `ARGUS_PSEUDONYM_KEY`, `POLICYD_TOKEN`, `BACKUP_KEY`; `WAZUH_API_PASSWORD` — руками. `.env` с правами `600`, в git не попадает.
    `ARGUS_DEV` в бою не задаётся. Пароль `admin` — из `/data/admin-password.txt`, сменить
    в «Настройках», включить TOTP или SSO.
@@ -1389,9 +1324,9 @@ Wazuh — популярный open-source HIDS, поэтому его подд�
    базовые образы пришпилены по digest, релиз не выходит с HIGH/CRITICAL в trivy.
 10. **Windows-хосты** — через агент Wazuh (модуль Wazuh, мастер «Добавить агента» на
     странице «Управление») либо NXLog/Winlogbeat → syslog CEF в коллектор (6514/tcp с TLS).
-11. **Агенты разбора** — `ARGUS_TRIAGE_ISSUER_TOKEN` отдельно от `ARGUS_API_TOKEN`; приёмник
-    вебхука проверяет `X-Argus-Signature`; изоляция самого раннера (сеть, файлы, инструменты
-    модели) — на стороне раннера, ARGUS ограничивает только область чтения и формат вердикта.
+11. **Агенты разбора** — приёмник вебхука проверяет `X-Argus-Signature`; агенту с облачной
+    моделью — `argus-mcp` в профиле `triage` (`ARGUS_MCP_TRIAGE_TOKEN`); изоляция самого
+    раннера (сеть, файлы, инструменты модели) — на стороне раннера.
 
 ## Раннбук дежурного
 
@@ -1403,8 +1338,6 @@ Wazuh — популярный open-source HIDS, поэтому его подд�
 | Инцидент `a41c-ops-062` (диск ClickHouse) | `df -h` на томе `clickhouse-data`, `SELECT * FROM system.disks` | расширить раздел или снизить TTL в миграции; ClickHouse при нехватке места отклоняет вставки, не затирает старое |
 | Консоль отвечает 503 «хранилище недоступно» | `docker compose ps clickhouse`, `docker compose logs migrator` | `migrator` отказывает на слабых паролях; после восстановления ClickHouse консоль поднимается сама |
 | Паспорт не открывается, «журнал действий недоступен» | таблица `argus.console_audit` и права `argus_console` | без записи в журнал ПДн не отдаются намеренно; восстановить ClickHouse, затем повторить |
-| Агент получает `403 out_of_scope` | `GET /api/triage/context` с токеном сессии — поля `session.anchors` и `bind` | это граница изоляции, не ошибка: запрос вышел за субъект/узел инцидента или окно `first_ts − 30 д` |
-| Агент получает `429 budget_exhausted` | `ARGUS_TRIAGE_SESSION_REQUESTS` (100) | выпустить новую сессию по тому же инциденту; бюджет сбрасывается при рестарте `web` |
 | Не доставляются вебхуки | `argus_engine_webhook_*` в `/metrics`, лог `webhook:` движка | 4xx — окончательный отказ (проверить подпись у приёмника), 5xx/сеть — ретраи до 5 мин; очередь 1000 |
 | Пароль `admin` утерян | — | `docker compose stop web && docker compose run --rm --no-deps --entrypoint node web /app/reset-admin-password.cjs` |
 | Восстановление из бэкапа | список архивов в `BACKUP_DIR` | `./scripts/restore.sh <имя-архива>`; прогон на стенде раз в квартал; при `down -v` сначала `backup.sh` |
@@ -1433,7 +1366,8 @@ make deploy                                # cosign verify + pull образов
 обычное обновление. Перед стартом новой консоли `migrator` должен применить
 `0042_triage_reopen.sql`. Миграция добавляет в `triage_verdicts` идентификатор
 запроса и включает дедупликацию вставок. История и действующие вердикты
-сохраняются. Обновите открытые карточки перед повторным разбором.
+сохраняются. Обновите открытые карточки перед повторным разбором (сам повторный разбор агентом позже
+удалён вместе с `/api/triage/*`; таблицы остаются).
 Если в ClickHouse ограничен доступ к системным таблицам, для проверки
 дедупликации консоли нужен доступ на чтение полей `database`, `name`
 и `engine_full` таблицы `system.tables`.
@@ -1490,9 +1424,9 @@ CI проверяет Go-модули (`gofmt`, `vet`, `test -race`), прави
 | юнит | Go 531, консоль 354, шиппер 26, OPA 20 | Go-модули (`collector`, `engine`, `policyd`, `mcp`, `triage`): парсеры и нормализация, приёмники на реальных сокетах, правила корреляции (каждый оператор и ветка валидации), жизненный цикл инцидентов, реагирование, уведомления и шторм через httptest и мини-SMTP, pull-коллекторы Falcon/S3 на имитации API, обогащение; `main()` коллектора и policyd запускаются в процессе целиком (конфиг с `${ENV}`, приёмники, spool, `/healthz`, `/metrics`, SIGTERM), раунд policyd — на имитации Wazuh API с настоящим Rego; шиппер на Rust; Rego-политики; консоль — чистые модули `web/src/lib/shared/*`, все маршруты `web/src/app/api/*` с подменённым ClickHouse по схемам OpenAPI, OIDC-вход с проверкой `id_token` по JWKS, аутентификация и RBAC на реальном файле `auth.json`, каждая страница и компонент консоли с ролями, пустыми состояниями, 404 и недоступным хранилищем | `make test`; `cd web && npm test` |
 | правила | 31 сценарий | правила корреляции на записанном трафике `fixtures/events/*.ndjson`, ожидания (число инцидентов, субъект, в том числе отрицательные) в `rules/tests/` | `./scripts/argus rules test` |
 | Повтор миграций | 1 скрипт | На отдельном ClickHouse запускает `migrate.sh` дважды с контрольной настройкой, затем проверяет отказ при потере записи 0010 в журнале | `bash scripts/migrate_rerun_test.sh` (нужен Docker) |
-| интеграция | Go и Web | живой ClickHouse: подготовка тестовой схемы по порядку файлов, затем каждый SQL консоли (`web/tests/queries-ch.test.ts`) и каждый запрос хранилища движка — события и курсор, инциденты и журнал состояний, ответы, исключения, отчёт о рисках, паспорт, доставки вебхуков (`engine/internal/store/live_test.go`); конкурентный claim вердикта агента (`web/tests/triage-claim-ch.test.ts`). Без `ARGUS_TEST_CLICKHOUSE_URL` пропускаются; в CI сервис `clickhouse` у job `go` и `web` | `docker run -d -p 8123:8123 -e CLICKHOUSE_DB=argus -e CLICKHOUSE_PASSWORD=x -e CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1 clickhouse/clickhouse-server:24.8` (управление доступом — для пользователя MV свёртков из 0046), затем `ARGUS_TEST_CLICKHOUSE_URL=http://localhost:8123 ARGUS_TEST_CLICKHOUSE_PASSWORD=x npm test` (консоль) и то же окружение для `go test ./internal/store/` в `engine` |
-| API-смоук | 13 шагов | живой стенд: `GET /api/version`, приём NDJSON коллектором (`value`/`unit`, `identity.alias`), событие в `GET /api/v1/log`, сессия разбора по демо-инциденту, карточка, граница области, вердикт `argus-triage/v3` и его идемпотентный повтор, резолв алиаса и паспорт субъекта, запрет экспорта токену сессии, живость источников `GET /api/sources` (статус по ритму), MCP за Caddy `:8445` (при `ARGUS_MCP_URL`) | `make up-dev && make demo && ./scripts/api-smoke.sh` (параметры `ARGUS_URL`, `ARGUS_API_TOKEN`, `ARGUS_TRIAGE_ISSUER_TOKEN`, `ARGUS_INGEST_URL`, `ARGUS_INGEST_TOKEN`, `ARGUS_MCP_URL`; по умолчанию — `.env.dev`) |
-| e2e | 1 сценарий | стек с нуля в compose (`argus-e2e`): replay → ≥ 7 инцидентов и вердиктов движка, `argus_ro` только читает, затем API-смоук; с плагином buildx поднимаются и `mcp` + `caddy` (шаг 13 — MCP за TLS); в CI — на push в `main` | `./scripts/e2e.sh` (`E2E_TIMEOUT`, сек) |
+| интеграция | Go и Web | живой ClickHouse: подготовка тестовой схемы по порядку файлов, затем каждый SQL консоли (`web/tests/queries-ch.test.ts`) и каждый запрос хранилища движка — события и курсор, инциденты и журнал состояний, ответы, исключения, отчёт о рисках, паспорт, доставки вебхуков (`engine/internal/store/live_test.go`). Без `ARGUS_TEST_CLICKHOUSE_URL` пропускаются; в CI сервис `clickhouse` у job `go` и `web` | `docker run -d -p 8123:8123 -e CLICKHOUSE_DB=argus -e CLICKHOUSE_PASSWORD=x -e CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1 clickhouse/clickhouse-server:24.8` (управление доступом — для пользователя MV свёртков из 0046), затем `ARGUS_TEST_CLICKHOUSE_URL=http://localhost:8123 ARGUS_TEST_CLICKHOUSE_PASSWORD=x npm test` (консоль) и то же окружение для `go test ./internal/store/` в `engine` |
+| API-смоук | 9 шагов | живой стенд: `GET /api/version`, приём NDJSON коллектором (`value`/`unit`, `identity.alias`), событие в `GET /api/v1/log`, список инцидентов и карточка демо-инцидента, резолв алиаса и паспорт субъекта, живость источников `GET /api/sources` (статус по ритму), MCP за Caddy `:8445` (при `ARGUS_MCP_URL`) | `make up-dev && make demo && ./scripts/api-smoke.sh` (параметры `ARGUS_URL`, `ARGUS_API_TOKEN`, `ARGUS_INGEST_URL`, `ARGUS_INGEST_TOKEN`, `ARGUS_MCP_URL`; по умолчанию — `.env.dev`) |
+| e2e | 1 сценарий | стек с нуля в compose (`argus-e2e`): replay → ≥ 7 инцидентов и вердиктов движка, `argus_ro` только читает, затем API-смоук; с плагином buildx поднимаются и `mcp` + `caddy` (шаг 9 — MCP за TLS); в CI — на push в `main` | `./scripts/e2e.sh` (`E2E_TIMEOUT`, сек) |
 
 ```sh
 make test          # cargo test + go vet/test (Rego-политики гоняются через встроенный OPA)

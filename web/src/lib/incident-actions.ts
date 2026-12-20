@@ -18,9 +18,7 @@ import {
   requestBlockIp,
   requestUnblockIp,
   blockCandidatesFor,
-  saveTriageVerdict,
   scanGroupIncidents,
-  triageVerdictClaim,
 } from "./argus-queries";
 import { GROUP_ACTION_MAX, isSubnetKey, parseIncidentIds } from "./shared/scan-groups";
 import { isIncidentStatus } from "./shared/incidents";
@@ -330,32 +328,6 @@ export async function unblockIpAction(_prev: FormState, formData: FormData): Pro
 /** Та же разблокировка для форм без useActionState (ConfirmForm). */
 export async function unblockIpFormAction(formData: FormData): Promise<FormState> {
   return unblockIpAction({ error: null }, formData);
-}
-
-/** Разрешить повторный разбор агентом: снять отметку «вердикт записан» с
- *  инцидента (новое поколение — reopened в журнале triage_verdicts). Только
- *  человек с ролью аналитика: агент и его токен снять отметку не могут. */
-export async function reopenTriageAction(_prev: FormState, formData: FormData): Promise<FormState> {
-  const a = await authorize("analyst");
-  if (!a.ok) return { error: a.error };
-  const id = String(formData.get("incident_id") ?? "");
-  if (!INCIDENT_ID_RE.test(id)) return { error: "Некорректный идентификатор инцидента" };
-  const sessionId = formData.get("session_id");
-  const rawEpoch = formData.get("epoch");
-  const epoch = Number(rawEpoch);
-  const stale = { error: "Отметка изменилась или уже снята. Обновите карточку инцидента." };
-  if (typeof sessionId !== "string" || !sessionId || !Number.isSafeInteger(epoch) || epoch < 0 || rawEpoch !== String(epoch)) return stale;
-  try {
-    const claim = await triageVerdictClaim(id);
-    if (!claim || claim.session_id !== sessionId || claim.epoch !== epoch) return stale;
-    const saved = await saveTriageVerdict({ incidentId: id, state: "reopened", sessionId, epoch, actor: a.session.user });
-    if (!saved) return stale;
-    await audit(a.session.user, "triage.reopen", id, "повторный разбор разрешён");
-  } catch (err) {
-    return { error: shortError("triage.reopen", err) };
-  }
-  refreshIncident(id);
-  return { error: null, ok: true };
 }
 
 /**

@@ -1,8 +1,7 @@
-import { apiGuard, outOfScope } from "@/lib/auth";
+import { apiGuard } from "@/lib/auth";
 import { parseTimeFilter } from "@/lib/shared/filters";
 import { clampInt } from "@/lib/shared/limits";
-import { checkTriageSearch, stripHidden } from "@/lib/shared/triage";
-import { clampPage, MAX_QUERY_LEN, PAGE_SIZE, parseIndex, search, searchExport, toCsv } from "@/lib/search";
+import { clampPage, MAX_QUERY_LEN, parseIndex, search, searchExport, toCsv } from "@/lib/search";
 import { wazuhEnabled } from "@/lib/integrations";
 import { parseSearchLevel } from "@/lib/shared/page-filters";
 
@@ -15,7 +14,7 @@ export async function GET(req: Request): Promise<Response> {
   const g = (k: string) => u.searchParams.get(k) ?? undefined;
   const format = g("format") ?? "json";
   const isExport = format === "csv" || format === "export";
-  const guard = await apiGuard(req, isExport ? "export" : "default", { triage: true });
+  const guard = await apiGuard(req, isExport ? "export" : "default");
   if (guard.response) return guard.response;
   // Индекс alerts существует только с модулем Wazuh (ARGUS_INTEGRATION_WAZUH).
   if (g("index") === "alerts" && !wazuhEnabled()) return Response.json({ error: "index=alerts недоступен: модуль Wazuh выключен" }, { status: 400 });
@@ -35,23 +34,6 @@ export async function GET(req: Request): Promise<Response> {
     levelMin: level.min,
     levelMax: level.max,
   };
-  // Токен triage-session: только точные фильтры, хотя бы одна сущность
-  // своего инцидента, окно не раньше first_ts − 30 дней, до 200 строк, без
-  // выгрузки (её отсекает apiGuard) и без исходного JSON.
-  const scope = guard.session.triage;
-  if (scope) {
-    if (u.searchParams.has("include_raw") || u.searchParams.has("raw")) return outOfScope("исходный JSON недоступен");
-    const check = checkTriageSearch(scope, { ...input, pageSize: PAGE_SIZE });
-    if (!check.ok) {
-      return check.status === 403 ? outOfScope(check.detail) : Response.json({ error: check.error, detail: check.detail }, { status: 400 });
-    }
-    // Фасеты не отдаём: они считаются по всему совпавшему
-    // набору, а не по выданным строкам, и показывали бы топ чужих субъектов.
-    // bind — обязательная привязка строк к субъекту и узлам инцидента:
-    // изоляцию даёт она, проверка якорей и порог только сужают запрос.
-    const res = await search({ ...input, from: check.from, to: check.to, showMuted: false, facets: false, bind: scope.bind });
-    return Response.json({ ...res, rows: stripHidden(res.rows), facets: [] }, { status: res.error ? 400 : 200 });
-  }
   if (isExport) {
     const limit = clampInt(g("limit"), 1, 10000, 10000);
     const { rows, error } = await searchExport(input, limit, g("raw") !== "0"); // raw=0 — без исходного JSON (MCP)

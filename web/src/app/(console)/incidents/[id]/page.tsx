@@ -25,7 +25,6 @@ import { StorageUnavailable } from "@/components/console/storage-error";
 import { TONE_COLOR } from "@/components/console/tone";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { TriageReopenButton } from "@/components/console/triage-reopen-button";
 import { listUsers, requirePageSession } from "@/lib/auth";
 import { safeQuery } from "@/lib/clickhouse";
 import { unblockIpAction } from "@/lib/incident-actions";
@@ -35,9 +34,7 @@ import { attackHref, changeVerb, firstTakeAfterUnassign, formatWhen, respondMode
 import { parseSimilarLine } from "@/lib/shared/incident-lines";
 import { toDtParam } from "@/lib/shared/filters";
 import { fmtNum, formatTs, toDate } from "@/lib/shared/time";
-import { agentVerdictsFor, incidentComments, incidentFirstResponse, incidentGet, incidentStateHistory, blockCandidatesFor, verdictGet, responseLog, respondStatus, triageVerdictClaim, INCIDENT_STATUSES } from "@/lib/argus-queries";
-import { MarkdownBody } from "@/components/console/markdown-body";
-import { VERDICT_RU } from "@/lib/shared/triage-verdict";
+import { incidentComments, incidentFirstResponse, incidentGet, incidentStateHistory, blockCandidatesFor, verdictGet, responseLog, respondStatus, INCIDENT_STATUSES } from "@/lib/argus-queries";
 import { closureLabelText, isOpsIncident } from "@/lib/shared/closure-label";
 import { attackFormOptions } from "@/lib/shared/attack";
 import { blindComments, hideVerdicts } from "@/lib/blind";
@@ -71,39 +68,30 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
   const { actor, actorIp, http, options } = incidentTargets(inc);
   const profileAddress = session.kind === "console" && canEdit ? actorIp : null;
 
-  // Слепая выборка: до завершения консоль не показывает вердикт агента и анализ
+  // Слепая выборка: до завершения консоль не показывает анализ
   // модели — ответ человека должен быть независим от них. Не запрашиваем вовсе,
   // чтобы ничего не утекло в разметку страницы.
   const blind = hideVerdicts(inc);
-  const [vr, ur, rr, cr, hr, fr, tr, ar, mr] = await Promise.all([
+  const [vr, ur, rr, cr, hr, fr, mr] = await Promise.all([
     safeQuery(() => blind ? Promise.resolve(null) : verdictGet(id)),
     safeQuery(() => session.role === "admin" ? listUsers() : Promise.resolve([])),
     safeQuery(() => responseLog({ incidentId: id, limit: 20 })),
     safeQuery(() => incidentComments(id)),
     safeQuery(() => incidentStateHistory(id)),
     safeQuery(() => incidentFirstResponse(id)),
-    safeQuery(() => blind ? Promise.resolve(null) : triageVerdictClaim(id)),
-    safeQuery(() => blind ? Promise.resolve([]) : agentVerdictsFor(id)),
     safeQuery(() => profileAddress ? ipMarks([profileAddress]) : Promise.resolve([])),
   ]);
   const actorMark = mr.ok ? mr.data.find((mark) => mark.ip === profileAddress) : undefined;
-  const triageClaim = tr.ok ? tr.data : null;
-  const agentVerdicts = ar.ok ? ar.data : [];
-  // Отметка новой сессии появляется раньше её текста. В списке могут
-  // остаться только старые вердикты, даже когда он непустой.
-  const pendingVerdict = ar.ok && triageClaim && !agentVerdicts.some((v) => v.session_id === triageClaim.session_id);
-  const verdictMeta = !ar.ok ? "вердикты недоступны" : agentVerdicts.length
-    ? `${fmtNum(agentVerdicts.length)} ${plural(agentVerdicts.length, ["вердикт", "вердикта", "вердиктов"])} · новые первыми`
-    : "отметка без текста";
   const verdict = vr.ok ? vr.data : null;
   const hasAnalysis = !blind && verdictState(verdict) === "shown";
   const users = ur.ok ? ur.data : [];
   const responses = rr.ok ? rr.data : [];
-  // Комментарий agent:* — копия Markdown вердикта: в слепом разборе не уходит в props.
+  // Комментарий agent:* — копия Markdown вердикта прежнего разбора агентом
+  // (старые записи остаются в базе): в слепом разборе не уходит в props.
   const comments = cr.ok ? (blind ? blindComments(cr.data) : cr.data) : [];
   const changes = hr.ok ? hr.data : [];
   const firstResponse = fr.ok ? fr.data : null;
-  const missing = [!vr.ok && "анализ модели", !ur.ok && "список сотрудников", !rr.ok && "журнал реагирования", !cr.ok && "записи команды", !hr.ok && "история изменений", !fr.ok && "время первой реакции", !tr.ok && "отметка текущего разбора", !ar.ok && "вердикты агента", !mr.ok && "пометку IP"].filter(Boolean);
+  const missing = [!vr.ok && "анализ модели", !ur.ok && "список сотрудников", !rr.ok && "журнал реагирования", !cr.ok && "записи команды", !hr.ok && "история изменений", !fr.ok && "время первой реакции", !mr.ok && "пометку IP"].filter(Boolean);
 
   const techniques = incidentTechniques(inc.tags);
   const tags = plainTags(inc.tags);
@@ -155,7 +143,7 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
             <LevelBadge level={inc.level} status={inc.status} className="px-2 py-0.5 text-xs" />
             <StatusBadge status={inc.status} className="px-2 py-0.5 text-xs" />
             {blind && (
-              <span className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5 text-xs text-muted-foreground" title="Разбор вслепую: вердикт агента и анализ модели скрыты до завершения, чтобы ответ аналитика был независимым">
+              <span className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5 text-xs text-muted-foreground" title="Разбор вслепую: анализ модели и старые комментарии агента скрыты до завершения, чтобы ответ аналитика был независимым">
                 <EyeOff className="size-3.5" strokeWidth={1.5} aria-hidden />вслепую
               </span>
             )}
@@ -243,35 +231,6 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
             </dl>
             {inc.chain.length > 0 && <p className="mt-3 text-[13px]"><Link href={journalHref} className="text-[var(--ring)] hover:underline">Все события в журнале за время инцидента →</Link></p>}
           </Panel>
-
-          {!blind && (triageClaim || agentVerdicts.length > 0) && (
-            <Panel label="Разбор агентом" meta={verdictMeta}>
-              {pendingVerdict && <p className="mb-3 text-sm text-muted-foreground">Текст текущего вердикта пока не получен.</p>}
-              {agentVerdicts.length > 0 && (
-                <ol className="space-y-4">
-                  {agentVerdicts.map((v) => (
-                    <li key={v.session_id} className="border-l border-border pl-3">
-                      <div className="mb-1 flex flex-wrap items-center gap-x-2 text-[13px] text-muted-foreground">
-                        {tr.ok && <span>{v.session_id === triageClaim?.session_id ? "Текущий разбор" : "Предыдущий разбор"}</span>}
-                        <span className="font-medium text-foreground">{VERDICT_RU[v.verdict] ?? v.verdict}</span>
-                        <span>· уверенность {v.confidence.toFixed(1)}</span>
-                        {v.human_needed === 1 && <span className="text-[var(--status-warn)]">· нужен человек</span>}
-                        <span>· агент <span className="font-mono text-[12px]">{v.agent}</span></span>
-                        <Ago ts={v.created_at} now={now} className="ml-auto text-[12px]" />
-                      </div>
-                      <MarkdownBody className="c-well max-h-[50vh] overflow-auto p-3 text-sm leading-relaxed break-words">{v.markdown}</MarkdownBody>
-                    </li>
-                  ))}
-                </ol>
-              )}
-              {triageClaim && (
-                <p className="mt-3 text-[13px] text-muted-foreground">
-                  Вердикт агента — подсказка, статус меняет аналитик. Повторно агент возьмёт этот инцидент только после разрешения ниже.
-                </p>
-              )}
-              {canEdit && triageClaim && <div className="mt-3"><TriageReopenButton incidentId={inc.incident_id} sessionId={triageClaim.session_id} epoch={triageClaim.epoch} /></div>}
-            </Panel>
-          )}
 
           <Panel label="Работа по инциденту" id="work" meta={inc.owner ? `ответственный: ${inc.owner}` : "без ответственного"}>
             {changes.length > 0 && (

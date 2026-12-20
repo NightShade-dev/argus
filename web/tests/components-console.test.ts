@@ -52,7 +52,6 @@ const usersForm = C<typeof import("../src/components/console/users-form")>("user
 const respondForm = C<typeof import("../src/components/console/respond-mode-form")>("respond-mode-form");
 const blockBtn = C<typeof import("../src/components/console/block-ip-button")>("block-ip-button");
 const unblockBtn = C<typeof import("../src/components/console/unblock-ip-button")>("unblock-ip-button");
-const reopenBtn = C<typeof import("../src/components/console/triage-reopen-button")>("triage-reopen-button");
 const reanalyzeBtn = C<typeof import("../src/components/console/reanalyze-button")>("reanalyze-button");
 const boundary = C<typeof import("../src/components/console/incident-action-boundary")>("incident-action-boundary");
 const passwordForm = C<typeof import("../src/components/console/password-form")>("password-form");
@@ -511,10 +510,6 @@ test("прочие формы: пользователи, режим реагир
   assert.match(blk, /data-slot="alert-dialog-trigger"/, "блокировка — через подтверждение");
   assert.match(stripTags(blk), /блокир/i);
   assert.match(stripTags(html(h(unblockBtn.UnblockIpButton, { ip: "203.0.113.5", incidentId: "INC-7", action: async () => ({ error: null }) }))), /Снять|разблок/i);
-  const reopen = html(h(reopenBtn.TriageReopenButton, { incidentId: "INC-7", sessionId: "s1", epoch: 2 }));
-  assert.match(stripTags(reopen), /повторн|разбор/i);
-  assert.match(reopen, /name="session_id" value="s1"/);
-  assert.match(reopen, /name="epoch" value="2"/);
   assert.match(stripTags(html(h(reanalyzeBtn.ReanalyzeButton, { incidentId: "INC-7" }))), /разбор|разобрать/i);
   assert.match(stripTags(html(h(boundary.IncidentActionBoundary, { id: "INC-7", revision: "r1" }, "внутри"))), /внутри/);
   const pw = html(h(passwordForm.PasswordForm, { force: true }));

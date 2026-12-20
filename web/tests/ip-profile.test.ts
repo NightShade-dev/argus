@@ -239,9 +239,7 @@ test("interactive analysts alone receive markers, including IPv4-mapped variants
   const db = t.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify(mark)));
   const rows = [{ src_ip: raw.ip, dst_ip: "" }, { src_ip: "", dst_ip: ip }] as JournalEvent[];
   const session: Session = { kind: "console", role: "analyst", user: "id", mustChangePassword: false, sso: false };
-  for (const kind of ["api-token", "issuer", "triage-session"] as const) {
-    assert.equal(await markJournal(rows, { ...session, kind, role: "admin" }), rows);
-  }
+  assert.equal(await markJournal(rows, { ...session, kind: "api-token", role: "admin" }), rows);
   assert.equal(await markJournal(rows, { ...session, role: "viewer" }), rows);
   assert.equal(db.mock.callCount(), 0);
   const enriched = await markJournal(rows, session);

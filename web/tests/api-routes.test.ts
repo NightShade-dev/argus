@@ -1,5 +1,4 @@
-// Маршруты API под токеном ARGUS_API_TOKEN (сценарии сессии разбора — в
-// triage-scope.test.ts): /api/incidents (фильтры и страница — только проверенные
+// Маршруты API под токеном ARGUS_API_TOKEN: /api/incidents (фильтры и страница — только проверенные
 // значения доходят до запроса), /api/incidents/{id} и /markdown (форма ответа,
 // заголовки выгрузки, 400/404/503), /api/search (страница, csv/export, raw=0,
 // alerts без модуля Wazuh), /api/sources (форма SourceHealth из спецификации).

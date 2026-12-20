@@ -16,7 +16,7 @@ function validSince(since: string): boolean {
 // завершении инцидентов: вердикт (или причина и действие DevOps), эскалация,
 // верность уровня, признак слепого разбора. Автозакрытия не выдаются. Продолжение —
 // ?cursor=<next_cursor> (позиция (changed_at, incident_id, event_id), однозначна при равном времени).
-// Выгрузка — лимит export, сессии разбора закрыта.
+// Выгрузка — лимит export.
 export async function GET(req: Request): Promise<Response> {
   const guard = await apiGuard(req, "export");
   if (guard.response) return guard.response;

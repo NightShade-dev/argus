@@ -1,14 +1,12 @@
 // Спецификация API (api/openapi.yaml) не расходится с кодом: каждый route.ts в
 // src/app/api описан (путь и методы) и наоборот, у операций есть security и
-// успешный ответ, все $ref разрешаются, встроенная схема вердикта равна
-// triage-verdict.schema.json, копия в public/ совпадает с источником, а
+// успешный ответ, все $ref разрешаются, копия в public/ совпадает с источником, а
 // /api/version отдаёт путь к ней.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { installNextMocks, loadAuth } from "./_next-mock";
-import verdictSchema from "../src/lib/shared/triage-verdict.schema.json";
 import { OPENAPI_PATH } from "../src/lib/version";
 
 loadAuth();
@@ -102,20 +100,6 @@ test("все $ref разрешаются внутри документа", () =>
       cur = (cur as Record<string, unknown>)[key];
     }
   }
-});
-
-test("встроенная схема вердикта равна triage-verdict.schema.json (ссылки переадресованы в компонент)", () => {
-  const back = (v: unknown): unknown => {
-    if (Array.isArray(v)) return v.map(back);
-    if (v && typeof v === "object") {
-      return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, k === "$ref" && typeof x === "string" ? x.replace("#/components/schemas/TriageVerdict/$defs/", "#/$defs/") : back(x)]));
-    }
-    return v;
-  };
-  const source: Record<string, unknown> = { ...verdictSchema };
-  delete source.$schema;
-  delete source.$id;
-  assert.deepEqual(back(spec.components.schemas.TriageVerdict), source, "схема изменилась — пересоберите компонент TriageVerdict в api/openapi.yaml");
 });
 
 test("копия public/openapi.yaml совпадает с api/openapi.yaml, /api/version указывает на неё", async () => {

@@ -30,3 +30,7 @@ docker-compose.override.yml
 coverage/
 # статус migrator (scripts/migrate.sh → run/migrator/migrate.json)
 /run/
+
+# набор SigmaHQ (scripts/argus rules sigma)
+/rules.d/sigma/
+/rules.d.sigma.*/

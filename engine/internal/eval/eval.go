@@ -66,13 +66,20 @@ func Evaluate(in Input) ([]Detection, []Closer) {
 	}
 	var dets []Detection
 	var closers []Closer
+	sigma := rules.NewSigmaSet(in.Rules).Matched(events)
 	for _, r := range in.Rules {
 		exc := in.Exceptions[r.ID]
 		filtered := events
+		if r.Sigma {
+			if filtered = sigma[r]; len(filtered) == 0 {
+				continue
+			}
+		}
 		if len(exc) > 0 {
 			httpClient := r.GroupsByHTTPClient()
+			src := filtered
 			filtered = filtered[:0:0]
-			for _, e := range events {
+			for _, e := range src {
 				if !excluded(e, exc, httpClient) {
 					filtered = append(filtered, e)
 				}

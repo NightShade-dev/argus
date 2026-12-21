@@ -286,6 +286,10 @@ make replay                                   # залить записанны�
 Флаг `--summary` считает отдельные события и окна до объединения в инциденты.
 В учебном примере с журналом WAF можно независимо сверить запросы с планом работ.
 
+**Правила Sigma** исполняются без конвертации: `./scripts/argus rules sigma` ставит набор
+[SigmaHQ](https://github.com/SigmaHQ/sigma), свои `.yml` кладите в `rules.d/`. Что нужно от
+источников и что не поддержано — [docs/sigma.md](docs/sigma.md).
+
 Поведение вендоров на стыках (RouterOS, Huawei VRP, Vector, NetBird, Authentik, nftables, PBS) —
 в [docs/integrations.md](docs/integrations.md).
 
@@ -298,6 +302,7 @@ make replay                                   # залить записанны�
 | EDR: Kaspersky, Cortex XDR | syslog CEF, `SYSLOG_PEER_FORMAT=<адрес>=cef` | `:5514` |
 | CrowdStrike Falcon | Streaming API (OAuth2) | `collector.yml → falcon`, `FALCON_*` |
 | Sysmon, FIM, SCA, rootcheck | агент Wazuh → менеджер (модуль Wazuh) | `WAZUH_ALERTS_DIR` |
+| Windows: Sysmon, Security, PowerShell, Defender | Winlogbeat, Vector `windows_event_log`, NXLog в JSON — [примеры](docs/sigma.md#события-windows) | `POST …:8089/ingest/winlog` |
 | телеметрия хостов: диск, load, очереди | NDJSON с `value`/`unit` (`scripts/telemetry-sample.sh`) | `POST …:8089/ingest/events` |
 | Kubernetes audit | webhook | `POST https://<host>:8089/ingest/k8s-audit` |
 | GitLab (audit streaming, system hooks, pipeline) | webhook | `POST https://<host>:8089/ingest/gitlab` |
@@ -1323,7 +1328,8 @@ Wazuh — популярный open-source HIDS, поэтому его подд�
 9. **Образы** — `make deploy` проверяет подписи cosign (`COSIGN_PUBKEY` в `.env`);
    базовые образы пришпилены по digest, релиз не выходит с HIGH/CRITICAL в trivy.
 10. **Windows-хосты** — через агент Wazuh (модуль Wazuh, мастер «Добавить агента» на
-    странице «Управление») либо NXLog/Winlogbeat → syslog CEF в коллектор (6514/tcp с TLS).
+    странице «Управление») либо Vector/NXLog/Winlogbeat → `/ingest/winlog`
+    ([docs/sigma.md](docs/sigma.md#события-windows)).
 11. **Агенты разбора** — приёмник вебхука проверяет `X-Argus-Signature`; агенту с облачной
     моделью — `argus-mcp` в профиле `triage` (`ARGUS_MCP_TRIAGE_TOKEN`); изоляция самого
     раннера (сеть, файлы, инструменты модели) — на стороне раннера.

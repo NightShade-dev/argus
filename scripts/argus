@@ -201,7 +201,7 @@ case "${1:-}" in
       echo "init: модуль Wazuh выключен (ARGUS_INTEGRATION_WAZUH=0, WAZUH_* не требуются); включить позже — ./scripts/argus init --with-wazuh --no-up"
     fi
     chmod 600 .env
-    echo "init: .env готов (права 600). Пароль admin консоли после старта: docker compose exec web cat /data/admin-password.txt"
+    echo "init: .env готов (права 600). Пароль admin появится после первого открытия страницы входа: docker compose exec web cat /data/admin-password.txt"
     if [ "$up" = 1 ]; then make up; fi
     ;;
   quickstart)
@@ -219,18 +219,41 @@ case "${1:-}" in
     echo "→ образы $APP_VERSION"
     # Нет образа под эту версию или архитектуру — up соберёт его из исходников.
     docker compose pull --quiet --ignore-pull-failures || true
+    # Образ чужой архитектуры Docker скачивает молча, но под эмуляцией движок падает
+    # (Apple Silicon; релизы по 1.0.0-rc45 — только amd64): такие собираются здесь.
+    arch="$(docker version --format '{{.Server.Arch}}')"
+    build=()
+    for svc in $(docker compose config --services); do
+      img="$(docker compose config --images "$svc" | grep "/$svc:" || true)"
+      [ -n "$img" ] || continue
+      have="$(docker image inspect --format '{{.Architecture}}' "$img" 2>/dev/null || true)"
+      if [ "$have" != "$arch" ] && [ "$svc" != clickhouse ]; then build+=("$svc"); fi
+    done
+    if [ "${#build[@]}" -gt 0 ]; then
+      echo "→ нет готовых образов $arch: ${build[*]} — собираю из исходников, это несколько минут"
+      docker compose build --quiet "${build[@]}"
+    fi
     docker compose up -d
-    echo "→ жду консоль"
+    echo "→ жду консоль и движок"
     ready=0
     for _ in $(seq 1 90); do
-      if curl -kfsS --max-time 3 https://localhost:8443/api/version >/dev/null 2>&1; then ready=1; break; fi
+      # Консоль открывается и без движка, но инцидентов тогда не будет.
+      if curl -kfsS --max-time 3 https://localhost:8443/api/version >/dev/null 2>&1 &&
+        curl -fsS --max-time 3 http://localhost:8090/healthz >/dev/null 2>&1; then ready=1; break; fi
       sleep 2
     done
-    [ "$ready" = 1 ] || { docker compose ps; echo "quickstart: консоль не ответила за 3 минуты — docker compose logs web caddy" >&2; exit 1; }
+    [ "$ready" = 1 ] || { docker compose ps; echo "quickstart: консоль или движок не ответили за 3 минуты — docker compose logs web engine caddy" >&2; exit 1; }
     echo "→ демо-данные"
     "$ROOT/scripts/argus" replay fixtures/events/august.ndjson
     "$ROOT/scripts/argus" replay fixtures/events/identity.ndjson
-    pass="$(docker compose exec -T web cat /data/admin-password.txt 2>/dev/null || true)"
+    # Учётку admin консоль создаёт при первом обращении к странице входа.
+    pass=""; i=0
+    while [ -z "$pass" ] && [ "$i" -lt 15 ]; do
+      curl -ksSo /dev/null --max-time 10 https://localhost:8443/login 2>/dev/null || true
+      pass="$(docker compose exec -T web cat /data/admin-password.txt 2>/dev/null || true)"
+      [ -n "$pass" ] || sleep 1
+      i=$((i + 1))
+    done
     printf '\nГотово: https://localhost:8443 (сертификат самоподписанный)\n  логин:  admin\n  пароль: %s\nИнциденты появятся в течение минуты. Удалить всё: docker compose down -v && rm .env\n' "${pass:-тот, что вы задали}"
     ;;
   rules)

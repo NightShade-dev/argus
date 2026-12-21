@@ -1,0 +1,50 @@
+# ARGUS
+
+[Русский](README.md) · [Changelog](CHANGELOG.md)
+
+**A SIEM that fits on a single VM.** It collects logs from servers, Windows, firewalls, Kubernetes
+and CI into ClickHouse, detects attacks and outages with rules kept in git, and tracks each
+incident until it is closed.
+
+> The console UI and the full manual are in Russian only for now. Translations are welcome.
+
+![ARGUS overview](docs/img/overview.png)
+
+## Try it
+
+You need Docker with Compose, 8 GB of RAM, and ports 8443, 8089, 5514 and 2055 free.
+
+```sh
+git clone https://github.com/k1dory/argus && cd argus
+./scripts/argus quickstart
+```
+
+The command pulls prebuilt images, replays recorded attack traffic, and prints the URL and password.
+Incidents show up within a minute.
+
+## What is different
+
+- **3,300+ Sigma rules, no conversion.** Run `./scripts/argus rules sigma` and the
+  [SigmaHQ](https://github.com/SigmaHQ/sigma) set is live. All 197 attack recordings that ship with
+  SigmaHQ trigger the rule they were recorded for.
+- **One language for security and operations.** "20 failed SSH logins in 30 minutes" and "disk above
+  90% three times in a row" are written the same way and land in the same queue. Rules have tests
+  that run on recorded events.
+- **Person timeline.** Everything one person did in a period, across all of their accounts.
+- **Ready for AI agents.** Incident analysis by a local model with personal data redacted, an MCP
+  server, and signed webhooks for your own agent.
+- **Self-contained.** No telemetry and no required cloud. Images are signed with cosign, and a
+  release with a HIGH or CRITICAL vulnerability does not ship.
+
+## Connect your sources
+
+| Source | Endpoint |
+|---|---|
+| Windows: Sysmon, Security, PowerShell | Vector, Winlogbeat or NXLog → `:8089/ingest/winlog` |
+| Linux, containers, applications | Vector, Fluent Bit → `:8089/ingest/events` |
+| Firewalls and any syslog (RFC 5424/3164, CEF, LEEF) | `:5514`, TLS on `:6514` |
+| NetFlow v9 / IPFIX | `:2055` |
+| Kubernetes audit, GitLab, Harbor, Argo CD | webhooks on `:8089` |
+
+The collector and engine are written in Go, the console in Next.js, storage is ClickHouse.
+License: [AGPL-3.0](LICENSE). Report vulnerabilities as described in [SECURITY.md](SECURITY.md).

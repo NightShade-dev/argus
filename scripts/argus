@@ -2,6 +2,7 @@
 # argus — обёртка над стеком, как на лендинге:
 #   argus init [--analyst PROFILE] [--with-wazuh|--without-wazuh] [--no-up]
 #                                              → .env (600) со всеми секретами + make up
+#   argus quickstart                           → демо одной командой: готовые образы, данные, пароль
 #   argus rules test [--replay FILE [--decisions|--summary]] → тесты правил / replay
 #   argus rules list
 #   argus rules sigma [core|core+|core++|all]  → правила SigmaHQ в rules.d/sigma (обновить — та же команда)
@@ -14,7 +15,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-usage() { sed -n '2,12p' "$0"; exit 2; }
+usage() { sed -n '2,13p' "$0"; exit 2; }
 
 # set_var KEY VALUE — заменить первую строку KEY= или #KEY= в .env, иначе дописать.
 # Значение — без спецсимволов awk (0/1, имена профилей через запятую).
@@ -202,6 +203,35 @@ case "${1:-}" in
     chmod 600 .env
     echo "init: .env готов (права 600). Пароль admin консоли после старта: docker compose exec web cat /data/admin-password.txt"
     if [ "$up" = 1 ]; then make up; fi
+    ;;
+  quickstart)
+    # Только для демо: боевую установку записанный трафик засорил бы.
+    if [ -f .env ] && ! grep -qE '^ARGUS_QUICKSTART=1' .env; then
+      echo "quickstart: .env уже настроен — это не демо. Запуск: make up или make deploy" >&2; exit 1
+    fi
+    docker info >/dev/null 2>&1 || { echo "quickstart: Docker не запущен или недоступен" >&2; exit 1; }
+    "$ROOT/scripts/argus" init --no-up --without-wazuh >/dev/null
+    set_var ARGUS_QUICKSTART 1
+    set_var CONSOLE_HOST localhost
+    grep -qE '^ARGUS_IMAGE_PREFIX=.' .env || set_var ARGUS_IMAGE_PREFIX ghcr.io/k1dory/argus
+    chmod 600 .env
+    APP_VERSION="$(cat VERSION)"; export APP_VERSION
+    echo "→ образы $APP_VERSION"
+    # Нет образа под эту версию или архитектуру — up соберёт его из исходников.
+    docker compose pull --quiet --ignore-pull-failures || true
+    docker compose up -d
+    echo "→ жду консоль"
+    ready=0
+    for _ in $(seq 1 90); do
+      if curl -kfsS --max-time 3 https://localhost:8443/api/version >/dev/null 2>&1; then ready=1; break; fi
+      sleep 2
+    done
+    [ "$ready" = 1 ] || { docker compose ps; echo "quickstart: консоль не ответила за 3 минуты — docker compose logs web caddy" >&2; exit 1; }
+    echo "→ демо-данные"
+    "$ROOT/scripts/argus" replay fixtures/events/august.ndjson
+    "$ROOT/scripts/argus" replay fixtures/events/identity.ndjson
+    pass="$(docker compose exec -T web cat /data/admin-password.txt 2>/dev/null || true)"
+    printf '\nГотово: https://localhost:8443 (сертификат самоподписанный)\n  логин:  admin\n  пароль: %s\nИнциденты появятся в течение минуты. Удалить всё: docker compose down -v && rm .env\n' "${pass:-тот, что вы задали}"
     ;;
   rules)
     shift

@@ -647,7 +647,12 @@ services:
 
   # TLS-терминация: консоль :8443 (как у Wazuh dashboard) и вебхуки коллектора :8089.
   caddy:
-    image: ${REGISTRY_MIRROR:-docker.io}/library/caddy:2.8-alpine@sha256:af32e97399febea808609119bb21544d0265c58a02836576e32a2d082c262c17
+    # Своя сборка (caddy/Dockerfile): Go и зависимости с исправлениями раньше официального образа.
+    image: ${ARGUS_IMAGE_PREFIX:-argus}/caddy:${APP_VERSION:-dev}
+    build:
+      context: ./caddy
+      args:
+        REGISTRY: ${REGISTRY_MIRROR:-docker.io}
     environment:
       CONSOLE_HOST: ${CONSOLE_HOST:-localhost}
       # "internal" (свой CA Caddy) или "/certs/console.crt /certs/console.key"
@@ -674,11 +679,6 @@ services:
       - "${MCP_BIND:-127.0.0.1}:8445:8445"   # MCP для агентов за TLS (профиль mcp); наружу — MCP_BIND=0.0.0.0 + MCP_ALLOWED_NETS
     networks: [edge]
     <<: [*harden, *logging]
-    # Бинарник caddy в официальном образе несёт file capability
-    # cap_net_bind_service; с cap_drop ALL + no-new-privileges ядро отказывает
-    # в exec такого файла («operation not permitted»). Возвращаем ровно её —
-    # порты 8443/8089 выше 1024, сама привилегия не используется.
-    cap_add: [NET_BIND_SERVICE]
     depends_on:
       - web
       - collector

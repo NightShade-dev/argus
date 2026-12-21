@@ -104,7 +104,7 @@ EDR/XDR, Kubernetes, CI/CD, NetFlow, syslog и телеметрии хостов
   менеджером) появляются при `ARGUS_INTEGRATION_WAZUH=1`.
 - `mcp/` — `argus-mcp`: MCP-сервер для агентов (Claude Code, Cursor) поверх API консоли,
   профили `full` и `triage` (редакция, псевдонимы, только точные фильтры).
-- `caddy/` — TLS-терминация: консоль `:8443`, вебхуки коллектора `:8089`.
+- `caddy/` — TLS-терминация (своя сборка Caddy на текущем Go): консоль `:8443`, вебхуки коллектора `:8089`.
 
 ## Запуск
 
@@ -1407,7 +1407,7 @@ CI проверяет Go-модули (`gofmt`, `vet`, `test -race`), прави
 Локально `make lint` запускает линтеры, `make check` проверяет Compose и скрипты.
 
 Релиз — `release.yml` по тегу: проверка `VERSION`/`CHANGELOG`, сборка образов,
-`trivy` (HIGH/CRITICAL с исправлением — стоп), push в `ghcr.io`, подпись `cosign` (секрет
+`trivy` (любая HIGH/CRITICAL — стоп, без исключений), push в `ghcr.io`, подпись `cosign` (секрет
 `COSIGN_PRIVATE_KEY`), бинарники `argus-mcp` под все ОС, заметки релиза из CHANGELOG.
 
 Ревью PR: `.github/workflows/claude-review.yml` на каждый PR в `main` (кроме черновиков и

@@ -1,0 +1,18 @@
+# Уязвимости находят и в уже выпущенных образах: раз в неделю trivy проверяет последний
+# релиз и сторонние образы стека. Красный запуск — пора обновить базу и выпустить версию.
+name: security
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  trivy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+      - run: ARGUS_IMAGE_PREFIX="ghcr.io/${{ github.repository }}" APP_VERSION=latest ./scripts/trivy-images.sh

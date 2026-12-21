@@ -51,7 +51,7 @@ func TestSigmaUserRules(t *testing.T) {
 		t.Fatalf("в буфере %d событий, ожидалось 1", len(buf))
 	}
 	dets := eval.Run(rs, events)
-	if len(dets) != 1 || dets[0].Key != "ws-1|ivan" || len(dets[0].Events) != 1 {
+	if len(dets) != 1 || dets[0].Key != "ws-1" || len(dets[0].Events) != 1 {
 		t.Fatalf("сработки: %+v", dets)
 	}
 	dets, _ = eval.Evaluate(eval.Input{Rules: rs, Events: events, Exceptions: map[string][]eval.Exception{

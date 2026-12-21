@@ -129,7 +129,7 @@ func compileSigma(d *sigmaDoc) (*Rule, error) {
 	}
 	r := &Rule{Title: d.Title, ID: d.ID, Level: level, Tags: d.Tags, Sigma: true}
 	r.Detection.Condition = cond
-	r.Detection.GroupBy = "node, actor.name"
+	r.Detection.GroupBy = "node"
 	if web {
 		r.Detection.GroupBy = "http.client_ip, node"
 	}

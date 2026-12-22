@@ -66,6 +66,12 @@ func TestFromWinlogUnnamedDataAddressesAndPII(t *testing.T) {
 			t.Errorf("Data = %q: %s", got, s)
 		}
 	}
+	if a := get(`{"winlog":{"event_id":"1","channel":"Application","event_data":{"param1":"","param2":"b"}}}`).Attrs; a["Data"] != " b" {
+		t.Errorf("пустой param1 обрывает список: %q", a["Data"])
+	}
+	if a := get(`{"Event":{"System":{"EventID":1,"Channel":"Application"},"EventData":{"Data":[{"#attributes":{"Name":"Image"},"#text":"a.exe"},{"#text":"b"}]}}}`).Attrs; a["Image"] != "a.exe" || a["Data"] != "b" {
+		t.Errorf("именованные Data: %v", a)
+	}
 	e := get(`{"EventID":3,"Channel":"Microsoft-Windows-Sysmon/Operational","SourceIp":"::ffff:10.1.1.1","DestinationIp":"-","EventTime":"2026-12-20 03:01:00 +0300"}`)
 	if e.SrcIP != "10.1.1.1" || e.DstIP != "" || e.TS != "2026-12-20 00:01:00.000" {
 		t.Errorf("адреса и время: %q %q %q", e.SrcIP, e.DstIP, e.TS)

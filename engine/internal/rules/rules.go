@@ -98,6 +98,10 @@ type Rule struct {
 	// User — правило из пользовательского каталога (RULES_USER_DIR): происхождение
 	// по каталогу загрузки, а не по пути File (поставляемый user/x.yml — поставляемый).
 	User bool `yaml:"-" json:"-"`
+	// Sigma — правило в формате Sigma (sigma.go): вместо selection/filter — sigma.
+	Sigma bool `yaml:"-" json:"-"`
+
+	sigma *sigmaRule
 
 	selection []matcher
 	filter    []matcher
@@ -340,6 +344,9 @@ func (r *Rule) UsesFilter() bool {
 
 // Match — событие проходит selection (и не попадает под filter).
 func (r *Rule) Match(e *model.Event) bool {
+	if r.sigma != nil {
+		return r.sigma.source(e) && r.sigma.match(&sigmaView{e: e})
+	}
 	for _, m := range r.selection {
 		if !m(e) {
 			return false
@@ -415,7 +422,7 @@ func Load(dir string) ([]*Rule, error) {
 type RuleError struct {
 	File   string
 	ID     string
-	Reason string // schema_unknown_field | duplicate_id | parse_error | invalid_value | shipped_id_taken (путь поля — только в Err)
+	Reason string // schema_unknown_field | duplicate_id | parse_error | invalid_value | shipped_id_taken | sigma_unsupported (путь поля — только в Err)
 	Err    error
 	User   bool // файл пользовательского каталога (как Rule.User)
 }
@@ -441,7 +448,10 @@ func (e *UnknownFieldError) Error() string {
 func reasonOf(err error) string {
 	var uf *UnknownFieldError
 	var te *yaml.TypeError
+	var se *SigmaError
 	switch {
+	case errors.As(err, &se):
+		return ReasonSigma
 	case errors.As(err, &uf):
 		return "schema_unknown_field"
 	case errors.As(err, &te), strings.HasPrefix(err.Error(), "yaml:"):
@@ -670,6 +680,14 @@ func LoadFile(path string) (*Rule, error) {
 	raw, err := readRuleFile(path)
 	if err != nil {
 		return nil, err
+	}
+	if looksSigma(raw) { // ошибку разбора правила ARGUS вернёт checkFields
+		r, err := loadSigma(raw)
+		if err != nil {
+			return nil, err
+		}
+		r.File = filepath.Base(path)
+		return r, nil
 	}
 	warn, err := checkFields(raw)
 	if err != nil {

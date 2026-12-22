@@ -855,8 +855,9 @@ func main() {
 	}
 	handlers := &listen.HTTPHandlers{
 		Token: cfg.Listeners.HTTP.Token, K8sCluster: cfg.K8s.Cluster,
-		EmitBatch: emitHTTPBatch,
-		ParseLine: parseLine,
+		EmitBatch:   emitHTTPBatch,
+		ParseLine:   parseLine,
+		ParseWinlog: norm.FromWinlog,
 		ParseWAFAudit: func(obj json.RawMessage, peer listen.Peer) (model.Event, bool) {
 			return wafAuditEvent(norm, obj, peer)
 		},

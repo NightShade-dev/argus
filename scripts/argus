@@ -4,6 +4,7 @@
 #                                              → .env (600) со всеми секретами + make up
 #   argus rules test [--replay FILE [--decisions|--summary]] → тесты правил / replay
 #   argus rules list
+#   argus rules sigma [core|core+|core++|all]  → правила SigmaHQ в rules.d/sigma (обновить — та же команда)
 #   argus replay FILE.ndjson                   → залить события в коллектор
 #   argus status                               → здоровье сервисов
 # Модуль Wazuh (shipper, policyd, страницы «Управление»/SCA) включается
@@ -13,7 +14,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-usage() { sed -n '2,11p' "$0"; exit 2; }
+usage() { sed -n '2,12p' "$0"; exit 2; }
 
 # set_var KEY VALUE — заменить первую строку KEY= или #KEY= в .env, иначе дописать.
 # Значение — без спецсимволов awk (0/1, имена профилей через запятую).
@@ -95,6 +96,45 @@ ensure_secret() {
     printf '%s=%s\n' "$key" "$val" >>.env
   fi
   echo "init: $key сгенерирован"
+}
+
+# sigma_install SET — выпуск SigmaHQ в каталог пользовательских правил. Набор ставится
+# целиком: прежний sigma/ заменяется, свои правила держите рядом. SIGMA_VERSION —
+# другой выпуск; его контрольная сумма неизвестна, поэтому нужна SIGMA_SHA256.
+sigma_install() {
+  local set="$1" asset sha="" version="${SIGMA_VERSION:-r2026-07-01}" root tmp n
+  case "$set" in
+    core)   asset=sigma_core.zip      sha=45ccbd62cbf0d7ccca6f44eaa010f86bb24f082b5411c5e22c71907e7770ee46 ;;
+    core+)  asset=sigma_core%2B.zip   sha=188b56f8f4bf69b26c0201b4f192edbe8fef165c38b7ff9a9eafc3fe4f5f72ae ;;
+    core++) asset=sigma_core%2B%2B.zip sha=469d83e1d1bbdb4d7876466ff1a728550fae5a20115b91339d58d20e894e7477 ;;
+    all)    asset=sigma_all_rules.zip sha=5725c91b5813587ad6a4b0b8e0233fa44348b1595f818d8b7fd39d6033385085 ;;
+    *) usage ;;
+  esac
+  if [ -n "${SIGMA_VERSION:-}" ]; then sha="${SIGMA_SHA256:?SIGMA_SHA256 — контрольная сумма архива выпуска $version}"; fi
+  command -v unzip >/dev/null || { echo "rules sigma: нужен unzip" >&2; exit 1; }
+  root="${ARGUS_USER_RULES_DIR:-}"
+  if [ -z "$root" ] && [ -f .env ]; then root="$(grep -E '^ARGUS_USER_RULES_DIR=' .env | head -1 | cut -d= -f2- | sed 's/[[:space:]]*#.*$//' || true)"; fi
+  root="${root:-./rules.d}"; root="${root%/}"
+  [ -d "$root" ] || { echo "rules sigma: нет каталога $root" >&2; exit 1; }
+  if [ -e "$root/sigma" ] && [ ! -f "$root/sigma/.argus-sigma" ]; then
+    echo "rules sigma: $root/sigma создан не этой командой — переименуйте его" >&2; exit 1
+  fi
+  # Рядом с каталогом правил, а не внутри: движок не увидит недокачанный набор, mv атомарен.
+  tmp="$(mktemp -d "$root.sigma.XXXXXX")"
+  # shellcheck disable=SC2064  # путь подставляется сейчас: local не доживёт до EXIT
+  trap "rm -rf '$tmp'" EXIT
+  curl -fsSL --retry 3 -o "$tmp/sigma.zip" "https://github.com/SigmaHQ/sigma/releases/download/$version/$asset"
+  if command -v sha256sum >/dev/null; then n="$(sha256sum "$tmp/sigma.zip")"; else n="$(shasum -a 256 "$tmp/sigma.zip")"; fi
+  [ "${n%% *}" = "$sha" ] || { echo "rules sigma: контрольная сумма $asset не совпала" >&2; exit 1; }
+  mkdir "$tmp/sigma"
+  unzip -q "$tmp/sigma.zip" '*.yml' -d "$tmp/sigma"
+  n="$(find "$tmp/sigma" -name '*.yml' | wc -l | tr -d ' ')"
+  [ "$n" -gt 0 ] || { echo "rules sigma: в архиве нет правил" >&2; exit 1; }
+  echo "$version $set" >"$tmp/sigma/.argus-sigma"
+  chmod -R u=rwX,go=rX "$tmp/sigma"   # движок в контейнере работает не от владельца
+  if [ -e "$root/sigma" ]; then mv "$root/sigma" "$tmp/old"; fi
+  mv "$tmp/sigma" "$root/sigma" || { [ ! -e "$tmp/old" ] || mv "$tmp/old" "$root/sigma"; echo "rules sigma: набор не заменён" >&2; exit 1; }
+  echo "rules sigma: $version, набор $set — $n правил в $root/sigma; движок подхватит их сам"
 }
 
 case "${1:-}" in
@@ -187,6 +227,7 @@ case "${1:-}" in
         fi
         ;;
       list) engine rules list ;;
+      sigma) sigma_install "${2:-core}" ;;
       *) usage ;;
     esac
     ;;

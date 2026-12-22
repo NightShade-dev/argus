@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"strings"
@@ -29,6 +30,7 @@ type HTTPHandlers struct {
 	ParseLine     func(string, Peer) (model.Event, bool)
 	WAFAudit      func(json.RawMessage) bool                      // транзакция ModSecurity/Coraza в JSON
 	ParseWAFAudit func(json.RawMessage, Peer) (model.Event, bool) // peer — для узла по умолчанию
+	ParseWinlog   func(obj json.RawMessage) (model.Event, bool)   // запись журнала Windows
 	Health        func() any
 	Metrics       func(full bool) string // full — с именами источников (по токену)
 }
@@ -132,28 +134,9 @@ func (h *HTTPHandlers) Mux() http.Handler {
 	}))
 	// Audit-лог ModSecurity / Coraza в JSON (SecAuditLogFormat JSON): объект на транзакцию, NDJSON или массив.
 	mux.HandleFunc("POST /ingest/modsecurity", h.auth(func(w http.ResponseWriter, r *http.Request) {
-		// Сначала разбираем весь батч, потом эмитим: иначе ошибка на N-м объекте
-		// вернёт 400 после N-1 принятых, клиент повторит — дубли.
-		var objs []json.RawMessage
-		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<20))
-		for {
-			var obj json.RawMessage
-			if err := dec.Decode(&obj); err == io.EOF {
-				break
-			} else if err != nil {
-				writeIngestReadError(w, "modsecurity", err)
-				return
-			}
-			if len(obj) > 0 && obj[0] == '[' {
-				var arr []json.RawMessage
-				if err := json.Unmarshal(obj, &arr); err != nil {
-					http.Error(w, "modsecurity: "+err.Error(), http.StatusBadRequest)
-					return
-				}
-				objs = append(objs, arr...)
-				continue
-			}
-			objs = append(objs, obj)
+		objs, ok := readObjects(w, r, "modsecurity")
+		if !ok {
+			return
 		}
 		if h.ParseWAFAudit != nil {
 			peer := Peer{Addr: remoteHost(r), Transport: "http"}
@@ -173,6 +156,29 @@ func (h *HTTPHandlers) Mux() http.Handler {
 			}
 			accepted(w, n)
 		}
+	}))
+	// Журналы Windows в JSON: Winlogbeat, Vector, NXLog, выгрузка EVTX (NDJSON или массив).
+	mux.HandleFunc("POST /ingest/winlog", h.auth(func(w http.ResponseWriter, r *http.Request) {
+		objs, ok := readObjects(w, r, "winlog")
+		if !ok {
+			return
+		}
+		events := make([]model.Event, 0, len(objs))
+		for _, o := range objs {
+			if h.ParseWinlog != nil {
+				if e, ok := h.ParseWinlog(o); ok {
+					events = append(events, e)
+				}
+			}
+		}
+		if len(events) == 0 && len(objs) > 0 {
+			http.Error(w, "winlog: ни одной записи с EventID и Channel", http.StatusBadRequest)
+			return
+		}
+		if n := len(objs) - len(events); n > 0 {
+			slog.Warn("winlog: записи без EventID и Channel пропущены", "skipped", n, "accepted", len(events))
+		}
+		h.acceptEvents(w, r, events)
 	}))
 	// Уже нормализованные события NDJSON: replay фикстур, свои коллекторы.
 	mux.HandleFunc("POST /ingest/events", h.auth(func(w http.ResponseWriter, r *http.Request) {
@@ -195,6 +201,32 @@ func (h *HTTPHandlers) Mux() http.Handler {
 	// Серверный спан по шаблону маршрута. Источники — внешние системы: их
 	// traceparent не принимается (трасса начинается здесь); /healthz и /metrics не трассируются.
 	return telemetry.Handler(recoverHandler(mux), telemetry.ServerOptions{Route: telemetry.MuxRoute(mux), Skip: []string{"/healthz", "/metrics"}})
+}
+
+// readObjects — весь батч до приёма: иначе ошибка на N-м объекте вернёт 400 после N-1
+// принятых, клиент повторит — дубли. Объекты — NDJSON или массивы.
+func readObjects(w http.ResponseWriter, r *http.Request, source string) ([]json.RawMessage, bool) {
+	var objs []json.RawMessage
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<20))
+	for {
+		var obj json.RawMessage
+		if err := dec.Decode(&obj); err == io.EOF {
+			return objs, true
+		} else if err != nil {
+			writeIngestReadError(w, source, err)
+			return nil, false
+		}
+		if len(obj) > 0 && obj[0] == '[' {
+			var arr []json.RawMessage
+			if err := json.Unmarshal(obj, &arr); err != nil {
+				http.Error(w, source+": "+err.Error(), http.StatusBadRequest)
+				return nil, false
+			}
+			objs = append(objs, arr...)
+			continue
+		}
+		objs = append(objs, obj)
+	}
 }
 
 func readIngestBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, bool) {

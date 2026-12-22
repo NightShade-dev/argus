@@ -89,10 +89,17 @@ func (s ruleSet) loadEach() (shipped, user []*rules.Rule, rejected []rules.RuleE
 		return shipped, nil, rejected, nil
 	}
 	us, bad, err := rules.LoadEach(s.user)
-	if err == nil && len(bad) > 0 {
-		errs := make([]error, len(bad))
-		for i := range bad {
-			errs[i] = bad[i]
+	if err == nil {
+		// Правило Sigma, которое движок не умеет исполнить, — отказ этого файла: набор
+		// SigmaHQ из тысяч правил не должен отключаться из-за одного regex с lookahead.
+		var errs []error
+		for _, re := range bad {
+			if re.Reason == rules.ReasonSigma {
+				re.File, re.User = userPrefix+re.File, true
+				rejected = append(rejected, re)
+				continue
+			}
+			errs = append(errs, re)
 		}
 		err = errors.Join(errs...)
 	}

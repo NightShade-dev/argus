@@ -598,11 +598,22 @@ func (e *engine) ingest(ctx context.Context, rs []*rules.Rule, events []*model.E
 	// (кроме правил молчания — им хватает последнего события группы),
 	// close_on или reset хотя бы одного правила. При тысячах EPS это
 	// уменьшает буфер на порядки — оценка остаётся дешёвой.
+	// Правила Sigma идут отдельно, сгруппированные по logsource: их бывают тысячи, и
+	// перебор по одному на каждый поток NetFlow занимал бы ядро целиком.
+	sigma, native := rules.NewSigmaSet(rs), rs
+	if sigma != nil {
+		native = make([]*rules.Rule, 0, len(rs))
+		for _, r := range rs {
+			if !r.Sigma {
+				native = append(native, r)
+			}
+		}
+	}
 	for _, ev := range events {
 		if e.absence != nil {
-			e.absence.Observe(rs, ev)
+			e.absence.Observe(native, ev)
 		}
-		if isCandidate(rs, ev) {
+		if isCandidate(native, ev) || sigma.Any(ev) {
 			buffer = append(buffer, ev)
 		}
 	}

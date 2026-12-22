@@ -165,3 +165,24 @@ func TestIngestSyslogTwoPass(t *testing.T) {
 		t.Errorf("обычный батч: %d %q peers=%d", code, resp, len(*peers))
 	}
 }
+
+func TestIngestWinlog(t *testing.T) {
+	var got []model.Event
+	h := (&HTTPHandlers{
+		Emit: func(e model.Event) { got = append(got, e) },
+		ParseWinlog: func(o json.RawMessage) (model.Event, bool) {
+			return model.Event{Action: "windows.1"}, strings.Contains(string(o), "event_id")
+		},
+	}).Mux()
+	post := func(body string) int {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("POST", "/ingest/winlog", strings.NewReader(body)))
+		return w.Code
+	}
+	if c := post("{\"event_id\":1}\n[{\"event_id\":2},{\"x\":1}]"); c != 202 || len(got) != 2 {
+		t.Fatalf("код %d, событий %d", c, len(got))
+	}
+	if c := post(`{"x":1}`); c != 400 || len(got) != 2 {
+		t.Fatalf("нечитаемый батч принят: код %d", c)
+	}
+}

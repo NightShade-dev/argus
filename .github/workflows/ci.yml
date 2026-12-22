@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        module: [collector, engine, policyd, mcp, triage]
+        module: [collector, engine, policyd, mcp, triage, caddy]
         # Живой ClickHouse нужен только движку: engine/internal/store/live_test.go
         # (все миграции с нуля и каждый запрос хранилища на настоящей базе). Пустой
         # image — сервис не запускается: остальные модули не ждут лишний контейнер.
@@ -226,6 +226,13 @@ jobs:
           sudo apt-get install -y -qq shellcheck >/dev/null && shellcheck -S warning scripts/*.sh scripts/argus
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - run: APP_VERSION=ci docker compose --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml --profile wazuh --profile mcp build
+      # Все образы стека, и сторонние: до 2026-12-22 trivy видел только шесть своих, а
+      # готовый Caddy на входе нёс 105 HIGH/CRITICAL.
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0
+      - name: trivy, HIGH/CRITICAL без исключений (блокирующий)
+        run: APP_VERSION=ci ./scripts/trivy-images.sh
       - name: mcp без compose — как в release.yml (именованный контекст triage)
         run: docker build -q --build-context triage=./triage -t argus-ci/mcp:check ./mcp
       - name: engine — поставляемый набор для internal/registry в образе (compose собирает его так же)

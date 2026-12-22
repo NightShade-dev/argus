@@ -25,7 +25,7 @@ verify-images: ## Проверить подписи cosign образов вер
 	ARGUS_IMAGE_PREFIX="$${ARGUS_IMAGE_PREFIX:-$$(envval ARGUS_IMAGE_PREFIX)}"; \
 	if [ -z "$$COSIGN_PUBKEY" ]; then echo "verify-images: COSIGN_PUBKEY не задан — подписи не проверяются"; exit 0; fi; \
 	command -v cosign >/dev/null || { echo "verify-images: cosign не установлен, а COSIGN_PUBKEY задан"; exit 1; }; \
-	for s in shipper policyd collector engine web mcp; do \
+	for s in shipper policyd collector engine web mcp caddy; do \
 	  img="$${ARGUS_IMAGE_PREFIX:?ARGUS_IMAGE_PREFIX не задан}/$$s:$(APP_VERSION)"; \
 	  cosign verify --key "$$COSIGN_PUBKEY" "$$img" >/dev/null || { echo "verify-images: подпись $$img не прошла"; exit 1; }; \
 	  echo "verify-images: $$img ok"; \
@@ -38,7 +38,7 @@ check: ## Валидность compose и скриптов: docker compose confi
 	@if command -v shellcheck >/dev/null; then shellcheck -S warning scripts/*.sh scripts/argus; else echo "shellcheck не установлен — пропуск"; fi
 
 lint: ## То же, что CI: gofmt/vet, eslint, cargo fmt/clippy
-	@for m in collector engine policyd mcp triage; do (cd $$m && test -z "$$(gofmt -l .)" && go vet ./...) || exit 1; done
+	@for m in collector engine policyd mcp triage caddy; do (cd $$m && test -z "$$(gofmt -l .)" && go vet ./...) || exit 1; done
 	cd web && npx eslint src
 	cd shipper && cargo fmt --check && cargo clippy --all-targets -- -D warnings
 

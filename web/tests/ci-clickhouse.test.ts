@@ -21,7 +21,7 @@ test("CI: ClickHouse включён только для engine в матрице
   const job = workflow.jobs.go;
   const matrix = job.strategy?.matrix;
   assert.ok(matrix);
-  assert.deepEqual([...matrix.module].sort(), ["collector", "engine", "mcp", "policyd", "triage"]);
+  assert.deepEqual([...matrix.module].sort(), ["caddy", "collector", "engine", "mcp", "policyd", "triage"]);
   const withServer = matrix.module.filter((module) => matrix.include?.some((row) => row.module === module && row.clickhouse));
   assert.deepEqual(withServer, ["engine"], "дорогой сервис нужен только модулю с живыми тестами");
   assert.equal(job.services?.clickhouse?.image.replace(/\s+/g, ""), "${{matrix.clickhouse||''}}", "пустой image отключает сервис в остальных строках матрицы");

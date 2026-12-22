@@ -231,7 +231,8 @@ case "${1:-}" in
     if [ "$up" = 1 ]; then make up; fi
     ;;
   quickstart)
-    lang="$(sed -nE 's/^ARGUS_LANG=(ru|en).*/\1/p' .env 2>/dev/null | head -1)"; # Демо без ARGUS_LANG поставлено до появления английского — оно русское.
+    lang="$(sed -nE 's/^ARGUS_LANG=(ru|en).*/\1/p' .env 2>/dev/null | head -1 || true)"
+    # Демо без ARGUS_LANG поставлено до появления английского — оно русское.
     if [ -z "$lang" ]; then if [ -f .env ]; then lang=ru; else lang="$(system_lang)"; fi; fi
     # Только для демо: боевую установку записанный трафик засорил бы.
     if [ -f .env ] && ! grep -qE '^ARGUS_QUICKSTART=1' .env; then

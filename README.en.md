@@ -9,7 +9,7 @@ incident until it is closed.
 > The console follows your system language: English, or Russian on Russian systems. Override it with
 > `ARGUS_LANG=en`. The full [manual](docs/manual.md) is in Russian only for now; translations are welcome.
 
-![ARGUS overview](docs/img/overview.en.png)
+![One-minute demo: quickstart, incident queue, an AI agent investigating](docs/img/demo.gif)
 
 ## Try it
 
@@ -36,6 +36,8 @@ Incidents show up within a minute.
   server, and signed webhooks for your own agent.
 - **Self-contained.** No telemetry and no required cloud. Images are signed with cosign, and a
   release with a HIGH or CRITICAL vulnerability does not ship.
+
+![ARGUS overview](docs/img/overview.en.png)
 
 ## Let an AI agent investigate
 

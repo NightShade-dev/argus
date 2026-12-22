@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { useEffect, useRef, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { RotateCw } from "lucide-react";
@@ -22,6 +23,6 @@ export function RefreshDataButton() {
     start(() => router.refresh());
   }}>
     {pending ? <span className="ascii-spin" aria-hidden /> : <RotateCw strokeWidth={1.5} />}
-    {pending ? "Обновляю…" : "Обновить"}
+    {pending ? tr("Обновляю…") : tr("Обновить")}
   </Button>;
 }

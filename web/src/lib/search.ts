@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 import "server-only";
 // Свободный поиск по алертам Wazuh и по событиям единой схемы (аналог Discover).
 // Строка запроса → параметризованный SQL: значения только через {pN:Type},
@@ -58,8 +59,8 @@ export const INDEXES: Record<IndexKey, IndexDef> = {
       log: { col: "full_log", kind: "text", label: ql("alerts", "log") },
     },
     columns: [
-      { key: "time", label: "Время" }, { key: "rule_level", label: "Уровень" }, { key: "rule_id", label: "Правило" },
-      { key: "rule_description", label: "Описание" }, { key: "agent_name", label: "Агент" }, { key: "srcip", label: "IP источника" }, { key: "location", label: "Источник" },
+      { key: "time", label: tr("Время") }, { key: "rule_level", label: tr("Уровень") }, { key: "rule_id", label: tr("Правило") },
+      { key: "rule_description", label: tr("Описание") }, { key: "agent_name", label: tr("Агент") }, { key: "srcip", label: tr("IP источника") }, { key: "location", label: tr("Источник") },
     ],
     // ВАЖНО: алиасы в select не должны повторять имена колонок таблицы —
   // ClickHouse подставит алиас и в WHERE (см. has(rule_groups, …)).
@@ -99,8 +100,8 @@ export const INDEXES: Record<IndexKey, IndexDef> = {
       rule: { col: "action", kind: "rule", label: ql("events", "rule") },
     },
     columns: [
-      { key: "time", label: "Время" }, { key: "severity", label: "Уровень" }, { key: "source", label: "Источник" }, { key: "action", label: "Действие" },
-      { key: "actor_name", label: "Субъект" }, { key: "object", label: "Объект" }, { key: "node", label: "Хост" }, { key: "src_ip", label: "IP источника" }, { key: "dst_ip", label: "IP назначения" },
+      { key: "time", label: tr("Время") }, { key: "severity", label: tr("Уровень") }, { key: "source", label: tr("Источник") }, { key: "action", label: tr("Действие") },
+      { key: "actor_name", label: tr("Субъект") }, { key: "object", label: tr("Объект") }, { key: "node", label: tr("Хост") }, { key: "src_ip", label: tr("IP источника") }, { key: "dst_ip", label: tr("IP назначения") },
     ],
     select: `toString(ts) AS time, severity, source, source_class, action, outcome, actor_name, object, node, src_ip, dst_ip, src_port, dst_port, proto, pii, toString(attrs) AS attributes, raw`,
     severity: { col: "severity", thresholds: SEVERITY.events },
@@ -118,7 +119,7 @@ export function availableIndexes(): IndexKey[] {
   return wazuhEnabled() ? ["alerts", "events"] : ["events"];
 }
 
-export const WAZUH_DISABLED_ERROR = "индекс alerts недоступен: модуль Wazuh выключен (ARGUS_INTEGRATION_WAZUH)";
+export const WAZUH_DISABLED_ERROR = tr("индекс alerts недоступен: модуль Wazuh выключен (ARGUS_INTEGRATION_WAZUH)");
 
 export type SearchInput = {
   index: IndexKey;
@@ -201,11 +202,11 @@ export function buildWhere(input: SearchInput): Built {
   let bucketMinutes = RANGES[input.range].bucketMinutes;
 
   const from = parseDt(input.from);
-  if (input.from && !from) return { where: "", params, error: "начало интервала: ожидается дата вида 2026-09-13T10:00 (UTC)", bucketMinutes };
+  if (input.from && !from) return { where: "", params, error: tr("начало интервала: ожидается дата вида 2026-09-13T10:00 (UTC)"), bucketMinutes };
   if (from) {
     // Точный интервал: конец — не позже «сейчас», перепутанные границы меняем местами.
     let to = parseDt(input.to) ?? { ch: "", ms: Date.now() };
-    if (input.to && !parseDt(input.to)) return { where: "", params, error: "конец интервала: ожидается дата вида 2026-09-13T23:59 (UTC)", bucketMinutes };
+    if (input.to && !parseDt(input.to)) return { where: "", params, error: tr("конец интервала: ожидается дата вида 2026-09-13T23:59 (UTC)"), bucketMinutes };
     let start = from;
     if (to.ms < start.ms) [start, to] = [to as { ch: string; ms: number }, start];
     params.from = start.ch;
@@ -234,7 +235,7 @@ export function buildWhere(input: SearchInput): Built {
   };
   const errors: string[] = [];
   const terms = parseQuery(input.q.slice(0, MAX_QUERY_LEN));
-  if (terms.length > MAX_TERMS) errors.push(`слишком много условий: ${terms.length}, максимум ${MAX_TERMS}`);
+  if (terms.length > MAX_TERMS) errors.push(tr("слишком много условий: {0}, максимум {1}", terms.length, MAX_TERMS));
   for (const t of terms.slice(0, MAX_TERMS)) {
     if (t.field === null) {
       const { exact, prefilter } = freeTextCondition(def, t.value, p);
@@ -290,26 +291,26 @@ function termCondition(def: IndexDef, t: Term, p: (v: string | number, type: str
     mapKey = t.field.slice(5);
   }
   if (!f) {
-    errors.push(`неизвестное поле «${t.field}»; доступны: ${Object.keys(def.fields).join(", ")}`);
+    errors.push(tr("неизвестное поле «{0}»; доступны: {1}", t.field, Object.keys(def.fields).join(", ")));
     return null;
   }
   // Маска — у значения без кавычек и у ~"…"; в обычных кавычках «*» буквальная
   // (точные фильтры MCP, фасеты). Старая маска в кавычках — подсказка, а не пустая выдача.
   if (t.starInQuotes && f.kind !== "clientip") {
-    errors.push(`«${t.field}»: маска «*» в кавычках больше не работает — для маски уберите кавычки или напишите ${t.field}:~"${t.value}", для буквальной звёздочки — \\*`);
+    errors.push(tr("«{0}»: маска «*» в кавычках больше не работает — для маски уберите кавычки или напишите {1}:~\"{2}\", для буквальной звёздочки — \\*", t.field, t.field, t.value));
     return null;
   }
   const wildcard = (!t.quoted || t.mask === true) && t.value.includes("*");
   const like = () => p(t.value.replace(/[\\%_]/g, "\\$&").replace(/\*/g, "%"), "String");
   if (f.kind !== "number" && t.op !== "=" && t.op !== "!=") {
-    errors.push(`для поля «${t.field}» допустимы только = и !=`);
+    errors.push(tr("для поля «{0}» допустимы только = и !=", t.field));
     return null;
   }
   switch (f.kind) {
     case "clientip": {
       const ip = profileIp(t.value);
       if (!ip || t.mask) {
-        errors.push("Для clientip укажите один IPv4 или IPv6 без маски, порта и зоны");
+        errors.push(tr("Для clientip укажите один IPv4 или IPv6 без маски, порта и зоны"));
         return null;
       }
       // Без ifNull оба вида отрицания отбросили бы и записи без валидного IP.
@@ -319,7 +320,7 @@ function termCondition(def: IndexDef, t: Term, p: (v: string | number, type: str
     case "number": {
       const num = Number(t.value);
       if (!Number.isFinite(num)) {
-        errors.push(`поле «${t.field}» числовое, а значение «${t.value}» — нет`);
+        errors.push(tr("поле «{0}» числовое, а значение «{1}» — нет", t.field, t.value));
         return null;
       }
       return `${f.col} ${NUM_OPS[t.op]} ${p(num, "Float64")}`;
@@ -329,7 +330,7 @@ function termCondition(def: IndexDef, t: Term, p: (v: string | number, type: str
       return t.op === "!=" ? `NOT ${c}` : c;
     }
     case "map": {
-      if (!mapKey) { errors.push("атрибут указывается как attr.<ключ>:значение"); return null; }
+      if (!mapKey) { errors.push(tr("атрибут указывается как attr.<ключ>:значение")); return null; }
       const c = wildcard ? `${f.col}[${p(mapKey, "String")}] ILIKE ${like()}` : `${f.col}[${p(mapKey, "String")}] = ${p(t.value, "String")}`;
       return t.op === "!=" ? `NOT (${c})` : c;
     }
@@ -379,9 +380,9 @@ const CH_MEMORY_LIMIT_EXCEEDED = 241;
  *  сервера, а не по тексту (он зависит от версии и локали); текст — только в лог. */
 export function searchErrorMessage(e: unknown): string {
   const code = e instanceof ClickHouseError ? e.code : null;
-  if (code === CH_TIMEOUT_EXCEEDED) return `запрос не уложился в ${SEARCH_SETTINGS.max_execution_time} с — сузьте интервал или добавьте поле`;
-  if (code === CH_MEMORY_LIMIT_EXCEEDED) return "запросу не хватило памяти — сузьте интервал";
-  return "хранилище недоступно или запрос отклонён — подробности в логе консоли";
+  if (code === CH_TIMEOUT_EXCEEDED) return tr("запрос не уложился в {0} с — сузьте интервал или добавьте поле", SEARCH_SETTINGS.max_execution_time);
+  if (code === CH_MEMORY_LIMIT_EXCEEDED) return tr("запросу не хватило памяти — сузьте интервал");
+  return tr("хранилище недоступно или запрос отклонён — подробности в логе консоли");
 }
 
 export type Facet = SearchResult["facets"][number];
@@ -504,7 +505,7 @@ export async function search(input: SearchInput): Promise<SearchResult> {
   } else {
     console.error("search series:", seriesR.reason instanceof Error ? seriesR.reason.message : seriesR.reason);
     incomplete.push("series");
-    notes.push(`распределение и итог не посчитаны: ${partErrorMessage(seriesR.reason, SERIES_SETTINGS.max_execution_time)}`);
+    notes.push(tr("распределение и итог не посчитаны: {0}", partErrorMessage(seriesR.reason, SERIES_SETTINGS.max_execution_time)));
     total = lowerBoundTotal(plan, rows.length);
     totalExact = false;
   }
@@ -517,7 +518,7 @@ export async function search(input: SearchInput): Promise<SearchResult> {
     } else {
       console.error("search facets:", facetsR.reason instanceof Error ? facetsR.reason.message : facetsR.reason);
       incomplete.push("facets");
-      notes.push(`поля не посчитаны: ${partErrorMessage(facetsR.reason, FACETS_SETTINGS.max_execution_time)}`);
+      notes.push(tr("поля не посчитаны: {0}", partErrorMessage(facetsR.reason, FACETS_SETTINGS.max_execution_time)));
     }
   }
   return {
@@ -540,9 +541,9 @@ export async function search(input: SearchInput): Promise<SearchResult> {
 /** Причина для части страницы (гистограмма, фасеты) — с её собственным бюджетом. */
 export function partErrorMessage(e: unknown, seconds: number): string {
   const code = e instanceof ClickHouseError ? e.code : null;
-  if (code === CH_TIMEOUT_EXCEEDED) return `не уложились в ${seconds} с — сузьте интервал или добавьте поле`;
-  if (code === CH_MEMORY_LIMIT_EXCEEDED) return "не хватило памяти — сузьте интервал";
-  return "хранилище не ответило — подробности в логе консоли";
+  if (code === CH_TIMEOUT_EXCEEDED) return tr("не уложились в {0} с — сузьте интервал или добавьте поле", seconds);
+  if (code === CH_MEMORY_LIMIT_EXCEEDED) return tr("не хватило памяти — сузьте интервал");
+  return tr("хранилище не ответило — подробности в логе консоли");
 }
 
 /** Выгрузка для отчёта: до 10 000 строк без пагинации. */
@@ -561,7 +562,7 @@ export async function searchExport(input: SearchInput, limit = 10000, withRaw = 
     return { rows, error: null };
   } catch (e) {
     console.error("searchExport:", e instanceof Error ? e.message : e);
-    return { rows: [], error: "хранилище недоступно или запрос отклонён — подробности в логе консоли" };
+    return { rows: [], error: tr("хранилище недоступно или запрос отклонён — подробности в логе консоли") };
   }
 }
 

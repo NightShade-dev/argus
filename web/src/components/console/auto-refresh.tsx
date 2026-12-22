@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Pause, Play } from "lucide-react";
@@ -11,7 +12,7 @@ import { refreshOnReturn, refreshOnTick } from "@/lib/shared/auto-refresh";
  * без полной перезагрузки. Индикатор интервала и обратный отсчёт, пауза
  * кнопкой и автоматически в фоновой вкладке, положение прокрутки сохраняется.
  */
-export function AutoRefresh({ seconds, label = "автообновление" }: { seconds: number; label?: string }) {
+export function AutoRefresh({ seconds, label = tr("автообновление") }: { seconds: number; label?: string }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [paused, setPaused] = useState(false);
@@ -78,12 +79,12 @@ export function AutoRefresh({ seconds, label = "автообновление" }:
   }, [active, left, refresh]);
 
   if (!valid) return null;
-  const state = paused ? "пауза" : hidden ? "фон · пауза" : pending ? "обновляю…" : `через ${left} с`;
+  const state = paused ? tr("пауза") : hidden ? tr("фон · пауза") : pending ? tr("обновляю…") : tr("через {0} с", left);
   return (
     <div className="flex items-center gap-2 text-[12px] text-muted-foreground" role="status" aria-live="off">
       <span className={pending ? "ascii-spin" : undefined} aria-hidden />
       <span>
-        {label} {seconds} с · {state}
+        {label} {seconds}{tr(" с · ")}{state}
       </span>
       <Button
         type="button"
@@ -94,8 +95,8 @@ export function AutoRefresh({ seconds, label = "автообновление" }:
           setLeft(seconds);
         }}
         aria-pressed={paused}
-        aria-label={paused ? "Возобновить автообновление" : "Приостановить автообновление"}
-        title={paused ? "Возобновить" : "Пауза"}
+        aria-label={paused ? tr("Возобновить автообновление") : tr("Приостановить автообновление")}
+        title={paused ? tr("Возобновить") : tr("Пауза")}
       >
         {paused ? <Play strokeWidth={1.5} /> : <Pause strokeWidth={1.5} />}
       </Button>

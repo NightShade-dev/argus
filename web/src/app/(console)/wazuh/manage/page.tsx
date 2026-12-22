@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import Link from "@/components/console/link";
 import { FolderCog, Plus, RotateCw, ScrollText, X } from "lucide-react";
 import { Ago } from "@/components/console/ago";
@@ -31,7 +32,7 @@ import { wazuhAgentHref } from "../_shared/links";
 import { AgentStatusBadge } from "../_shared/status-badge";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Управление Wazuh" };
+export const metadata = { title: tr("Управление Wazuh") };
 
 /** Keepalive давнее 10 минут — агент, скорее всего, замолчал. */
 const KEEPALIVE_STALE_MS = 10 * 60_000;
@@ -71,42 +72,42 @@ export default async function ManagePage({ searchParams }: PageProps<"/wazuh/man
   return (
     <>
       <PageHeader
-        title="Управление Wazuh"
-        subtitle="Агенты, группы и собственные правила менеджера Wazuh."
+        title={tr("Управление Wazuh")}
+        subtitle={tr("Агенты, группы и собственные правила менеджера Wazuh.")}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {canEdit && !error && (
               <Button asChild size="sm">
                 <Link href="/wazuh/manage?add=1#add-agent">
                   <Plus strokeWidth={1.5} />
-                  Добавить агента
+                  {tr("Добавить агента")}
                 </Link>
               </Button>
             )}
             <Button asChild variant="secondary" size="sm">
               <Link href="/wazuh/manage/groups">
                 <FolderCog strokeWidth={1.5} />
-                Группы
+                {tr("Группы")}
               </Link>
             </Button>
             <Button asChild variant="secondary" size="sm">
               <Link href="/wazuh/manage/rules">
                 <ScrollText strokeWidth={1.5} />
-                Правила
+                {tr("Правила")}
               </Link>
             </Button>
             {isAdmin && !error && (
               <ConfirmActionForm
                 action={restartManagerAction}
-                title="Перезапустить менеджер Wazuh?"
-                description="Обработка событий от всех агентов прервётся на время перезапуска."
-                confirmLabel="Перезапустить"
-                successText="Менеджер перезапускается"
+                title={tr("Перезапустить менеджер Wazuh?")}
+                description={tr("Обработка событий от всех агентов прервётся на время перезапуска.")}
+                confirmLabel={tr("Перезапустить")}
+                successText={tr("Менеджер перезапускается")}
                 className="inline"
               >
                 <Button type="submit" variant="ghost" size="sm">
                   <RotateCw strokeWidth={1.5} />
-                  Перезапустить менеджер
+                  {tr("Перезапустить менеджер")}
                 </Button>
               </ConfirmActionForm>
             )}
@@ -115,48 +116,48 @@ export default async function ManagePage({ searchParams }: PageProps<"/wazuh/man
       />
 
       {error ? (
-        <ServiceUnavailable service="wazuh" what="список агентов и групп" reason={error} />
+        <ServiceUnavailable service="wazuh" what={tr("список агентов и групп")} reason={error} />
       ) : (
         <>
           <div className="grid grid-cols-2 gap-6 md:grid-cols-4">
-            <StatTile label="Менеджер" value={manager?.version ?? "—"} size="sm" sub="версия" />
-            <StatTile label="Агентов" value={fmtNum(agents.length)} sub="вместе с менеджером" />
+            <StatTile label={tr("Менеджер")} value={manager?.version ?? "—"} size="sm" sub={tr("версия")} />
+            <StatTile label={tr("Агентов")} value={fmtNum(agents.length)} sub={tr("вместе с менеджером")} />
             <StatTile
-              label="Не на связи"
+              label={tr("Не на связи")}
               value={fmtNum(offline)}
               tone={offline > 0 ? "err" : "ok"}
-              sub="отключены или ни разу не подключались"
+              sub={tr("отключены или ни разу не подключались")}
               href={offline > 0 ? "/wazuh/manage?status=offline" : undefined}
             />
-            <StatTile label="Групп" value={fmtNum(groups.length)} />
+            <StatTile label={tr("Групп")} value={fmtNum(groups.length)} />
           </div>
 
-          <Panel label={`Агенты · ${fmtNum(rows.length)}`} meta={canEdit ? "агент 000 — сам менеджер" : "только чтение"}>
+          <Panel label={tr("Агенты · {0}", fmtNum(rows.length))} meta={canEdit ? tr("агент 000 — сам менеджер") : tr("только чтение")}>
             <FilterTabs
-              label="Какие агенты показать"
+              label={tr("Какие агенты показать")}
               className="mb-4"
               current={onlyOffline ? "offline" : "all"}
               items={[
-                { key: "all", label: "Все", href: "/wazuh/manage", count: agents.length },
-                { key: "offline", label: "Не на связи", href: "/wazuh/manage?status=offline", count: offline },
+                { key: "all", label: tr("Все"), href: "/wazuh/manage", count: agents.length },
+                { key: "offline", label: tr("Не на связи"), href: "/wazuh/manage?status=offline", count: offline },
               ]}
             />
             {rows.length === 0 ? (
               <Empty
-                title={onlyOffline ? "Все агенты на связи" : "Агентов пока нет"}
-                hint={onlyOffline ? "Отключённых и не подключавшихся агентов нет." : canEdit ? "Добавьте первого агента — команда установки ниже." : "Агентов добавляет аналитик или администратор."}
+                title={onlyOffline ? tr("Все агенты на связи") : tr("Агентов пока нет")}
+                hint={onlyOffline ? tr("Отключённых и не подключавшихся агентов нет.") : canEdit ? tr("Добавьте первого агента — команда установки ниже.") : tr("Агентов добавляет аналитик или администратор.")}
               />
             ) : (
               <div className="c-well overflow-x-auto p-2">
                 <Table>
                   <TableHeader>
                     <TableRow className="border-border/60">
-                      <TableHead className="c-label">Агент</TableHead>
-                      <TableHead className="c-label">Статус</TableHead>
-                      <TableHead className="c-label">Связь</TableHead>
-                      <TableHead className="c-label">Версия</TableHead>
-                      <TableHead className="c-label">Группы</TableHead>
-                      {canEdit && <TableHead className="c-label text-right">Действия</TableHead>}
+                      <TableHead className="c-label">{tr("Агент")}</TableHead>
+                      <TableHead className="c-label">{tr("Статус")}</TableHead>
+                      <TableHead className="c-label">{tr("Связь||seen")}</TableHead>
+                      <TableHead className="c-label">{tr("Версия")}</TableHead>
+                      <TableHead className="c-label">{tr("Группы")}</TableHead>
+                      {canEdit && <TableHead className="c-label text-right">{tr("Действия")}</TableHead>}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -168,7 +169,7 @@ export default async function ManagePage({ searchParams }: PageProps<"/wazuh/man
                           className={cn("border-border/40", a.status === "disconnected" && "bg-[var(--status-err)]/[0.06] shadow-[inset_2px_0_0_var(--status-err)]")}
                         >
                           <TableCell>
-                            <Link href={wazuhAgentHref(a.name)} className="text-sm hover:underline" title={`Алерты агента ${a.name}`}>{a.name}</Link>
+                            <Link href={wazuhAgentHref(a.name)} className="text-sm hover:underline" title={tr("Алерты агента {0}", a.name)}>{a.name}</Link>
                             <div className="font-mono text-xs text-muted-foreground">
                               {[a.id, a.ip].filter(Boolean).join(" · ")}
                               {a.os?.name ? <span className="font-sans"> · {a.os.name}</span> : null}
@@ -187,10 +188,10 @@ export default async function ManagePage({ searchParams }: PageProps<"/wazuh/man
                                   {canEdit && a.id !== "000" && (
                                     <ConfirmActionForm
                                       action={agentGroupAction}
-                                      title={`Убрать ${a.name} из группы ${g}?`}
-                                      description="Настройки группы перестанут применяться к агенту."
-                                      confirmLabel="Убрать"
-                                      successText={`${a.name} убран из группы ${g}`}
+                                      title={tr("Убрать {0} из группы {1}?", a.name, g)}
+                                      description={tr("Настройки группы перестанут применяться к агенту.")}
+                                      confirmLabel={tr("Убрать")}
+                                      successText={tr("{0} убран из группы {1}", a.name, g)}
                                       className="inline-flex"
                                     >
                                       <input type="hidden" name="agent_id" value={a.id} />
@@ -198,11 +199,11 @@ export default async function ManagePage({ searchParams }: PageProps<"/wazuh/man
                                       <input type="hidden" name="op" value="remove" />
                                       <button
                                         type="submit"
-                                        title={`Убрать ${a.name} из группы ${g}`}
+                                        title={tr("Убрать {0} из группы {1}", a.name, g)}
                                         className="-mr-1 inline-flex size-5 cursor-pointer items-center justify-center rounded-sm hover:bg-[var(--status-err)]/15 hover:text-[var(--status-err)]"
                                       >
                                         <X className="size-3" strokeWidth={2} aria-hidden />
-                                        <span className="sr-only">Убрать из группы {g}</span>
+                                        <span className="sr-only">{tr("Убрать из группы ")}{g}</span>
                                       </button>
                                     </ConfirmActionForm>
                                   )}
@@ -219,16 +220,16 @@ export default async function ManagePage({ searchParams }: PageProps<"/wazuh/man
                                 {a.id !== "000" && (
                                   <ConfirmActionForm
                                     action={restartAgentAction}
-                                    title={`Перезапустить агента ${a.name}?`}
-                                    description="Сбор событий прервётся на несколько секунд."
-                                    confirmLabel="Перезапустить"
-                                    successText={`Агент ${a.name} перезапускается`}
+                                    title={tr("Перезапустить агента {0}?", a.name)}
+                                    description={tr("Сбор событий прервётся на несколько секунд.")}
+                                    confirmLabel={tr("Перезапустить")}
+                                    successText={tr("Агент {0} перезапускается", a.name)}
                                     className="inline"
                                   >
                                     <input type="hidden" name="agent_id" value={a.id} />
-                                    <Button type="submit" variant="ghost" size="icon" title={`Перезапустить агента ${a.name}`}>
+                                    <Button type="submit" variant="ghost" size="icon" title={tr("Перезапустить агента {0}", a.name)}>
                                       <RotateCw strokeWidth={1.5} />
-                                      <span className="sr-only">Перезапустить агента</span>
+                                      <span className="sr-only">{tr("Перезапустить агента")}</span>
                                     </Button>
                                   </ConfirmActionForm>
                                 )}
@@ -244,7 +245,7 @@ export default async function ManagePage({ searchParams }: PageProps<"/wazuh/man
             )}
             {!canEdit && (
               <p className="mt-3 text-[13px] text-muted-foreground">
-                Перезапуск агентов и группы — роль аналитика; перезапуск менеджера, правила и настройки групп — администратор.
+                {tr("Перезапуск агентов и группы — роль аналитика; перезапуск менеджера, правила и настройки групп — администратор.")}
               </p>
             )}
           </Panel>
@@ -253,8 +254,8 @@ export default async function ManagePage({ searchParams }: PageProps<"/wazuh/man
             <details id="add-agent" open={wizardOpen || agents.length === 0 || undefined} className="win group scroll-mt-6">
               <summary className="flex cursor-pointer items-center gap-2 px-5 py-4 text-sm text-foreground hover:text-[var(--ring)]">
                 <span aria-hidden className="inline-block text-muted-foreground transition-transform group-open:rotate-90">›</span>
-                Добавить агента
-                <span className="text-[13px] text-muted-foreground">— команда установки для нового хоста</span>
+                {tr("Добавить агента")}
+                <span className="text-[13px] text-muted-foreground">{tr("— команда установки для нового хоста")}</span>
               </summary>
               <div className="border-t border-border px-5 py-4">
                 <AgentWizard version={manager?.version ?? ""} managerHost={managerHost} groups={groupNames} passwordRequired={process.env.WAZUH_REGISTRATION_PASSWORD_SET === "1"} />

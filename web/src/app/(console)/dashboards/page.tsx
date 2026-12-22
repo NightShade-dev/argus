@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import type { Metadata } from "next";
 import Link from "@/components/console/link";
 import { LayoutDashboard } from "lucide-react";
@@ -13,7 +14,7 @@ import { fmtNum } from "@/lib/shared/time";
 import { CreateDashboardButton } from "@/components/console/dashboard-create";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Дашборды" };
+export const metadata: Metadata = { title: tr("Дашборды") };
 
 /** Описание и число панелей — из сохранённой спецификации; битый JSON не роняет список. */
 function summary(d: DashboardRow): { description: string; panels: number | null } {
@@ -36,22 +37,22 @@ export default async function DashboardsPage() {
   return (
     <>
       <PageHeader
-        title="Дашборды"
-        subtitle="Подборки графиков и таблиц по событиям и инцидентам."
+        title={tr("Дашборды")}
+        subtitle={tr("Подборки графиков и таблиц по событиям и инцидентам.")}
         actions={canEdit ? <CreateDashboardButton /> : undefined}
       />
       {!r.ok ? (
         <StorageUnavailable reason={r.error} />
       ) : r.data.length === 0 ? (
-        <Panel label="Дашборды">
+        <Panel label={tr("Дашборды")}>
           <Empty
             icon={LayoutDashboard}
-            title="Дашбордов пока нет"
-            hint={canEdit ? "Создайте первый кнопкой «Новый дашборд» вверху." : "Аналитик может создать их в конструкторе."}
+            title={tr("Дашбордов пока нет")}
+            hint={canEdit ? tr("Создайте первый кнопкой «Новый дашборд» вверху.") : tr("Аналитик может создать их в конструкторе.")}
           />
         </Panel>
       ) : (
-        <Panel label="Дашборды" meta={fmtNum(r.data.length)} bodyClassName="p-0">
+        <Panel label={tr("Дашборды")} meta={fmtNum(r.data.length)} bodyClassName="p-0">
           <ul className="divide-y divide-border/70">
             {r.data.map((d) => {
               const s = summary(d);
@@ -66,14 +67,14 @@ export default async function DashboardsPage() {
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-2">
                         <span className="truncate text-sm font-medium text-foreground">{d.title}</span>
-                        {d.provisioned ? <Badge variant="outline" className="shrink-0 text-[11px]">Встроенный</Badge> : null}
+                        {d.provisioned ? <Badge variant="outline" className="shrink-0 text-[11px]">{tr("Встроенный")}</Badge> : null}
                       </span>
                       {s.description && <span className="mt-0.5 line-clamp-1 block text-xs text-muted-foreground">{s.description}</span>}
                     </span>
                     <span className="shrink-0 text-right text-xs text-muted-foreground">
                       {s.panels !== null && <span className="block">{countOf(s.panels, PANELS_FORMS)}</span>}
                       <span className="block">
-                        {d.provisioned ? "обновлён " : `${d.updated_by} · `}
+                        {d.provisioned ? tr("обновлён ") : `${d.updated_by} · `}
                         <Ago ts={d.updated_at} now={now} />
                       </span>
                     </span>

@@ -1,3 +1,5 @@
+import { tr } from "../i18n";
+
 /**
  * Группировка открытых инцидентов сканов снаружи по подсети источника — только
  * в консоли: движок, инциденты и автоответ не меняются (инцидент на адрес, блок
@@ -44,14 +46,14 @@ export type BlockRow = { executor: string; mode: string; dry_run: number; ok: nu
 export type BlockState = "blocked" | "unblock_failed" | "released" | "simulated" | "ids" | "waiting" | "refused" | "failed" | "none";
 
 export const BLOCK_LABEL: Record<BlockState, string> = {
-  blocked: "заблокирован",
-  unblock_failed: "заблокирован — снять не удалось",
-  released: "блок снят (TTL или оператор)",
-  simulated: "симуляция блока",
-  ids: "IDS: автоответ выключен",
-  waiting: "ожидание доверенных событий",
-  refused: "не блокируется (allowlist / адрес)",
-  failed: "блокировка не выполнена",
+  blocked: tr("заблокирован"),
+  unblock_failed: tr("заблокирован — снять не удалось"),
+  released: tr("блок снят (TTL или оператор)"),
+  simulated: tr("симуляция блока"),
+  ids: tr("IDS: автоответ выключен"),
+  waiting: tr("ожидание доверенных событий"),
+  refused: tr("не блокируется (allowlist / адрес)"),
+  failed: tr("блокировка не выполнена"),
   none: "—",
 };
 

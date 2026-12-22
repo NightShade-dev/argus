@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import Link from "@/components/console/link";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
@@ -18,10 +19,10 @@ export default async function ConsoleLayout({ children }: { children: React.Reac
   const who = `${session.user} · ${ROLE_LABELS[session.role]}`;
   return (
     <div className="mx-auto w-full max-w-[1800px] px-3 pb-16 sm:px-6 lg:px-10">
-      <a href="#main" className="skip-link">К содержимому</a>
+      <a href="#main" className="skip-link">{tr("К содержимому")}</a>
       <header className="mb-4 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 border-b border-border py-2 sm:mb-6 sm:flex sm:flex-wrap sm:justify-between sm:gap-x-4 sm:gap-y-3 sm:py-3 lg:mb-8">
         <div className="contents min-w-0 flex-wrap items-center gap-3 sm:flex">
-          <Link href="/" className="text-[15px] font-semibold tracking-[-0.01em] text-foreground" aria-label="ARGUS SIEM — на обзор">
+          <Link href="/" className="text-[15px] font-semibold tracking-[-0.01em] text-foreground" aria-label={tr("ARGUS SIEM — на обзор")}>
             argus<span className="text-[var(--text-tertiary)]">/siem</span>
           </Link>
           <Suspense fallback={<span className="c-label" aria-hidden>··</span>}>
@@ -37,7 +38,7 @@ export default async function ConsoleLayout({ children }: { children: React.Reac
           <form action={logoutAction}>
             <Button variant="ghost" size="lg" type="submit" className="min-h-11 max-sm:w-10 max-sm:px-1 md:min-h-9">
               <LogOut strokeWidth={1.5} aria-hidden />
-              <span className="max-sm:sr-only">Выход</span>
+              <span className="max-sm:sr-only">{tr("Выход")}</span>
             </Button>
           </form>
         </div>

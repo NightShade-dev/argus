@@ -1,14 +1,15 @@
 // Экран «Входим в ARGUS…» между IdP и консолью: самостоятельная страница без
 // React (отдаётся route-хендлером мгновенно), сама отправляет code/state POST-ом.
 // Без JS — кнопка «Продолжить». Цвета — из палитры консоли (тёмная тема).
+import { LANG, tr } from "../i18n";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 export function ssoInterstitialHtml({ code, state, nonce }: { code: string; state: string; nonce?: string }): string {
   const n = nonce ? ` nonce="${esc(nonce)}"` : "";
   return `<!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="referrer" content="no-referrer"><title>Входим в ARGUS…</title>
+<html lang="${LANG}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>${tr("Входим в ARGUS…")}</title>
 <style>
 html,body{height:100%;margin:0;background:#0a0b0d;color:#e6e8eb;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
 main{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;text-align:center}
@@ -25,12 +26,12 @@ a{color:#82aaff}
 <body><main role="status" aria-live="polite">
 <div class="brand">argus<span>/siem</span></div>
 <div class="spin" aria-hidden="true"></div>
-<h1>Входим в ARGUS…</h1>
-<p>Проверяем вход у поставщика учётных записей и открываем консоль.</p>
-<p id="slow">Дольше обычного. Если экран не сменится, <a href="/login">вернитесь на страницу входа</a> и попробуйте снова.</p>
+<h1>${tr("Входим в ARGUS…")}</h1>
+<p>${tr("Проверяем вход у поставщика учётных записей и открываем консоль.")}</p>
+<p id="slow">${tr("Дольше обычного. Если экран не сменится,")} <a href="/login">${tr("вернитесь на страницу входа")}</a> ${tr("и попробуйте снова.")}</p>
 <form id="f" method="post" action="/api/auth/oidc/callback">
 <input type="hidden" name="code" value="${esc(code)}"><input type="hidden" name="state" value="${esc(state)}">
-<noscript><button type="submit">Продолжить</button></noscript>
+<noscript><button type="submit">${tr("Продолжить")}</button></noscript>
 </form>
 </main>
 <script${n}>

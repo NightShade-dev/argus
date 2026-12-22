@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import type { Metadata } from "next";
 import { ShieldCheck } from "lucide-react";
 import { Copyable } from "@/components/console/copyable";
@@ -28,7 +29,7 @@ import { parseVulnRanges, VULN_MAX_DAYS, VULN_RANGE_FIELDS, vulnRangeChips } fro
 import { wazuhAgentHref } from "../_shared/links";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Уязвимости" };
+export const metadata: Metadata = { title: tr("Уязвимости") };
 
 /** Статус CVE: «ожидает» — не активная угроза, а приглушённое состояние. */
 const VULN_STATUS_TONE: Record<string, Tone> = { active: "warn", solved: "ok", pending: "muted" };
@@ -40,8 +41,8 @@ function VulnSeverityBadge({ severity }: { severity: string }) {
 /** «за 30 дней» / «за интервал 2026-10-01 00:00 — сейчас UTC». */
 function periodText(t: TimeFilter): string {
   const v = timeLabel(t);
-  if (!v) return `за ${VULN_MAX_DAYS} дней`;
-  return t.from ? `за интервал ${v}` : `за ${v}`;
+  if (!v) return tr("за {0} дней", VULN_MAX_DAYS);
+  return t.from ? tr("за интервал {0}", v) : tr("за {0}", v);
 }
 
 export default async function VulnerabilitiesPage({ searchParams }: PageProps<"/wazuh/vulnerabilities">) {
@@ -68,11 +69,11 @@ export default async function VulnerabilitiesPage({ searchParams }: PageProps<"/
 
   return (
     <>
-      <PageHeader title="Уязвимости">
+      <PageHeader title={tr("Уязвимости")}>
         <RangePicker value={ranges.time.range} />
       </PageHeader>
-      <Panel label="Фильтры" meta={`период — не больше ${VULN_MAX_DAYS} дней`}>
-        <RangeFilters time timeLabel="Обнаружено, точный интервал UTC" fields={VULN_RANGE_FIELDS} idPrefix="vuln" />
+      <Panel label={tr("Фильтры")} meta={tr("период — не больше {0} дней", VULN_MAX_DAYS)}>
+        <RangeFilters time timeLabel={tr("Обнаружено, точный интервал UTC")} fields={VULN_RANGE_FIELDS} idPrefix="vuln" />
       </Panel>
       {!r.ok ? (
         <StorageUnavailable reason={r.error} />
@@ -115,45 +116,45 @@ function VulnBody({
   return (
     <>
       <div className="grid grid-cols-2 gap-6 md:grid-cols-4">
-        <StatTile label="Активных CVE" value={fmtNum(summary.active)} led={TONE_COLOR[activeTone]} />
-        <StatTile label="Критических" value={fmtNum(summary.critical)} tone={summary.critical > 0 ? "err" : "ok"} sub="среди активных" />
-        <StatTile label="Высоких" value={fmtNum(summary.high)} tone={summary.high > 0 ? "high" : undefined} sub="среди активных" />
-        <StatTile label="Устранено" value={fmtNum(summary.solved)} />
+        <StatTile label={tr("Активных CVE")} value={fmtNum(summary.active)} led={TONE_COLOR[activeTone]} />
+        <StatTile label={tr("Критических")} value={fmtNum(summary.critical)} tone={summary.critical > 0 ? "err" : "ok"} sub={tr("среди активных")} />
+        <StatTile label={tr("Высоких")} value={fmtNum(summary.high)} tone={summary.high > 0 ? "high" : undefined} sub={tr("среди активных")} />
+        <StatTile label={tr("Устранено")} value={fmtNum(summary.solved)} />
       </div>
 
       <Panel
-        label={`CVE по агентам и пакетам · ${fmtNum(shown)}`}
-        meta={truncated ? `показаны первые ${fmtNum(VULN_LIMIT)} из ${fmtNum(shown)}` : "по убыванию CVSS"}
+        label={tr("CVE по агентам и пакетам · {0}", fmtNum(shown))}
+        meta={truncated ? tr("показаны первые {0} из {1}", fmtNum(VULN_LIMIT), fmtNum(shown)) : tr("по убыванию CVSS")}
       >
         <FilterTabs
-          label="Статус уязвимостей"
+          label={tr("Статус уязвимостей")}
           className="mb-4"
           current={status}
           items={[
-            { key: "active", label: "Активные", href: statusHref("active"), count: summary.active },
-            { key: "solved", label: "Устранённые", href: statusHref("solved"), count: summary.solved },
-            { key: "all", label: "Все", href: statusHref("all"), count: summary.total },
+            { key: "active", label: tr("Активные"), href: statusHref("active"), count: summary.active },
+            { key: "solved", label: tr("Устранённые"), href: statusHref("solved"), count: summary.solved },
+            { key: "all", label: tr("Все"), href: statusHref("all"), count: summary.total },
           ]}
         />
         {truncated && (
           <p role="status" className="mb-3 text-[13px] text-[var(--status-warn)]">
-            В таблице первые {fmtNum(VULN_LIMIT)} записей из {fmtNum(shown)} — самые опасные по CVSS. Итоги в плитках посчитаны по всем. Сузьте фильтры, чтобы увидеть остальные.
+            {tr("В таблице первые ")}{fmtNum(VULN_LIMIT)}{tr(" записей из ")}{fmtNum(shown)}{tr(" — самые опасные по CVSS. Итоги в плитках посчитаны по всем. Сузьте фильтры, чтобы увидеть остальные.")}
           </p>
         )}
         {vulns.length === 0 && filtersText ? (
-          <Empty title="Нет CVE по фильтрам" hint={`${filtersText}, ${period}. Ослабьте пороги или расширьте период.`} />
+          <Empty title={tr("Нет CVE по фильтрам")} hint={tr("{0}, {1}. Ослабьте пороги или расширьте период.", filtersText, period)} />
         ) : vulns.length === 0 && status !== "active" && summary.total > 0 ? (
-          <Empty title={`Устранённых уязвимостей ${period} нет`} hint="Активные — на вкладке «Активные»." />
+          <Empty title={tr("Устранённых уязвимостей {0} нет", period)} hint={tr("Активные — на вкладке «Активные».")} />
         ) : vulns.length === 0 ? (
           <Empty
             icon={ShieldCheck}
-            title={summary.total > 0 ? `Активных уязвимостей ${period} нет` : `Уязвимостей ${period} не найдено`}
+            title={summary.total > 0 ? tr("Активных уязвимостей {0} нет", period) : tr("Уязвимостей {0} не найдено", period)}
             hint={
               summary.total > 0
-                ? `Все найденные CVE устранены — они на вкладке «Устранённые».`
+                ? tr("Все найденные CVE устранены — они на вкладке «Устранённые».")
                 : isAdmin
-                  ? "Если сканер уязвимостей не включён, включите модуль vulnerability-detector в ossec.conf менеджера Wazuh; результаты появятся после первого скана."
-                  : "Если сканер уязвимостей не включён, попросите администратора включить его — результаты появятся после первого скана."
+                  ? tr("Если сканер уязвимостей не включён, включите модуль vulnerability-detector в ossec.conf менеджера Wazuh; результаты появятся после первого скана.")
+                  : tr("Если сканер уязвимостей не включён, попросите администратора включить его — результаты появятся после первого скана.")
             }
           />
         ) : (
@@ -162,12 +163,12 @@ function VulnBody({
               <TableHeader>
                 <TableRow className="border-border/60">
                   <TableHead className="c-label">CVE</TableHead>
-                  <TableHead className="c-label">Серьёзность</TableHead>
+                  <TableHead className="c-label">{tr("Серьёзность")}</TableHead>
                   <TableHead className="c-label text-right">CVSS</TableHead>
-                  <TableHead className="c-label">Пакет</TableHead>
-                  <TableHead className="c-label">Агент</TableHead>
-                  <TableHead className="c-label">Статус</TableHead>
-                  <TableHead className="c-label">Последнее обнаружение (UTC)</TableHead>
+                  <TableHead className="c-label">{tr("Пакет")}</TableHead>
+                  <TableHead className="c-label">{tr("Агент")}</TableHead>
+                  <TableHead className="c-label">{tr("Статус")}</TableHead>
+                  <TableHead className="c-label">{tr("Последнее обнаружение (UTC)")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -190,7 +191,7 @@ function VulnBody({
                           >
                             {v.cve}
                           </a>
-                          <Copyable value={v.cve} label="CVE" className="text-muted-foreground"><span className="sr-only">копировать</span></Copyable>
+                          <Copyable value={v.cve} label="CVE" className="text-muted-foreground"><span className="sr-only">{tr("копировать")}</span></Copyable>
                         </span>
                       </TableCell>
                       <TableCell>
@@ -205,7 +206,7 @@ function VulnBody({
                           <span className="text-muted-foreground"> {v.pkg_version}</span>
                         )}
                       </TableCell>
-                      <TableCell className="font-mono text-xs">{v.agent_name ? <Copyable value={v.agent_name} href={wazuhAgentHref(v.agent_name)} label="Агент" /> : "—"}</TableCell>
+                      <TableCell className="font-mono text-xs">{v.agent_name ? <Copyable value={v.agent_name} href={wazuhAgentHref(v.agent_name)} label={tr("Агент")} /> : "—"}</TableCell>
                       <TableCell>
                         <span className="text-xs" style={{ color: TONE_COLOR[toneFor(VULN_STATUS_TONE, st)] }}>
                           {vulnStatusLabel(st)}

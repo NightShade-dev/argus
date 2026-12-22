@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import Link from "@/components/console/link";
 import { notFound } from "next/navigation";
 import { Empty, PageHeader, Panel } from "@/components/console/panel";
@@ -11,12 +12,9 @@ import { requirePageSession } from "@/lib/auth";
 import { GROUP_NAME_RE } from "@/lib/shared/wazuh-names";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Группа агентов" };
+export const metadata = { title: tr("Группа агентов") };
 
-const DEFAULT_CONF = `<agent_config>
-  <!-- Настройки группы: применятся к её агентам при следующем подключении -->
-</agent_config>
-`;
+const DEFAULT_CONF = tr("<agent_config>\n  <!-- Настройки группы: применятся к её агентам при следующем подключении -->\n</agent_config>\n");
 
 export default async function GroupDetailPage({
   params,
@@ -51,20 +49,20 @@ export default async function GroupDetailPage({
   return (
     <>
       <PageHeader
-        title={<>Группа <span className="font-mono">{name}</span></>}
-        back={{ href: "/wazuh/manage/groups", label: "Группы агентов" }}
-        subtitle="Настройки группы применяются ко всем её агентам при следующем подключении."
+        title={<>{tr("Группа ")}<span className="font-mono">{name}</span></>}
+        back={{ href: "/wazuh/manage/groups", label: tr("Группы агентов") }}
+        subtitle={tr("Настройки группы применяются ко всем её агентам при следующем подключении.")}
       />
 
       {error ? (
-        <ServiceUnavailable service="wazuh" what="агентов и настройки группы" reason={error} />
+        <ServiceUnavailable service="wazuh" what={tr("агентов и настройки группы")} reason={error} />
       ) : (
         <div className="grid gap-6 lg:grid-cols-[1fr_1.4fr]">
-          <Panel label={`Агенты в группе · ${fmtNum(agents.length)}`}>
+          <Panel label={tr("Агенты в группе · {0}", fmtNum(agents.length))}>
             {agents.length === 0 ? (
               <Empty
-                title="В группе нет агентов"
-                hint={<>Добавить агента в группу можно на странице <Link href="/wazuh/manage" className="text-[var(--ring)] hover:underline">«Управление Wazuh»</Link>.</>}
+                title={tr("В группе нет агентов")}
+                hint={<>{tr("Добавить агента в группу можно на странице ")}<Link href="/wazuh/manage" className="text-[var(--ring)] hover:underline">{tr("«Управление Wazuh»")}</Link>.</>}
               />
             ) : (
               <ul className="space-y-2">
@@ -85,7 +83,7 @@ export default async function GroupDetailPage({
             )}
           </Panel>
 
-          <Panel label="Настройки группы (agent.conf)" meta={isAdmin ? "Ctrl+S — сохранить" : "только чтение — редактирует администратор"}>
+          <Panel label={tr("Настройки группы (agent.conf)")} meta={isAdmin ? tr("Ctrl+S — сохранить") : tr("только чтение — редактирует администратор")}>
             <GroupConfEditor group={name} initialXml={conf} readOnly={!isAdmin} />
           </Panel>
         </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -24,13 +25,13 @@ function linkFor(index: IndexKey, key: string, value: string): { href: string; l
   if (!value || value === "0") return null;
   if (index === "alerts") {
     if (key === "srcip") return { href: searchHref.srcip(value), label: "IP" };
-    if (key === "rule_id") return { href: searchHref.rule(value), label: "Правило" };
-    if (key === "agent_name") return { href: "/wazuh/agents", label: "Агент" };
+    if (key === "rule_id") return { href: searchHref.rule(value), label: tr("Правило") };
+    if (key === "agent_name") return { href: "/wazuh/agents", label: tr("Агент") };
   } else {
     if (key === "src_ip") return { href: searchHref.eventSrc(value), label: "IP" };
-    if (key === "source") return { href: searchHref.source(value), label: "Источник" };
-    if (key === "actor_name") return { href: searchHref.actor(value), label: "Субъект" };
-    if (key === "node") return { href: searchHref.node(value), label: "Хост" };
+    if (key === "source") return { href: searchHref.source(value), label: tr("Источник") };
+    if (key === "actor_name") return { href: searchHref.actor(value), label: tr("Субъект") };
+    if (key === "node") return { href: searchHref.node(value), label: tr("Хост") };
   }
   return null;
 }
@@ -66,7 +67,7 @@ export function SearchHit({ row, columns, index, rowKey }: { row: Record<string,
             type="button"
             aria-expanded={open}
             aria-controls={id}
-            aria-label={`${open ? "Свернуть" : "Раскрыть"} запись ${shortTs(String(row.time ?? ""))} ${what}`.trim()}
+            aria-label={tr("{0} запись {1} {2}", open ? tr("Свернуть") : tr("Раскрыть"), shortTs(String(row.time ?? "")), what).trim()}
             onClick={() => setOpen(!open)}
             className="inline-flex size-6 items-center justify-center rounded-md text-[var(--text-tertiary)] hover:text-foreground"
           >

@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { apiGuard } from "@/lib/auth";
 import { audit } from "@/lib/argus-queries";
 import { closeAlias } from "@/lib/actors";
@@ -15,28 +16,28 @@ export async function DELETE(req: Request, ctx: { params: Promise<{ person: stri
   const forbidden = identitiesWriteForbidden(guard.session);
   if (forbidden) return forbidden;
   const { person } = await ctx.params;
-  if (!PERSON_ID_RE.test(person)) return Response.json({ error: "invalid_value", detail: "некорректный person_id" }, { status: 400 });
+  if (!PERSON_ID_RE.test(person)) return Response.json({ error: "invalid_value", detail: tr("некорректный person_id") }, { status: 400 });
   const sp = new URL(req.url).searchParams;
   const kind = sp.get("kind") ?? "";
   const value = (sp.get("value") ?? "").trim();
   if (!isAliasKind(kind)) return Response.json({ error: "invalid_value", detail: `kind: ${ALIAS_KINDS.join("|")}` }, { status: 400 });
-  if (!value || value.length > ALIAS_VALUE_MAX) return Response.json({ error: "invalid_value", detail: `value: непустое значение до ${ALIAS_VALUE_MAX} символов` }, { status: 400 });
+  if (!value || value.length > ALIAS_VALUE_MAX) return Response.json({ error: "invalid_value", detail: tr("value: непустое значение до {0} символов", ALIAS_VALUE_MAX) }, { status: 400 });
   // Журнал — до изменения (strict): без записи алиас не закрывается.
   try {
     await audit(guard.session.user, "identity.alias.close", person, `${kind} = ${value}`, { strict: true });
   } catch (err) {
-    return Response.json({ error: err instanceof Error ? err.message : "журнал действий недоступен" }, { status: 503 });
+    return Response.json({ error: err instanceof Error ? err.message : tr("журнал действий недоступен") }, { status: 503 });
   }
   try {
     const n = await closeAlias(person, kind, value);
     if (n === 0) {
-      await audit(guard.session.user, "identity.alias.close.failed", person, `${kind} = ${value}: действующего алиаса нет`);
-      return Response.json({ error: "не найден", detail: "действующего алиаса с таким значением нет" }, { status: 404 });
+      await audit(guard.session.user, "identity.alias.close.failed", person, tr("{0} = {1}: действующего алиаса нет", kind, value));
+      return Response.json({ error: tr("не найден"), detail: tr("действующего алиаса с таким значением нет") }, { status: 404 });
     }
     return new Response(null, { status: 204 });
   } catch (err) {
     console.error("api/v1/identities/[person]/aliases:", err instanceof Error ? err.message : err);
-    await audit(guard.session.user, "identity.alias.close.failed", person, `${kind} = ${value}: ${err instanceof Error ? err.message : "ошибка"}`);
-    return Response.json({ error: "хранилище недоступно или запрос отклонён" }, { status: 503 });
+    await audit(guard.session.user, "identity.alias.close.failed", person, `${kind} = ${value}: ${err instanceof Error ? err.message : tr("ошибка")}`);
+    return Response.json({ error: tr("хранилище недоступно или запрос отклонён") }, { status: 503 });
   }
 }

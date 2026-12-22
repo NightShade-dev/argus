@@ -6,6 +6,7 @@
 // - клик по внутренней ссылке перехватывается в capture-фазе на document;
 // - «Назад»/«Вперёд» браузера: поверх текущей записи истории кладётся
 //   её копия, popstate возвращает пользователя и открывает тот же диалог.
+import { tr } from "@/lib/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { guardedHref } from "@/lib/shared/dashboard-view";
@@ -105,13 +106,13 @@ export function useUnsavedGuard(dirty: boolean, onSave: () => void) {
     <AlertDialog open={target !== null} onOpenChange={(o) => !o && setTarget(null)}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Есть несохранённые правки</AlertDialogTitle>
-          <AlertDialogDescription>Если уйти сейчас, изменения панелей и запросов пропадут.</AlertDialogDescription>
+          <AlertDialogTitle>{tr("Есть несохранённые правки")}</AlertDialogTitle>
+          <AlertDialogDescription>{tr("Если уйти сейчас, изменения панелей и запросов пропадут.")}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Остаться</AlertDialogCancel>
-          <Button variant="secondary" onClick={() => { const t = target; setTarget(null); if (t) go(t); }}>Уйти без сохранения</Button>
-          <Button onClick={() => { setAfterSave(target); setTarget(null); onSave(); }}>Сохранить и уйти</Button>
+          <AlertDialogCancel>{tr("Остаться")}</AlertDialogCancel>
+          <Button variant="secondary" onClick={() => { const t = target; setTarget(null); if (t) go(t); }}>{tr("Уйти без сохранения")}</Button>
+          <Button onClick={() => { setAfterSave(target); setTarget(null); onSave(); }}>{tr("Сохранить и уйти")}</Button>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

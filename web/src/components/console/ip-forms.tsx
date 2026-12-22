@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { Check, MessageSquarePlus, Pencil, Plus, Save } from "lucide-react";
@@ -37,7 +38,7 @@ export function IpEditor({ ip, profile }: EditorProps) {
   }} />;
   return (
     <Button ref={trigger} size="sm" variant="outline" type="button" onClick={() => setEditing(true)}>
-      <Icon aria-hidden data-icon="inline-start" />{profile ? "Изменить карточку" : "Добавить пометку"}
+      <Icon aria-hidden data-icon="inline-start" />{profile ? tr("Изменить карточку") : tr("Добавить пометку")}
     </Button>
   );
 }
@@ -48,14 +49,14 @@ function EditorActions({ ip, existing, close }: { ip: string; existing: boolean;
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Button type="submit" name="intent" value="save" disabled={pending}>
-        {pending && !deleting ? <><span className="ascii-spin" aria-hidden />Сохранение…</> : <><Save aria-hidden data-icon="inline-start" />Сохранить</>}
+        {pending && !deleting ? <><span className="ascii-spin" aria-hidden />{tr("Сохранение…")}</> : <><Save aria-hidden data-icon="inline-start" />{tr("Сохранить")}</>}
       </Button>
-      <Button type="button" variant="ghost" disabled={pending} onClick={close}>Отмена</Button>
+      <Button type="button" variant="ghost" disabled={pending} onClick={close}>{tr("Отмена")}</Button>
       {existing && <Button type="submit" variant="ghost" className="text-err sm:ml-auto" name="intent" value="delete" disabled={pending}
         onClick={(event) => {
-          if (!window.confirm("Удалить пометку для " + ip + "? Комментарии и события останутся.")) event.preventDefault();
+          if (!window.confirm(tr("Удалить пометку для ") + ip + tr("? Комментарии и события останутся."))) event.preventDefault();
         }}>
-        {pending && deleting ? <><span className="ascii-spin" aria-hidden />Удаление…</> : "Удалить пометку"}
+        {pending && deleting ? <><span className="ascii-spin" aria-hidden />{tr("Удаление…")}</> : tr("Удалить пометку")}
       </Button>}
     </div>
   );
@@ -69,7 +70,7 @@ function useOwnerSuggestions(term: string) {
   useEffect(() => {
     let live = true;
     const timer = setTimeout(async () => {
-      const res = await searchOwnersAction(term).catch(() => ({ ok: false as const, error: "Справочник паспорта недоступен" }));
+      const res = await searchOwnersAction(term).catch(() => ({ ok: false as const, error: tr("Справочник паспорта недоступен") }));
       if (live) setState(res.ok ? { term, persons: res.persons, error: null } : { term, persons: [], error: res.error });
     }, 250);
     return () => { live = false; clearTimeout(timer); };
@@ -90,7 +91,7 @@ function EditForm({ ip, profile, close }: EditorProps & { close: () => void }) {
   const [result, action, pending] = useActionState(async (prev: FormState, data: FormData) => {
     const res = await saveIpAction(prev, data);
     if (res.ok) {
-      toast.success(data.get("intent") === "delete" ? "Пометка удалена" : "Карточка сохранена");
+      toast.success(data.get("intent") === "delete" ? tr("Пометка удалена") : tr("Карточка сохранена"));
       close();
     }
     return res;
@@ -106,40 +107,40 @@ function EditForm({ ip, profile, close }: EditorProps & { close: () => void }) {
   return (
     // React resets the form after any resolved action, including a rejected edit.
     // Only a successful save or explicit cancellation should discard this draft.
-    <form action={action} onReset={(event) => event.preventDefault()} aria-label="Пометка IP"
+    <form action={action} onReset={(event) => event.preventDefault()} aria-label={tr("Пометка IP")}
       aria-busy={pending} className="w-full border-t border-border pt-3">
       <input type="hidden" name="ip" value={ip} />
       <input type="hidden" name="revision" value={profile?.revision ?? ""} />
       <FieldGroup className="gap-3">
         <Field className="gap-1">
-          <FieldLabel htmlFor="ip-display">Имя адреса</FieldLabel>
+          <FieldLabel htmlFor="ip-display">{tr("Имя адреса")}</FieldLabel>
           <Input ref={first} id="ip-display" name="display" autoComplete="off" maxLength={100} readOnly={pending}
-            value={display} onChange={(e) => setDisplay(e.target.value)} placeholder="Например, офис на Невском" />
+            value={display} onChange={(e) => setDisplay(e.target.value)} placeholder={tr("Например, офис на Невском")} />
         </Field>
         <Field className="gap-1">
-          <FieldLabel htmlFor="ip-host">Хост</FieldLabel>
+          <FieldLabel htmlFor="ip-host">{tr("Хост")}</FieldLabel>
           <Input id="ip-host" name="host" autoComplete="off" spellCheck={false} autoCapitalize="none" maxLength={253} readOnly={pending}
             className="font-mono" value={host} onChange={(e) => setHost(e.target.value)} placeholder="srv-01.example.local" />
         </Field>
         <Field className="gap-1">
-          <FieldLabel htmlFor="ip-owner">Ответственный</FieldLabel>
+          <FieldLabel htmlFor="ip-owner">{tr("Ответственный||ip")}</FieldLabel>
           <Input id="ip-owner" name="owner" list="ip-owner-list" autoComplete="off" spellCheck={false} autoCapitalize="none" maxLength={64}
             readOnly={pending} className="font-mono" value={owner} onChange={(e) => setOwner(e.target.value)}
-            placeholder="id персоны, например i.petrov" aria-describedby="ip-owner-help" />
+            placeholder={tr("id персоны, например i.petrov")} aria-describedby="ip-owner-help" />
           <datalist id="ip-owner-list">
             {persons.map((p) => <option key={p.person_id} value={p.person_id}>{p.display && p.display !== p.person_id ? p.display : undefined}</option>)}
           </datalist>
           <p id="ip-owner-help" className="text-xs text-muted-foreground" aria-live="polite">
             {ownerPicked ? <span className="text-foreground">{ownerPicked.display || ownerPicked.person_id}</span>
-              : ownerQuery && ownerQuery === (profile?.owner ?? "") ? "Текущий ответственный"
+              : ownerQuery && ownerQuery === (profile?.owner ?? "") ? tr("Текущий ответственный")
               : suggestions?.error && searched ? <span className="text-[var(--status-warn)]">{suggestions.error}</span>
-              : ownerQuery && searched && !persons.length ? <span className="text-[var(--status-warn)]">Нет такой персоны среди людей паспорта</span>
-              : ownerQuery ? "Выберите персону из подсказок"
-              : "Человек из паспорта субъектов: начните вводить имя или id"}
+              : ownerQuery && searched && !persons.length ? <span className="text-[var(--status-warn)]">{tr("Нет такой персоны среди людей паспорта")}</span>
+              : ownerQuery ? tr("Выберите персону из подсказок")
+              : tr("Человек из паспорта субъектов: начните вводить имя или id")}
           </p>
         </Field>
         <FieldSet className="min-w-0">
-          <FieldLegend variant="label" id="ip-icon-label">Иконка</FieldLegend>
+          <FieldLegend variant="label" id="ip-icon-label">{tr("Иконка")}</FieldLegend>
           <div className="grid grid-cols-3 gap-1.5 @max-[15rem]/field-group:grid-cols-2">
             {iconKeys.map((key) => (
               <FieldLabel key={key} htmlFor={"ip-icon-" + key}
@@ -159,15 +160,15 @@ function EditForm({ ip, profile, close }: EditorProps & { close: () => void }) {
           </div>
         </FieldSet>
         <Field className="gap-1">
-          <FieldLabel htmlFor="ip-tags">Метки</FieldLabel>
+          <FieldLabel htmlFor="ip-tags">{tr("Метки")}</FieldLabel>
           <Input name="tags" id="ip-tags" maxLength={256} autoComplete="off" readOnly={pending} aria-describedby="ip-tags-help"
-            value={tags} onChange={(e) => setTags(e.target.value)} placeholder="Офис, резервный канал" />
-          <p id="ip-tags-help" className="text-xs text-muted-foreground">До 6 меток по 32 символа через запятую</p>
+            value={tags} onChange={(e) => setTags(e.target.value)} placeholder={tr("Офис, резервный канал")} />
+          <p id="ip-tags-help" className="text-xs text-muted-foreground">{tr("До 6 меток по 32 символа через запятую")}</p>
         </Field>
         <Field className="gap-1">
-          <FieldLabel htmlFor="ip-note">Заметка</FieldLabel>
+          <FieldLabel htmlFor="ip-note">{tr("Заметка")}</FieldLabel>
           <textarea name="note" id="ip-note" maxLength={2000} rows={3} className={area} readOnly={pending}
-            value={note} onChange={(e) => setNote(e.target.value)} placeholder="Что важно знать дежурному" />
+            value={note} onChange={(e) => setNote(e.target.value)} placeholder={tr("Что важно знать дежурному")} />
         </Field>
         {result.error && <p role="alert" className="text-sm text-err">{result.error}</p>}
         <EditorActions ip={ip} existing={!!profile} close={close} />
@@ -182,20 +183,20 @@ export function IpCommentForm({ ip }: { ip: string }) {
     const res = await commentIpAction(prev, data);
     if (res.ok) {
       setBody("");
-      toast.success("Комментарий добавлен");
+      toast.success(tr("Комментарий добавлен"));
     }
     return res;
   }, initial);
   useDraftWarning(!!body.trim());
   return (
-    <form action={action} className="flex flex-col gap-2" aria-label="Новый комментарий" aria-busy={pending}>
+    <form action={action} className="flex flex-col gap-2" aria-label={tr("Новый комментарий")} aria-busy={pending}>
       <input type="hidden" name="ip" value={ip} />
-      <textarea className={area} aria-label="Комментарий к адресу" name="body" maxLength={2000} rows={2} required
-        value={body} readOnly={pending} onChange={(e) => setBody(e.target.value)} placeholder="Что проверили и что нужно сделать дальше" />
+      <textarea className={area} aria-label={tr("Комментарий к адресу")} name="body" maxLength={2000} rows={2} required
+        value={body} readOnly={pending} onChange={(e) => setBody(e.target.value)} placeholder={tr("Что проверили и что нужно сделать дальше")} />
       {result.error && <p role="alert" className="text-sm text-err">{result.error}</p>}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Button type="submit" variant="secondary" size="sm" disabled={pending || !body.trim()}>
-          {pending ? <><span className="ascii-spin" aria-hidden />Отправка…</> : <><MessageSquarePlus aria-hidden data-icon="inline-start" />Добавить комментарий</>}
+          {pending ? <><span className="ascii-spin" aria-hidden />{tr("Отправка…")}</> : <><MessageSquarePlus aria-hidden data-icon="inline-start" />{tr("Добавить комментарий")}</>}
         </Button>
         {body.length > 0 && <span className="text-xs text-muted-foreground tabular-nums">{body.length} / 2 000</span>}
       </div>

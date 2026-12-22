@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { ChevronRight } from "lucide-react";
 
 // Делим известные строки движка только по границе пояснения. Числа и
@@ -19,7 +20,7 @@ function ContextLine({ line }: { line: string }) {
         <details className="group/context mt-1.5">
           <summary className="inline-flex items-center gap-1 py-1 text-[13px] text-[var(--ring)] hover:underline">
             <ChevronRight className="size-3.5 group-open/context:rotate-90" aria-hidden />
-            {rule ? "Исходы за окно инцидента" : "Исходы совпадений и данные о стране"}
+            {rule ? tr("Исходы за окно инцидента") : tr("Исходы совпадений и данные о стране")}
           </summary>
           <p className="mt-1 whitespace-pre-wrap text-muted-foreground">{line.slice(boundary + 1)}</p>
         </details>

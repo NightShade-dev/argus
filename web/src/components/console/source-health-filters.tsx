@@ -1,5 +1,6 @@
 "use client";
 
+import { NUMBER_LOCALE, tr } from "@/lib/i18n";
 import { useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, SlidersHorizontal, X } from "lucide-react";
@@ -17,7 +18,7 @@ const groups = {
   eps: ["eps_min", "eps_max"],
 } as const;
 const keys = Object.values(groups).flat();
-const number = new Intl.NumberFormat("ru-RU");
+const number = new Intl.NumberFormat(NUMBER_LOCALE);
 type Props = { shown: number; total: number; ranges: SourceRanges };
 
 /** URL is the applied state; edits in the disclosure are a separate draft. */
@@ -60,7 +61,7 @@ function SourceHealthFiltersForm({ shown, total, ranges }: Props) {
       <div className="flex flex-wrap items-center justify-end gap-3">
         <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-start sm:gap-3">
           <span className="text-xs tabular-nums text-muted-foreground" role="status" aria-live="polite" aria-atomic="true">
-            {pending ? "Обновляем список…" : `Показано ${number.format(shown)} из ${number.format(total)}`}
+            {pending ? tr("Обновляем список…") : tr("Показано {0} из {1}", number.format(shown), number.format(total))}
           </span>
           <Button
             ref={trigger}
@@ -73,18 +74,18 @@ function SourceHealthFiltersForm({ shown, total, ranges }: Props) {
             onClick={() => open ? close() : setOpen(true)}
           >
             <SlidersHorizontal data-icon="inline-start" aria-hidden="true" />
-            Фильтры
-            {chips.length > 0 && <Badge variant="outline">{chips.length}<span className="sr-only"> активных условий</span></Badge>}
+            {tr("Фильтры")}
+            {chips.length > 0 && <Badge variant="outline">{chips.length}<span className="sr-only">{tr(" активных условий")}</span></Badge>}
             <ChevronDown data-icon="inline-end" aria-hidden="true" className={cn(open && "rotate-180")} />
           </Button>
         </div>
       </div>
 
       {active && (
-        <div className="flex flex-wrap items-center gap-2" aria-label="Применённые фильтры коллекторов">
+        <div className="flex flex-wrap items-center gap-2" aria-label={tr("Применённые фильтры коллекторов")}>
           {chips.map((chip) => {
-            const label = chip.key === "events" && activity === "empty" ? "Без событий за час"
-              : chip.key === "events" && activity === "active" ? "Есть события за час"
+            const label = chip.key === "events" && activity === "empty" ? tr("Без событий за час")
+              : chip.key === "events" && activity === "active" ? tr("Есть события за час")
                 : `${chip.label}: ${chip.value}`;
             return (
               <Button
@@ -94,7 +95,7 @@ function SourceHealthFiltersForm({ shown, total, ranges }: Props) {
                 size="sm"
                 className="h-auto min-h-8 max-w-full whitespace-normal text-left"
                 disabled={pending}
-                aria-label={`Убрать условие: ${label}`}
+                aria-label={tr("Убрать условие: {0}", label)}
                 onClick={() => clear(groups[chip.key as keyof typeof groups])}
               >
                 <span className="min-w-0">{label}</span>
@@ -103,7 +104,7 @@ function SourceHealthFiltersForm({ shown, total, ranges }: Props) {
             );
           })}
           <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={() => clear(keys)}>
-            Сбросить всё
+            {tr("Сбросить всё")}
           </Button>
         </div>
       )}
@@ -111,7 +112,7 @@ function SourceHealthFiltersForm({ shown, total, ranges }: Props) {
       <div id="src-health-conditions" hidden={!open}>
         <form
           role="search"
-          aria-label="Точные фильтры коллекторов"
+          aria-label={tr("Точные фильтры коллекторов")}
           className="rounded-xl border bg-background p-4"
           onKeyDown={(event) => {
             if (event.key === "Escape") {
@@ -125,7 +126,7 @@ function SourceHealthFiltersForm({ shown, total, ranges }: Props) {
           }}
         >
           <fieldset disabled={pending} className="flex min-w-0 flex-col gap-5">
-            <legend className="sr-only">Точные условия</legend>
+            <legend className="sr-only">{tr("Точные условия")}</legend>
             <div className="grid min-w-0 gap-6 md:grid-cols-2 xl:grid-cols-[1.5fr_1fr_1fr]">
               {SOURCE_HEALTH_FIELDS.map((field) => (
                 <FieldSet key={field.key} className={cn("min-w-0 gap-2", field.kind === "datetime" && "md:col-span-2 xl:col-span-1")}>
@@ -136,12 +137,12 @@ function SourceHealthFiltersForm({ shown, total, ranges }: Props) {
                       const id = `src-health-${field.key}-${bound}`;
                       return (
                         <Field key={bound} className="min-w-0">
-                          <FieldLabel htmlFor={id} className="text-xs text-muted-foreground">{index === 0 ? "От" : "До"}</FieldLabel>
+                          <FieldLabel htmlFor={id} className="text-xs text-muted-foreground">{index === 0 ? tr("От") : tr("До")}</FieldLabel>
                           <Input
                             id={id}
                             name={name}
                             type={field.kind === "datetime" ? "datetime-local" : "number"}
-                            aria-label={`${field.label}${field.kind === "datetime" ? ", UTC" : ""}: ${index === 0 ? "от" : "до"}`}
+                            aria-label={`${field.label}${field.kind === "datetime" ? ", UTC" : ""}: ${index === 0 ? tr("от") : tr("до||max")}`}
                             autoComplete="off"
                             inputMode={field.kind === "number" ? "decimal" : undefined}
                             min={field.kind === "number" ? field.min : undefined}
@@ -156,16 +157,16 @@ function SourceHealthFiltersForm({ shown, total, ranges }: Props) {
                       );
                     })}
                   </FieldGroup>
-                  {field.kind === "datetime" && <p className="text-xs text-muted-foreground">Если задано только «До», берутся сутки перед этой датой.</p>}
-                  {field.key === "eps" && <p className="text-xs text-muted-foreground">Событий в секунду за последние 60 с.</p>}
+                  {field.kind === "datetime" && <p className="text-xs text-muted-foreground">{tr("Если задано только «До», берутся сутки перед этой датой.")}</p>}
+                  {field.key === "eps" && <p className="text-xs text-muted-foreground">{tr("Событий в секунду за последние 60 с.")}</p>}
                 </FieldSet>
               ))}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-              <p className="text-xs text-muted-foreground">Пустое поле — без ограничения. 0 — нулевой порог.</p>
+              <p className="text-xs text-muted-foreground">{tr("Пустое поле — без ограничения. 0 — нулевой порог.")}</p>
               <div className="flex items-center gap-2">
-                <Button type="button" variant="ghost" size="lg" onClick={close}>Отмена</Button>
-                <Button type="submit" size="lg">Применить</Button>
+                <Button type="button" variant="ghost" size="lg" onClick={close}>{tr("Отмена")}</Button>
+                <Button type="submit" size="lg">{tr("Применить")}</Button>
               </div>
             </div>
           </fieldset>

@@ -1,5 +1,7 @@
 // Сеансы субъекта (трассировка): сеанс → откуда → куда → действия, метки на
 // шкале сеанса (как в трейсинге). Серверный компонент: раскрытие — <details>, без JS.
+import { LANG, tr } from "@/lib/i18n";
+import { plural as pluralForms } from "@/lib/shared/plural";
 import Link from "@/components/console/link";
 import { ChevronRight } from "lucide-react";
 import { LevelBadge } from "@/components/console/incident-badges";
@@ -27,7 +29,7 @@ const SECTION_CLASS: Record<Section, { bg: string; text: string; border: string 
 };
 
 const hhmm = (ms: number) => formatTs(ms, "time").slice(0, 5);
-const ddmm = (ms: number) => { const d = formatTs(ms, "date"); return `${d.slice(8, 10)}.${d.slice(5, 7)}`; };
+const ddmm = (ms: number) => { const d = formatTs(ms, "date"); return LANG === "en" ? d.slice(5) : `${d.slice(8, 10)}.${d.slice(5, 7)}`; };
 
 /** «25.11 05:37–06:17», через полночь — «24.11 23:37–25.11 00:39». */
 export function sessionTitle(s: Pick<TraceSession, "first" | "last">): string {
@@ -37,8 +39,7 @@ export function sessionTitle(s: Pick<TraceSession, "first" | "last">): string {
 
 /** 1 адрес, 2 адреса, 5 адресов. */
 function plural(n: number, one: string, few: string, many: string): string {
-  const m10 = n % 10, m100 = n % 100;
-  return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
+  return pluralForms(n, [one, few, many]);
 }
 
 /** Метка короче этой доли шкалы — тонкая чёрточка 3px. */
@@ -73,7 +74,7 @@ function Axis({ from, to }: { from: number; to: number }) {
   );
 }
 
-const s_title = (span: TraceSpan) => `${span.target_kind === "object" ? span.target : spanLabel(span)} — события в журнале${span.actors.length ? ` по ${span.actors[0]}${span.actors.length > 1 ? ` (ещё алиасов: ${span.actors.length - 1})` : ""}` : ""}`;
+const s_title = (span: TraceSpan) => tr("{0} — события в журнале{1}", span.target_kind === "object" ? span.target : spanLabel(span), span.actors.length ? tr(" по {0}{1}", span.actors[0], span.actors.length > 1 ? tr(" (ещё алиасов: {0})", span.actors.length - 1) : "") : "");
 
 const ROW = "grid grid-cols-[minmax(240px,38%)_1fr_72px] items-center gap-3 px-3 py-1";
 
@@ -87,7 +88,7 @@ function SectionTag({ section }: { section: Section }) {
 }
 
 function FailCount({ n }: { n: number }) {
-  return n > 0 ? <div className="text-xs text-[var(--status-err)]">{fmtNum(n)} {plural(n, "отказ", "отказа", "отказов")}</div> : null;
+  return n > 0 ? <div className="text-xs text-[var(--status-err)]">{fmtNum(n)} {plural(n, tr("отказ"), tr("отказа"), tr("отказов"))}</div> : null;
 }
 
 function SpanRow({ origin, span, session, ctx }: { origin: string; span: TraceSpan; session: TraceSession; ctx: Ctx }) {
@@ -108,7 +109,7 @@ function SpanRow({ origin, span, session, ctx }: { origin: string; span: TraceSp
           ) : (
             <span className={cn("truncate font-mono", failed ? "text-[var(--status-err)]" : "text-muted-foreground")} title={full}>{label}</span>
           )}
-          {span.attached && <span className="shrink-0 text-[11px] text-muted-foreground" title="Источник не передал адрес — событие привязано к входу на этот узел в том же сеансе">↳ после входа</span>}
+          {span.attached && <span className="shrink-0 text-[11px] text-muted-foreground" title={tr("Источник не передал адрес — событие привязано к входу на этот узел в том же сеансе")}>{tr("↳ после входа")}</span>}
         </div>
         {(shownActions.length > 0 || span.sources.length > 0) && (
           <div className="mt-0.5 flex flex-wrap gap-x-2 pl-1 font-mono text-[11px] text-muted-foreground">
@@ -124,14 +125,14 @@ function SpanRow({ origin, span, session, ctx }: { origin: string; span: TraceSp
               const title = `${a.source}${a.actors[0] ? ` · ${a.actors[0]}` : ""} · ${formatTs(a.first)} → ${formatTs(a.last)}`;
               return ah
                 ? <Link key={`${a.source}|${a.action}`} href={ah} className="hover:text-foreground hover:underline" title={title}>{body}</Link>
-                : <span key={`${a.source}|${a.action}`} title={`${title} · ссылку в журнал построить нельзя`}>{body}</span>;
+                : <span key={`${a.source}|${a.action}`} title={tr("{0} · ссылку в журнал построить нельзя", title)}>{body}</span>;
             })}
             {span.actions.length > shownActions.length && <span>+{span.actions.length - shownActions.length}</span>}
             {span.actions.length === 0 && <span>{span.sources.join(" · ")}</span>}
           </div>
         )}
       </div>
-      <div title={`${formatTs(span.first)} → ${formatTs(span.last)}${failed ? ` · ${fmtNum(span.fails)} ${plural(span.fails, "отказ", "отказа", "отказов")}` : ""}`}>
+      <div title={`${formatTs(span.first)} → ${formatTs(span.last)}${failed ? ` · ${fmtNum(span.fails)} ${plural(span.fails, tr("отказ"), tr("отказа"), tr("отказов"))}` : ""}`}>
         <Track from={session.first} to={session.last} segments={span.segments} cls={SECTION_CLASS[shownSection].bg} dim={span.section === "network"} fail={failed} />
       </div>
       <div className="text-right font-mono text-xs">
@@ -153,10 +154,10 @@ function OriginBlock({ o, session, ctx }: { o: TraceOrigin; session: TraceSessio
     <div className="border-t border-border/60">
       <div className={`${ROW} bg-[var(--muted)]/30`}>
         <div className="flex min-w-0 items-center gap-2 text-xs">
-          {o.origin ? <span className="text-muted-foreground">с</span> : <span className="text-muted-foreground" title="Источник не передал IP">адрес неизвестен</span>}
-          {o.origin && (originHref ? <Link href={originHref} title="События с этого адреса в окне ветки — всех субъектов" className="font-mono font-medium hover:underline">{o.origin}</Link> : <span className="font-mono font-medium">{o.origin}</span>)}
+          {o.origin ? <span className="text-muted-foreground">{tr("с")}</span> : <span className="text-muted-foreground" title={tr("Источник не передал IP")}>{tr("адрес неизвестен")}</span>}
+          {o.origin && (originHref ? <Link href={originHref} title={tr("События с этого адреса в окне ветки — всех субъектов")} className="font-mono font-medium hover:underline">{o.origin}</Link> : <span className="font-mono font-medium">{o.origin}</span>)}
           <span className="truncate text-[11px] text-muted-foreground">
-            {fmtDuration(o.last - o.first)}{nodes ? ` · ${nodes} ${plural(nodes, "узел", "узла", "узлов")}` : ""}{acts.length === 0 ? " · только трафик" : ""}
+            {fmtDuration(o.last - o.first)}{nodes ? ` · ${nodes} ${plural(nodes, tr("узел"), tr("узла"), tr("узлов"))}` : ""}{acts.length === 0 ? tr(" · только трафик") : ""}
           </span>
         </div>
         <Track from={session.first} to={session.last} segments={[[o.first, o.last]]} cls="bg-[var(--ring)]" dim thin />
@@ -172,7 +173,7 @@ function OriginBlock({ o, session, ctx }: { o: TraceOrigin; session: TraceSessio
             <span className="flex min-w-0 items-center gap-2 pl-6 text-xs text-muted-foreground">
               <ChevronRight className="size-3 shrink-0 transition-transform group-open/net:rotate-90" strokeWidth={1.5} aria-hidden />
               <SectionTag section="network" />
-              {fmtNum(netTargets)} {plural(netTargets, "адрес назначения", "адреса назначения", "адресов назначения")}
+              {fmtNum(netTargets)} {plural(netTargets, tr("адрес назначения"), tr("адреса назначения"), tr("адресов назначения"))}
             </span>
             <Track from={session.first} to={session.last} segments={net.flatMap((s) => s.segments)} cls={SECTION_CLASS.network.bg} dim />
             <span className="text-right font-mono text-xs text-muted-foreground">{fmtNum(net.reduce((n, s) => n + s.count, 0))}</span>
@@ -188,7 +189,7 @@ function sessionSummary(s: TraceSession): string {
   const origins = s.origins.filter((o) => o.origin).map((o) => o.origin);
   const targets = new Set(s.origins.flatMap((o) => o.spans.filter((x) => x.section !== "network" && !x.folded).map((x) => shortTarget(spanLabel(x), 32))));
   const parts = [
-    origins.length ? `с ${origins.slice(0, 3).join(", ")}${origins.length > 3 ? ` +${origins.length - 3}` : ""}` : "адрес неизвестен",
+    origins.length ? tr("с {0}{1}", origins.slice(0, 3).join(", "), origins.length > 3 ? ` +${origins.length - 3}` : "") : tr("адрес неизвестен"),
     targets.size ? `→ ${[...targets].slice(0, 4).join(", ")}${targets.size > 4 ? ` +${targets.size - 4}` : ""}` : "",
   ];
   return parts.filter(Boolean).join(" ");
@@ -210,7 +211,7 @@ function SessionBlock({ s, ctx, open }: { s: TraceSession; ctx: Ctx; open: boole
     <details open={open} className="group border-b border-border last:border-b-0">
       <summary className={cn("flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 hover:bg-[var(--muted)]/30", s.networkOnly && "text-muted-foreground")}>
         <ChevronRight className="size-3.5 shrink-0 transition-transform group-open:rotate-90" strokeWidth={1.5} aria-hidden />
-        {alarm && <Led color="var(--status-err)" title={s.fails > 0 ? "В сеансе были отказы" : "В сеансе есть инцидент"} />}
+        {alarm && <Led color="var(--status-err)" title={s.fails > 0 ? tr("В сеансе были отказы") : tr("В сеансе есть инцидент")} />}
         <span className="font-mono text-xs font-medium">{sessionTitle(s)}</span>
         <span className="font-mono text-[11px] text-muted-foreground">{fmtDuration(s.last - s.first)}</span>
         <span className="min-w-0 truncate text-xs" title={sessionSummary(s)}>{sessionSummary(s)}</span>
@@ -220,15 +221,15 @@ function SessionBlock({ s, ctx, open }: { s: TraceSession; ctx: Ctx; open: boole
               <LevelBadge level={inc.level} status={inc.status} />{inc.id}
             </Link>
           ))}
-          {s.fails > 0 && <span className="text-[var(--status-err)]">{fmtNum(s.fails)} {plural(s.fails, "отказ", "отказа", "отказов")}</span>}
-          <span className="text-muted-foreground">{fmtNum(s.count)} {plural(s.count, "событие", "события", "событий")}</span>
+          {s.fails > 0 && <span className="text-[var(--status-err)]">{fmtNum(s.fails)} {plural(s.fails, tr("отказ"), tr("отказа"), tr("отказов"))}</span>}
+          <span className="text-muted-foreground">{fmtNum(s.count)} {plural(s.count, tr("событие"), tr("события"), tr("событий"))}</span>
         </span>
       </summary>
       <div className="pb-2">
         <div className={`${ROW} pt-0`}>
-          <span className="c-label">Адрес → система · действия</span>
+          <span className="c-label">{tr("Адрес → система · действия")}</span>
           <Axis from={s.first} to={s.last} />
-          <span className="c-label text-right">событий</span>
+          <span className="c-label text-right">{tr("событий")}</span>
         </div>
         {orderOrigins(s.origins).map((o) => <OriginBlock key={o.origin || "∅"} o={o} session={s} ctx={ctx} />)}
       </div>
@@ -246,21 +247,21 @@ export function ActorTraceView({ trace, aliases }: { trace: ActorTrace; aliases?
   const netFails = netOnly.reduce((n, s) => n + s.fails, 0);
   // Раскрыты: последний сеанс и все сеансы с отказами или инцидентами.
   const isOpen = (s: TraceSession, i: number) => i === 0 || s.fails > 0 || s.incidents.length > 0;
-  const meta = `сеанс — активность с паузами не длиннее ${fmtDuration(trace.gapMs)}${trace.truncated ? " · показаны самые свежие" : ""}`;
+  const meta = tr("сеанс — активность с паузами не длиннее {0}{1}", fmtDuration(trace.gapMs), trace.truncated ? tr(" · показаны самые свежие") : "");
   return (
-    <Panel label={`Сеансы · ${fmtNum(interactive.length)}`} meta={meta} bodyClassName="p-0">
-      {trace.sessions.length === 0 ? <Empty className="p-4">В периоде нет действий субъекта.</Empty> : (
+    <Panel label={tr("Сеансы · {0}", fmtNum(interactive.length))} meta={meta} bodyClassName="p-0">
+      {trace.sessions.length === 0 ? <Empty className="p-4">{tr("В периоде нет действий субъекта.")}</Empty> : (
         <div>
-          {interactive.length === 0 && <Empty className="border-b border-border p-4">Сеансов с действиями в периоде нет — только сетевой трафик.</Empty>}
+          {interactive.length === 0 && <Empty className="border-b border-border p-4">{tr("Сеансов с действиями в периоде нет — только сетевой трафик.")}</Empty>}
           {interactive.map((s, i) => <SessionBlock key={s.id} s={s} ctx={ctx} open={isOpen(s, i)} />)}
           {netOnly.length > 0 && (
             <details className="group/netonly">
               <summary className="flex cursor-pointer list-none items-center gap-3 px-3 py-2.5 text-xs text-muted-foreground hover:bg-[var(--muted)]/30 hover:text-foreground">
                 <ChevronRight className="size-3.5 shrink-0 transition-transform group-open/netonly:rotate-90" strokeWidth={1.5} aria-hidden />
-                {netFails > 0 && <Led color="var(--status-err)" title="В сетевых периодах были отказы" />}
-                <span>Только сетевой трафик · {fmtNum(netOnly.length)} {plural(netOnly.length, "период", "периода", "периодов")} · {fmtNum(netEvents)} {plural(netEvents, "событие", "события", "событий")}</span>
-                {netFails > 0 && <span className="text-[var(--status-err)]">{fmtNum(netFails)} {plural(netFails, "отказ", "отказа", "отказов")}</span>}
-                <span className="ml-auto text-[11px]" title="Потоки без входов, команд и приложений: фон, а не поступки">топ {fmtNum(trace.networkTop)} адресов на источник</span>
+                {netFails > 0 && <Led color="var(--status-err)" title={tr("В сетевых периодах были отказы")} />}
+                <span>{tr("Только сетевой трафик · ")}{fmtNum(netOnly.length)} {plural(netOnly.length, tr("период"), tr("периода"), tr("периодов"))} · {fmtNum(netEvents)} {plural(netEvents, tr("событие"), tr("события"), tr("событий"))}</span>
+                {netFails > 0 && <span className="text-[var(--status-err)]">{fmtNum(netFails)} {plural(netFails, tr("отказ"), tr("отказа"), tr("отказов"))}</span>}
+                <span className="ml-auto text-[11px]" title={tr("Потоки без входов, команд и приложений: фон, а не поступки")}>{tr("топ ")}{fmtNum(trace.networkTop)}{tr(" адресов на источник")}</span>
               </summary>
               <div className="border-t border-border">
                 {netOnly.map((s) => <SessionBlock key={s.id} s={s} ctx={ctx} open={s.fails > 0} />)}

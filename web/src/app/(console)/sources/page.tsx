@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import type { Metadata } from "next";
 import Link from "@/components/console/link";
 import { Activity, PlugZap, RadioTower } from "lucide-react";
@@ -29,7 +30,7 @@ import { parseSourceRanges, SOURCE_FEED_FIELDS, sourceFeedChips, sourceHealthChi
 import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Источники" };
+export const metadata: Metadata = { title: tr("Источники") };
 
 export default async function SourcesPage({ searchParams }: PageProps<"/sources">) {
   await requirePageSession();
@@ -50,9 +51,9 @@ export default async function SourcesPage({ searchParams }: PageProps<"/sources"
   return (
     <>
       <PageHeader
-        title="Источники"
-        subtitle="Откуда ARGUS получает события и кто из источников замолчал дольше своего обычного ритма."
-        actions={<Button asChild variant="ghost" size="sm"><a href="#connect"><PlugZap strokeWidth={1.5} />Как подключить источник</a></Button>}
+        title={tr("Источники")}
+        subtitle={tr("Откуда ARGUS получает события и кто из источников замолчал дольше своего обычного ритма.")}
+        actions={<Button asChild variant="ghost" size="sm"><a href="#connect"><PlugZap strokeWidth={1.5} />{tr("Как подключить источник")}</a></Button>}
       />
       {!r.ok ? (
         <StorageUnavailable reason={r.error} />
@@ -101,8 +102,8 @@ function SourcesBody({
     && inTime(h.last_ts, ranges.seen, now.getTime()) && inRange(h.events_1h, ranges.events) && inRange(h.eps_60s, ranges.eps));
   const groups = splitByStatus(filtered);
   const shownGroups = [
-    ...(status !== "alive" ? [{ key: "silent", title: "Молчат", rows: groups.silent }] : []),
-    ...(status !== "silent" ? [{ key: "alive", title: "Работают", rows: groups.alive }] : []),
+    ...(status !== "alive" ? [{ key: "silent", title: tr("Молчат"), rows: groups.silent }] : []),
+    ...(status !== "silent" ? [{ key: "alive", title: tr("Работают"), rows: groups.alive }] : []),
   ].filter((g) => g.rows.length > 0);
   const shown = shownGroups.reduce((a, g) => a + g.rows.length, 0);
   const tabHref = (key: SourceStatusKey) => patchHref("/sources", sp, { status: key === "all" ? undefined : key });
@@ -111,57 +112,57 @@ function SourcesBody({
     <>
       <div className="grid grid-cols-2 gap-6 md:grid-cols-4">
         <StatTile
-          label="Молчат"
-          value={`${fmtNum(silentTotal)} из ${fmtNum(total)}`}
+          label={tr("Молчат")}
+          value={tr("{0} из {1}", fmtNum(silentTotal), fmtNum(total))}
           tone={total === 0 ? "warn" : silentTotal > 0 ? "err" : omitted > 0 ? "warn" : "ok"}
           href={patchHref("/sources", sp, { status: "silent" })}
-          sub={total === 0 ? "источников ещё нет" : omitted > 0 ? `ещё ${fmtNum(omitted)} давно без событий не проверены` : silentTotal > 0 ? "дольше своего обычного ритма" : "все в своём ритме"}
+          sub={total === 0 ? tr("источников ещё нет") : omitted > 0 ? tr("ещё {0} давно без событий не проверены", fmtNum(omitted)) : silentTotal > 0 ? tr("дольше своего обычного ритма") : tr("все в своём ритме")}
         />
         <StatTile
-          label="Работают"
+          label={tr("Работают")}
           value={fmtNum(all.alive.length)}
           tone={all.alive.length > 0 ? "ok" : undefined}
           href={patchHref("/sources", sp, { status: "alive" })}
-          sub="шлют события в своём ритме"
+          sub={tr("шлют события в своём ритме")}
         />
         <StatTile
-          label="Поток сейчас"
+          label={tr("Поток сейчас")}
           value={eps > 0 ? fmtNum(eps, eps < 10 ? 1 : 0) : "0"}
-          unit="соб/с"
+          unit={tr("соб/с")}
           tone={eps === 0 && health.length > 0 ? "err" : undefined}
-          sub="за последние 60 секунд"
-          note={eps === 0 && health.length > 0 ? "приём остановлен" : undefined}
+          sub={tr("за последние 60 секунд")}
+          note={eps === 0 && health.length > 0 ? tr("приём остановлен") : undefined}
           noteTone="err"
         />
         <StatTile
-          label={`Источники за ${RHYTHM_WINDOW_DAYS} суток`}
+          label={tr("Источники за {0} суток", RHYTHM_WINDOW_DAYS)}
           value={countOf(total, SOURCES_FORMS)}
           size="sm"
-          sub={`${fmtNum(classes.size)} ${classes.size === 1 ? "класс" : classes.size >= 2 && classes.size <= 4 ? "класса" : "классов"}`}
+          sub={`${fmtNum(classes.size)} ${classes.size === 1 ? tr("класс") : classes.size >= 2 && classes.size <= 4 ? tr("класса") : tr("классов")}`}
         />
       </div>
 
-      <Panel label="Источники" meta={source ? undefined : "нажмите на источник, чтобы увидеть его события"}>
+      <Panel label={tr("Источники")} meta={source ? undefined : tr("нажмите на источник, чтобы увидеть его события")}>
         {omitted > 0 && (
           <p className="mb-3 text-sm text-[var(--status-warn)]" role="status">
-            Источников без событий дольше часа больше {fmtNum(STALE_SOURCES_LIMIT)}: ещё {fmtNum(omitted)} самых давно тихих не показаны, их ритм не проверен.
+            {tr("Источников без событий дольше часа больше ")}{fmtNum(STALE_SOURCES_LIMIT)}{tr(": ещё ")}{fmtNum(omitted)}{tr(" самых давно тихих не показаны, их ритм не проверен.")}
           </p>
         )}
         <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <FilterTabs
-              label="Статус источников"
+              label={tr("Статус источников")}
               current={status}
               items={[
-                { key: "all", label: "Все", href: tabHref("all"), count: filtered.length },
-                { key: "silent", label: "Молчат", href: tabHref("silent"), count: groups.silent.length, icon: RadioTower },
-                { key: "alive", label: "Работают", href: tabHref("alive"), count: groups.alive.length, icon: Activity },
+                { key: "all", label: tr("Все"), href: tabHref("all"), count: filtered.length },
+                { key: "silent", label: tr("Молчат"), href: tabHref("silent"), count: groups.silent.length, icon: RadioTower },
+                { key: "alive", label: tr("Работают"), href: tabHref("alive"), count: groups.alive.length, icon: Activity },
               ]}
             />
             {sourceClass && (
               <Button asChild variant="secondary" size="sm">
-                <Link href={patchHref("/sources", sp, { class: undefined })} aria-label={`Убрать фильтр класса ${sourceClass}`}>
-                  класс: <span className="font-mono">{sourceClass}</span> ✕
+                <Link href={patchHref("/sources", sp, { class: undefined })} aria-label={tr("Убрать фильтр класса {0}", sourceClass)}>
+                  {tr("класс: ")}<span className="font-mono">{sourceClass}</span> ✕
                 </Link>
               </Button>
             )}
@@ -171,9 +172,9 @@ function SourcesBody({
         {health.length === 0 ? (
           <Empty
             icon={RadioTower}
-            title={`За последние ${RHYTHM_WINDOW_DAYS} суток событий нет`}
-            hint="Подключите первый источник — адреса и порты приёма ниже."
-            action={<Button asChild variant="secondary" size="sm"><a href="#connect">Как подключить источник</a></Button>}
+            title={tr("За последние {0} суток событий нет", RHYTHM_WINDOW_DAYS)}
+            hint={tr("Подключите первый источник — адреса и порты приёма ниже.")}
+            action={<Button asChild variant="secondary" size="sm"><a href="#connect">{tr("Как подключить источник")}</a></Button>}
           />
         ) : shown === 0 ? (
           <Empty>
@@ -181,20 +182,20 @@ function SourcesBody({
               ? status === "silent"
                 // Источники за пределом выдачи не проверены по ритму — «все в ритме» утверждать нельзя.
                 ? omitted > 0
-                  ? `Среди проверенных источников молчащих нет. Ещё ${countOf(omitted, SOURCES_FORMS)} давно без событий не проверены по ритму — их статус неизвестен.`
-                  : "Молчащих источников нет — все шлют события в своём ритме."
-                : "Работающих источников нет."
-              : `Нет источников по фильтрам${healthText ? `: ${healthText}` : ""}${sourceClass ? `${healthText ? "," : ":"} класс ${sourceClass}` : ""} — ослабьте условия.`}
+                  ? tr("Среди проверенных источников молчащих нет. Ещё {0} давно без событий не проверены по ритму — их статус неизвестен.", countOf(omitted, SOURCES_FORMS))
+                  : tr("Молчащих источников нет — все шлют события в своём ритме.")
+                : tr("Работающих источников нет.")
+              : tr("Нет источников по фильтрам{0}{1} — ослабьте условия.", healthText ? `: ${healthText}` : "", sourceClass ? tr("{0} класс {1}", healthText ? "," : ":", sourceClass) : "")}
           </Empty>
         ) : (
           <div className="c-well overflow-x-auto p-2">
             <Table>
               <TableHeader>
                 <TableRow className="border-border/60">
-                  <TableHead className="c-label">Источник</TableHead>
-                  <TableHead className="c-label">Класс</TableHead>
-                  <TableHead className="c-label">Состояние</TableHead>
-                  <TableHead className="c-label text-right">Поток</TableHead>
+                  <TableHead className="c-label">{tr("Источник")}</TableHead>
+                  <TableHead className="c-label">{tr("Класс")}</TableHead>
+                  <TableHead className="c-label">{tr("Состояние")}</TableHead>
+                  <TableHead className="c-label text-right">{tr("Поток")}</TableHead>
                 </TableRow>
               </TableHeader>
               {shownGroups.map((g) => (
@@ -211,7 +212,7 @@ function SourcesBody({
                     <TableRow className="border-border/40 hover:bg-transparent">
                       <TableCell colSpan={4} className="py-2 text-xs">
                         <Link href={tabHref(g.key as SourceStatusKey)} className="text-[var(--ring)] hover:underline">
-                          Ещё {fmtNum(g.rows.length - GROUP_PREVIEW)} — показать все {g.key === "silent" ? "молчащие" : "работающие"} →
+                          {tr("Ещё ")}{fmtNum(g.rows.length - GROUP_PREVIEW)}{tr(" — показать все ")}{g.key === "silent" ? tr("молчащие") : tr("работающие")} →
                         </Link>
                       </TableCell>
                     </TableRow>
@@ -227,7 +228,7 @@ function SourcesBody({
         <SourceFeed source={source} events={events} ranges={ranges} sp={sp} now={now} />
       ) : (
         <p className="text-sm text-muted-foreground">
-          Последние события всех источников — в <Link href="/events" className="text-[var(--ring)] hover:underline">Журнале →</Link>
+          {tr("Последние события всех источников — в ")}<Link href="/events" className="text-[var(--ring)] hover:underline">{tr("Журнале →")}</Link>
         </p>
       )}
     </>
@@ -251,13 +252,13 @@ function SourceRow({ h, active, sp, now }: { h: SourceHealth; active: boolean; s
           <Link
             href={patchHref("/sources", sp, { source: h.source })}
             className="truncate font-mono text-foreground hover:text-[var(--ring)] hover:underline"
-            title={`События источника ${h.source}`}
+            title={tr("События источника {0}", h.source)}
           >
             {h.source}
           </Link>
           {h.pii_share > 0 && (
-            <Badge variant="outline" className="shrink-0 text-[11px] text-[var(--status-warn)]" title="Доля событий с персональными данными за час">
-              ПДн {fmtNum(h.pii_share, 1)} %
+            <Badge variant="outline" className="shrink-0 text-[11px] text-[var(--status-warn)]" title={tr("Доля событий с персональными данными за час")}>
+              {tr("ПДн ")}{fmtNum(h.pii_share, 1)} %
             </Badge>
           )}
         </span>
@@ -269,7 +270,7 @@ function SourceRow({ h, active, sp, now }: { h: SourceHealth; active: boolean; s
           <span className={silent ? "font-medium text-[var(--status-err)]" : "text-foreground"}>{phrase.head}</span>
           <span className="text-muted-foreground">· {phrase.rhythm}</span>
           <span className="text-[var(--text-tertiary)]">
-            · последнее событие {silent
+            {tr("· последнее событие ")}{silent
               ? <time dateTime={formatTs(h.last_ts, "iso")} title={formatTs(h.last_ts)}>{formatTs(h.last_ts, "short")}</time>
               : <Ago ts={h.last_ts} now={now} />}
           </span>
@@ -286,11 +287,11 @@ function SourceFeed({ source, events, ranges, sp, now }: { source: string; event
   const feedText = describeChips(sourceFeedChips(ranges));
   return (
     <Panel
-      label={`События источника ${source}`}
+      label={tr("События источника {0}", source)}
       actions={
         <>
-          <Button asChild variant="ghost" size="xs"><Link href={searchHref.source(source)}>В журнале →</Link></Button>
-          <Button asChild variant="ghost" size="xs"><Link href={patchHref("/sources", sp, { source: undefined })}>Закрыть</Link></Button>
+          <Button asChild variant="ghost" size="xs"><Link href={searchHref.source(source)}>{tr("В журнале →")}</Link></Button>
+          <Button asChild variant="ghost" size="xs"><Link href={patchHref("/sources", sp, { source: undefined })}>{tr("Закрыть")}</Link></Button>
         </>
       }
     >
@@ -298,15 +299,15 @@ function SourceFeed({ source, events, ranges, sp, now }: { source: string; event
         <RangePicker value={ranges.time.from || ranges.time.to ? undefined : ranges.time.range} keys={["1h", "24h", "7d", "30d"]} />
         <details className="group">
           <summary className="cursor-pointer list-none text-[13px] text-muted-foreground hover:text-foreground">
-            Точный интервал и серьёзность <span aria-hidden className="inline-block transition-transform group-open:rotate-180">▾</span>
+            {tr("Точный интервал и серьёзность ")}<span aria-hidden className="inline-block transition-transform group-open:rotate-180">▾</span>
           </summary>
-          <div className="mt-3"><RangeFilters time timeLabel="Поступило, точный интервал UTC" fields={SOURCE_FEED_FIELDS} idPrefix="src-feed" /></div>
+          <div className="mt-3"><RangeFilters time timeLabel={tr("Поступило, точный интервал UTC")} fields={SOURCE_FEED_FIELDS} idPrefix="src-feed" /></div>
         </details>
       </div>
       {events.length === 0 ? (
-        <Empty>{feedText ? `Поступлений от «${source}» по фильтрам нет: ${feedText}.` : `За 24 часа новых поступлений от «${source}» нет.`}</Empty>
+        <Empty>{feedText ? tr("Поступлений от «{0}» по фильтрам нет: {1}.", source, feedText) : tr("За 24 часа новых поступлений от «{0}» нет.", source)}</Empty>
       ) : (
-        <FeedList label={`События источника ${source}`}>
+        <FeedList label={tr("События источника {0}", source)}>
           {groupFeedByDay(events, (e) => e.received_at, now).map((g) => (
             <FeedDay key={g.key} heading={g.heading}>
               {g.items.map((e, i) => {
@@ -325,18 +326,18 @@ function SourceFeed({ source, events, ranges, sp, now }: { source: string; event
                         <Badge variant="outline" className="text-[11px]" style={{ color: TONE_COLOR[tone] }}>
                           {BAND_LABEL[band]}
                         </Badge>
-                        {e.pii === 1 && <Badge variant="outline" className="text-[11px]">ПДн</Badge>}
+                        {e.pii === 1 && <Badge variant="outline" className="text-[11px]">{tr("ПДн")}</Badge>}
                       </span>
                     }
                     meta={[
-                      e.actor_name ? <Copyable value={e.actor_name} href={searchHref.actor(e.actor_name)} label="Субъект" className="[&_a]:text-[var(--fg-2)] [&_a:hover]:text-[var(--ring)]" /> : null,
+                      e.actor_name ? <Copyable value={e.actor_name} href={searchHref.actor(e.actor_name)} label={tr("Субъект")} className="[&_a]:text-[var(--fg-2)] [&_a:hover]:text-[var(--ring)]" /> : null,
                       target ? <span className="font-mono">{target}</span> : null,
-                      e.node ? <Copyable value={e.node} href={searchHref.node(e.node)} label="Узел" className="[&_a]:text-muted-foreground [&_a:hover]:text-[var(--ring)]" /> : null,
+                      e.node ? <Copyable value={e.node} href={searchHref.node(e.node)} label={tr("Узел")} className="[&_a]:text-muted-foreground [&_a:hover]:text-[var(--ring)]" /> : null,
                       skew ? (
                         <span className="text-[var(--status-warn)]">
                           {skew.kind === "delay"
-                            ? <>событие {formatTs(e.ts, "time")}, пришло с задержкой {fmtNum(skew.minutes)} мин</>
-                            : <>время источника {formatTs(e.ts, "time")} — впереди приёма на {fmtNum(skew.minutes)} мин, часы источника спешат</>}
+                            ? <>{tr("событие ")}{formatTs(e.ts, "time")}{tr(", пришло с задержкой ")}{fmtNum(skew.minutes)}{tr(" мин")}</>
+                            : <>{tr("время источника ")}{formatTs(e.ts, "time")}{tr(" — впереди приёма на ")}{fmtNum(skew.minutes)}{tr(" мин, часы источника спешат")}</>}
                         </span>
                       ) : null,
                     ]}
@@ -361,16 +362,16 @@ function ConnectHelp({ ingestBase }: { ingestBase: string }) {
     <details id="connect" className="win group open:pb-1">
       <summary className="flex cursor-pointer list-none items-center gap-2 px-5 py-3 text-sm font-medium text-foreground">
         <PlugZap className="size-4 text-muted-foreground" strokeWidth={1.5} aria-hidden />
-        Как подключить источник
+        {tr("Как подключить источник")}
         <span aria-hidden className="ml-auto text-muted-foreground transition-transform group-open:rotate-180">▾</span>
       </summary>
       <dl className="grid gap-x-6 gap-y-3 px-5 pb-4 text-sm sm:grid-cols-[auto_1fr]">
-        <dt className="text-muted-foreground">Syslog и CEF</dt>
-        <dd><Copyable value=":5514" label="Порт" /> <span className="text-muted-foreground">TCP/UDP</span></dd>
+        <dt className="text-muted-foreground">{tr("Syslog и CEF")}</dt>
+        <dd><Copyable value=":5514" label={tr("Порт")} /> <span className="text-muted-foreground">TCP/UDP</span></dd>
         <dt className="text-muted-foreground">NetFlow v9</dt>
-        <dd><Copyable value=":2055" label="Порт" /> <span className="text-muted-foreground">UDP</span></dd>
-        <dt className="text-muted-foreground">Вебхуки (HTTPS)</dt>
-        <dd className="min-w-0"><Copyable value={`${ingestBase}/ingest/<тип>`} label="Адрес" /> <span className="text-muted-foreground">с заголовком</span> <Copyable value="X-Argus-Token" label="Заголовок" /></dd>
+        <dd><Copyable value=":2055" label={tr("Порт")} /> <span className="text-muted-foreground">UDP</span></dd>
+        <dt className="text-muted-foreground">{tr("Вебхуки (HTTPS)")}</dt>
+        <dd className="min-w-0"><Copyable value={tr("{0}/ingest/<тип>", ingestBase)} label={tr("Адрес")} /> <span className="text-muted-foreground">{tr("с заголовком")}</span> <Copyable value="X-Argus-Token" label={tr("Заголовок")} /></dd>
       </dl>
     </details>
   );

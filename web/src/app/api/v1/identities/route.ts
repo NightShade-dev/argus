@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { apiGuard } from "@/lib/auth";
 import { audit } from "@/lib/argus-queries";
 import { upsertIdentities } from "@/lib/actors";
@@ -24,26 +25,26 @@ export async function PUT(req: Request): Promise<Response> {
   let body: unknown;
   try {
     const text = await req.text();
-    if (text.length > BODY_MAX) return Response.json({ error: "invalid_value", detail: "тело больше 4 МБ" }, { status: 413 });
+    if (text.length > BODY_MAX) return Response.json({ error: "invalid_value", detail: tr("тело больше 4 МБ") }, { status: 413 });
     body = JSON.parse(text);
   } catch {
-    return Response.json({ error: "invalid_value", detail: "тело — JSON" }, { status: 400 });
+    return Response.json({ error: "invalid_value", detail: tr("тело — JSON") }, { status: 400 });
   }
   const parsed = parseIdentitiesDoc(body);
   if (!parsed.ok) return Response.json({ error: "invalid_value", path: parsed.path, detail: parsed.error }, { status: 422 });
   const total = parsed.persons.reduce((n, p) => n + p.aliases.length, 0);
   // Журнал — до изменения: без записи импорта не будет (strict → 503).
   try {
-    await audit(guard.session.user, "identity.import", "api", `персон ${parsed.persons.length} · алиасов ${total} · ${parsed.persons.map((p) => p.person_id).slice(0, 20).join(", ")}`, { strict: true });
+    await audit(guard.session.user, "identity.import", "api", tr("персон {0} · алиасов {1} · {2}", parsed.persons.length, total, parsed.persons.map((p) => p.person_id).slice(0, 20).join(", ")), { strict: true });
   } catch (err) {
-    return Response.json({ error: err instanceof Error ? err.message : "журнал действий недоступен" }, { status: 503 });
+    return Response.json({ error: err instanceof Error ? err.message : tr("журнал действий недоступен") }, { status: 503 });
   }
   try {
     const n = await upsertIdentities(parsed.persons, "api");
     return Response.json(n, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     console.error("api/v1/identities:", err instanceof Error ? err.message : err);
-    await audit(guard.session.user, "identity.import.failed", "api", `импорт не записан: ${err instanceof Error ? err.message : "ошибка"}`);
-    return Response.json({ error: "хранилище недоступно или запрос отклонён" }, { status: 503 });
+    await audit(guard.session.user, "identity.import.failed", "api", tr("импорт не записан: {0}", err instanceof Error ? err.message : tr("ошибка")));
+    return Response.json({ error: tr("хранилище недоступно или запрос отклонён") }, { status: 503 });
   }
 }

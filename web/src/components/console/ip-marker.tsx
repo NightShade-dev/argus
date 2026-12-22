@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { Building2, Cloud, Eye, Handshake, House, Network, Server, ShieldKeyhole, createLucideIcon, type LucideIcon } from "lucide-react";
 import { IP_ICONS, type IpIconKey, type IpMark } from "@/lib/shared/ip-profile";
 import { Badge } from "@/components/ui/badge";
@@ -31,7 +32,7 @@ export function IpMarker({ mark, full = false }: { mark: IpMark; full?: boolean 
   const category = IP_ICONS[icon];
   const label = mark.display || category;
   return (
-    <span className="inline-flex max-w-full flex-wrap items-center gap-1.5 text-xs font-medium text-foreground" title="Пометка оператора">
+    <span className="inline-flex max-w-full flex-wrap items-center gap-1.5 text-xs font-medium text-foreground" title={tr("Пометка оператора")}>
       <span data-slot="ip-label" title={category} className={cn("inline-flex min-w-0 max-w-full items-start gap-1.5", full && "[&>svg]:mt-0.5")}>
         <IpGlyph icon={icon} />
         {label !== category && <span className="sr-only">{category} · </span>}

@@ -1,15 +1,16 @@
+import { tr } from "../i18n";
 import { canonicalIp, PERSON_ID_RE } from "./actors";
 
 export const IP_ICONS = {
-  network: "Сеть",
-  office: "Офис",
-  home: "Дом",
+  network: tr("Сеть"),
+  office: tr("Офис"),
+  home: tr("Дом"),
   vpn: "VPN",
-  server: "Сервер",
-  cloud: "Облако",
-  monitor: "Мониторинг",
-  partner: "Партнёр",
-  eye: "Наблюдать",
+  server: tr("Сервер"),
+  cloud: tr("Облако"),
+  monitor: tr("Мониторинг"),
+  partner: tr("Партнёр"),
+  eye: tr("Наблюдать"),
 } as const;
 export type IpIconKey = keyof typeof IP_ICONS;
 export type IpMark = { ip: string; display: string; icon: IpIconKey; tags: string[] };
@@ -80,31 +81,31 @@ export function validHost(host: string): boolean {
 
 export function parseIpEdit(form: FormData): Parsed<IpEdit> {
   const ip = profileIp(form.get("ip"));
-  if (!ip) return { ok: false, error: "Укажите один IPv4 или IPv6 без порта и зоны" };
+  if (!ip) return { ok: false, error: tr("Укажите один IPv4 или IPv6 без порта и зоны") };
   const revision = field(form, "revision");
   if (revision && !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(revision)) {
-    return { ok: false, error: "Обновите карточку IP" };
+    return { ok: false, error: tr("Обновите карточку IP") };
   }
   if (form.get("intent") === "delete") {
-    if (!revision) return { ok: false, error: "Карточка ещё не создана" };
+    if (!revision) return { ok: false, error: tr("Карточка ещё не создана") };
     return { ok: true, value: { ip, revision, deleted: true, display: "", icon: "network", tags: [], note: "", host: "", owner: "" } };
   }
   const icon = field(form, "icon");
-  if (!Object.hasOwn(IP_ICONS, icon)) return { ok: false, error: "Выберите иконку из списка" };
+  if (!Object.hasOwn(IP_ICONS, icon)) return { ok: false, error: tr("Выберите иконку из списка") };
   const display = field(form, "display");
   const note = field(form, "note");
-  if (display.length > 100 || controls.test(display)) return { ok: false, error: "Имя должно занимать одну строку до 100 символов" };
-  if (note.length > 2000 || badText(note)) return { ok: false, error: "Заметка должна содержать до 2 000 символов без управляющих знаков" };
+  if (display.length > 100 || controls.test(display)) return { ok: false, error: tr("Имя должно занимать одну строку до 100 символов") };
+  if (note.length > 2000 || badText(note)) return { ok: false, error: tr("Заметка должна содержать до 2 000 символов без управляющих знаков") };
   const host = field(form, "host");
   if (host && !validHost(host)) {
-    return { ok: false, error: "Хост — имя до 253 символов: метки через точку до 63 символов из букв одной письменности, цифр, дефиса и подчёркивания" };
+    return { ok: false, error: tr("Хост — имя до 253 символов: метки через точку до 63 символов из букв одной письменности, цифр, дефиса и подчёркивания") };
   }
   const owner = field(form, "owner");
-  if (owner && !PERSON_ID_RE.test(owner)) return { ok: false, error: "Выберите ответственного из паспорта субъектов" };
+  if (owner && !PERSON_ID_RE.test(owner)) return { ok: false, error: tr("Выберите ответственного из паспорта субъектов") };
   const raw = field(form, "tags");
   const tags = Array.from(new Set(raw.split(",").map((s) => s.trim()).filter(Boolean)));
   if (raw.length > 256 || tags.length > 6 || tags.some((s) => s.length > 32 || controls.test(s))) {
-    return { ok: false, error: "Укажите до 6 меток по 32 символа через запятую" };
+    return { ok: false, error: tr("Укажите до 6 меток по 32 символа через запятую") };
   }
   return { ok: true, value: { ip, revision, deleted: false, display, icon: icon as IpIconKey, tags, note, host, owner } };
 }
@@ -119,8 +120,8 @@ export function parseOwnerTerm(value: unknown): string | null {
 
 export function parseIpComment(form: FormData): Parsed<{ ip: string; body: string }> {
   const ip = profileIp(form.get("ip"));
-  if (!ip) return { ok: false, error: "Некорректный IP" };
+  if (!ip) return { ok: false, error: tr("Некорректный IP") };
   const body = field(form, "body");
-  if (!body || body.length > 2000 || badText(body)) return { ok: false, error: "Введите комментарий от 1 до 2 000 символов без управляющих знаков" };
+  if (!body || body.length > 2000 || badText(body)) return { ok: false, error: tr("Введите комментарий от 1 до 2 000 символов без управляющих знаков") };
   return { ok: true, value: { ip, body } };
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Search as SearchIcon } from "lucide-react";
@@ -51,9 +52,9 @@ export function JournalFilterBar({ filters, sources, hosts }: { filters: Journal
   };
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-3" role="search" aria-label="Фильтры журнала" aria-busy={pending}>
+    <form onSubmit={submit} className="flex flex-col gap-3" role="search" aria-label={tr("Фильтры журнала")} aria-busy={pending}>
       <div className="flex flex-wrap gap-2">
-        <Label htmlFor="journal-q" className="sr-only">Свободный поиск</Label>
+        <Label htmlFor="journal-q" className="sr-only">{tr("Свободный поиск")}</Label>
         <div className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-[var(--border-strong)] bg-background pr-1.5 pl-3 focus-within:border-[color-mix(in_oklab,var(--ring)_60%,transparent)] sm:min-w-[28rem]">
           <span className="select-none font-mono text-[13px] text-[var(--text-tertiary)]" aria-hidden>$</span>
           <Input
@@ -70,36 +71,36 @@ export function JournalFilterBar({ filters, sources, hosts }: { filters: Journal
         </div>
         <Button type="submit" size="lg" className="h-10 px-3 sm:px-4">
           {pending ? <span className="ascii-spin" aria-hidden /> : <SearchIcon strokeWidth={1.5} aria-hidden />}
-          <span className="max-sm:sr-only">Показать</span>
+          <span className="max-sm:sr-only">{tr("Показать")}</span>
         </Button>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-[repeat(5,minmax(0,1fr))_auto]">
-        <Field label="Источник" id="journal-source">
+        <Field label={tr("Источник")} id="journal-source">
           <Select value={source} onValueChange={setSource}>
-            <SelectTrigger id="journal-source" className="h-9 w-full font-mono text-[13px]"><SelectValue>{source === ANY ? "Все источники" : source}</SelectValue></SelectTrigger>
+            <SelectTrigger id="journal-source" className="h-9 w-full font-mono text-[13px]"><SelectValue>{source === ANY ? tr("Все источники") : source}</SelectValue></SelectTrigger>
             <SelectContent>
               <SelectGroup>
-                <SelectItem value={ANY}>Все источники</SelectItem>
+                <SelectItem value={ANY}>{tr("Все источники")}</SelectItem>
                 {sourceOpts.map((s) => <SelectItem key={s} value={s} className="font-mono text-[13px]">{s}</SelectItem>)}
               </SelectGroup>
             </SelectContent>
           </Select>
         </Field>
-        <Field label="Хост" id="journal-host">
+        <Field label={tr("Хост")} id="journal-host">
           <Select value={host} onValueChange={setHost}>
-            <SelectTrigger id="journal-host" className="h-9 w-full font-mono text-[13px]"><SelectValue>{host === ANY ? "Все хосты" : host}</SelectValue></SelectTrigger>
+            <SelectTrigger id="journal-host" className="h-9 w-full font-mono text-[13px]"><SelectValue>{host === ANY ? tr("Все хосты") : host}</SelectValue></SelectTrigger>
             <SelectContent>
               <SelectGroup>
-                <SelectItem value={ANY}>Все хосты</SelectItem>
+                <SelectItem value={ANY}>{tr("Все хосты")}</SelectItem>
                 {hostOpts.map((h) => <SelectItem key={h} value={h} className="font-mono text-[13px]">{h}</SelectItem>)}
               </SelectGroup>
             </SelectContent>
           </Select>
         </Field>
-        <Field label="Серьёзность от" id="journal-sev">
+        <Field label={tr("Серьёзность от")} id="journal-sev">
           <Select value={sev} onValueChange={setSev}>
-            <SelectTrigger id="journal-sev" className="h-9 w-full"><SelectValue>{sevOpts.find((o) => (o.value || ANY) === sev)?.label ?? "Любая"}</SelectValue></SelectTrigger>
+            <SelectTrigger id="journal-sev" className="h-9 w-full"><SelectValue>{sevOpts.find((o) => (o.value || ANY) === sev)?.label ?? tr("Любая")}</SelectValue></SelectTrigger>
             <SelectContent>
               <SelectGroup>
                 {sevOpts.map((o) => <SelectItem key={o.value || ANY} value={o.value || ANY}>{o.label}</SelectItem>)}
@@ -107,9 +108,9 @@ export function JournalFilterBar({ filters, sources, hosts }: { filters: Journal
             </SelectContent>
           </Select>
         </Field>
-        <Field label="Серьёзность до" id="journal-sev-max">
+        <Field label={tr("Серьёзность до")} id="journal-sev-max">
           <Select value={sevMax} onValueChange={setSevMax}>
-            <SelectTrigger id="journal-sev-max" className="h-9 w-full"><SelectValue>{sevMaxOpts.find((o) => (o.value || ANY) === sevMax)?.label ?? "Любая"}</SelectValue></SelectTrigger>
+            <SelectTrigger id="journal-sev-max" className="h-9 w-full"><SelectValue>{sevMaxOpts.find((o) => (o.value || ANY) === sevMax)?.label ?? tr("Любая")}</SelectValue></SelectTrigger>
             <SelectContent>
               <SelectGroup>
                 {sevMaxOpts.map((o) => <SelectItem key={o.value || ANY} value={o.value || ANY}>{o.label}</SelectItem>)}
@@ -118,27 +119,27 @@ export function JournalFilterBar({ filters, sources, hosts }: { filters: Journal
           </Select>
         </Field>
         <Field
-          label="Правило"
+          label={tr("Правило")}
           id="journal-rule"
           hint={
             <details className="group/h">
               <summary className="cursor-pointer list-none marker:hidden [&::-webkit-details-marker]:hidden">
-                номер правила Wazuh или ID инцидента <span className="text-[var(--ring)] group-open/h:hidden">· подробнее</span>
+                {tr("номер правила Wazuh или ID инцидента ")}<span className="text-[var(--ring)] group-open/h:hidden">{tr("· подробнее")}</span>
               </summary>
               <span className="mt-1 block">
-                5763 — события правила Wazuh. a41c-… — события инцидентов правила корреляции: источник, хост и окно каждого инцидента. Берутся 5000 последних инцидентов правила, поэтому у шумного правила старые окна не попадут.
+                {tr("5763 — события правила Wazuh. a41c-… — события инцидентов правила корреляции: источник, хост и окно каждого инцидента. Берутся 5000 последних инцидентов правила, поэтому у шумного правила старые окна не попадут.")}
               </span>
             </details>
           }
         >
-          <Input id="journal-rule" aria-describedby="journal-rule-hint" value={rule} onChange={(e) => setRule(e.target.value)} placeholder="5763 или a41c-*" spellCheck={false} autoComplete="off" className="h-9 font-mono" />
+          <Input id="journal-rule" aria-describedby="journal-rule-hint" value={rule} onChange={(e) => setRule(e.target.value)} placeholder={tr("5763 или a41c-*")} spellCheck={false} autoComplete="off" className="h-9 font-mono" />
         </Field>
         <fieldset className="flex min-w-0 flex-col gap-1.5 sm:col-span-2 xl:col-span-1">
-          <legend className="c-label mb-1.5">Точный интервал, UTC</legend>
+          <legend className="c-label mb-1.5">{tr("Точный интервал, UTC")}</legend>
           <div className="flex items-center gap-1.5">
-            <input type="datetime-local" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="Начало интервала, UTC" className="h-9 min-w-0 rounded-lg border border-[var(--border-strong)] bg-background px-2 font-mono text-[12px] text-foreground [color-scheme:dark]" />
+            <input type="datetime-local" value={from} onChange={(e) => setFrom(e.target.value)} aria-label={tr("Начало интервала, UTC")} className="h-9 min-w-0 rounded-lg border border-[var(--border-strong)] bg-background px-2 font-mono text-[12px] text-foreground [color-scheme:dark]" />
             <span className="text-[var(--text-tertiary)]" aria-hidden>—</span>
-            <input type="datetime-local" value={to} onChange={(e) => setTo(e.target.value)} aria-label="Конец интервала, UTC" className="h-9 min-w-0 rounded-lg border border-[var(--border-strong)] bg-background px-2 font-mono text-[12px] text-foreground [color-scheme:dark]" />
+            <input type="datetime-local" value={to} onChange={(e) => setTo(e.target.value)} aria-label={tr("Конец интервала, UTC")} className="h-9 min-w-0 rounded-lg border border-[var(--border-strong)] bg-background px-2 font-mono text-[12px] text-foreground [color-scheme:dark]" />
           </div>
         </fieldset>
       </div>

@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import type { Metadata } from "next";
 import Link from "@/components/console/link";
 import { Copyable } from "@/components/console/copyable";
@@ -28,7 +29,7 @@ import { wazuhAgentHref } from "../_shared/links";
 import { AgentStatusBadge } from "../_shared/status-badge";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Агенты Wazuh" };
+export const metadata: Metadata = { title: tr("Агенты Wazuh") };
 
 /** Связь давнее 10 минут — внимание; последний алерт давнее суток — тоже. */
 const KEEPALIVE_STALE_MS = 10 * 60_000;
@@ -42,7 +43,7 @@ async function agentsFromApi(): Promise<WzAgent[] | null> {
     return await Promise.race([
       listAgents(),
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("Wazuh API: нет ответа за 5 с")), API_WAIT_MS);
+        timer = setTimeout(() => reject(new Error(tr("Wazuh API: нет ответа за 5 с"))), API_WAIT_MS);
       }),
     ]);
   } catch (err) {
@@ -88,16 +89,16 @@ export default async function AgentsPage({ searchParams }: PageProps<"/wazuh/age
 
   return (
     <>
-      <PageHeader title="Агенты Wazuh">
+      <PageHeader title={tr("Агенты Wazuh")}>
         <div className="flex flex-wrap items-center gap-2">
           <Button asChild variant="ghost" size="sm">
-            <Link href="/wazuh/manage">Управление агентами →</Link>
+            <Link href="/wazuh/manage">{tr("Управление агентами →")}</Link>
           </Button>
           <RangePicker value={range} />
         </div>
       </PageHeader>
 
-      <Panel label="Фильтры" meta="время в UTC">
+      <Panel label={tr("Фильтры")} meta={tr("время в UTC")}>
         <RangeFilters time fields={AGENT_RANGE_FIELDS} idPrefix="agents" />
       </Panel>
 
@@ -144,54 +145,52 @@ function AgentsBody({
   return (
     <>
       <div className="grid grid-cols-2 gap-6 md:grid-cols-3">
-        <StatTile label="Агентов" value={fmtNum(rows.length)} sub={apiOk ? "зарегистрированные и с алертами" : "только с алертами за период"} />
+        <StatTile label={tr("Агентов")} value={fmtNum(rows.length)} sub={apiOk ? tr("зарегистрированные и с алертами") : tr("только с алертами за период")} />
         <StatTile
-          label="Не на связи"
+          label={tr("Не на связи")}
           value={apiOk ? fmtNum(offline) : "—"}
           tone={!apiOk ? "muted" : offline > 0 ? "err" : "ok"}
-          sub={apiOk ? "отключены или ни разу не подключались" : "статус подключения неизвестен"}
+          sub={apiOk ? tr("отключены или ни разу не подключались") : tr("статус подключения неизвестен")}
         />
-        <StatTile label="С критичными алертами" value={fmtNum(withCritical)} tone={withCritical > 0 ? "err" : undefined} />
+        <StatTile label={tr("С критичными алертами")} value={fmtNum(withCritical)} tone={withCritical > 0 ? "err" : undefined} />
       </div>
 
-      <Panel label={`Агенты · ${fmtNum(rows.length)}`} meta="активность — по алертам за период">
+      <Panel label={tr("Агенты · {0}", fmtNum(rows.length))} meta={tr("активность — по алертам за период")}>
         {!apiOk && (
           <p role="status" className="mb-4 rounded-md border border-[var(--status-warn)]/40 bg-[var(--status-warn)]/10 px-3 py-2 text-[13px] text-foreground">
-            Статус подключения неизвестен: менеджер Wazuh не ответил. Показаны только агенты, от которых были алерты за период, —
-            замолчавших и отключённых здесь сейчас не видно.
+            {tr("Статус подключения неизвестен: менеджер Wazuh не ответил. Показаны только агенты, от которых были алерты за период, — замолчавших и отключённых здесь сейчас не видно.")}
           </p>
         )}
         {truncated && (
           <p role="status" className="mb-4 rounded-md border border-[var(--status-warn)]/40 bg-[var(--status-warn)]/10 px-3 py-2 text-[13px] text-foreground">
-            Агентов с алертами больше {fmtNum(AGENT_ACTIVITY_LIMIT)}: показаны самые активные. Зарегистрированные агенты, не попавшие в
-            этот список, здесь не видны — сузьте период или поднимите порог уровня.
+            {tr("Агентов с алертами больше ")}{fmtNum(AGENT_ACTIVITY_LIMIT)}{tr(": показаны самые активные. Зарегистрированные агенты, не попавшие в этот список, здесь не видны — сузьте период или поднимите порог уровня.")}
           </p>
         )}
         {rows.length === 0 ? (
           filtersText ? (
-            <Empty title="Нет агентов по фильтрам" hint={`${filtersText}. Ослабьте пороги или расширьте интервал.`} />
+            <Empty title={tr("Нет агентов по фильтрам")} hint={tr("{0}. Ослабьте пороги или расширьте интервал.", filtersText)} />
           ) : (
-            <Empty title="Агентов нет" hint="За период не было алертов, а менеджер не вернул ни одного зарегистрированного агента." />
+            <Empty title={tr("Агентов нет")} hint={tr("За период не было алертов, а менеджер не вернул ни одного зарегистрированного агента.")} />
           )
         ) : (
           <div className="c-well overflow-x-auto p-2">
             <Table>
               <TableHeader>
                 <TableRow className="border-border/60">
-                  <TableHead className="c-label">Агент</TableHead>
+                  <TableHead className="c-label">{tr("Агент")}</TableHead>
                   <TableHead className="c-label" aria-sort={ariaSort("status")}>
-                    <SortLink label="Статус" field="status" sort={sort} dir={dir} href={sortHref} />
+                    <SortLink label={tr("Статус")} field="status" sort={sort} dir={dir} href={sortHref} />
                   </TableHead>
-                  <TableHead className="c-label">Связь</TableHead>
+                  <TableHead className="c-label">{tr("Связь")}</TableHead>
                   <TableHead className="c-label text-right" aria-sort={ariaSort("alerts")}>
-                    <SortLink label="Алертов" field="alerts" sort={sort} dir={dir} href={sortHref} />
+                    <SortLink label={tr("Алертов")} field="alerts" sort={sort} dir={dir} href={sortHref} />
                   </TableHead>
                   <TableHead className="c-label text-right" aria-sort={ariaSort("critical")}>
-                    <SortLink label="Критичных" field="critical" sort={sort} dir={dir} href={sortHref} />
+                    <SortLink label={tr("Критичных")} field="critical" sort={sort} dir={dir} href={sortHref} />
                   </TableHead>
-                  <TableHead className="c-label text-right">Правил</TableHead>
+                  <TableHead className="c-label text-right">{tr("Правил")}</TableHead>
                   <TableHead className="c-label" aria-sort={ariaSort("last")}>
-                    <SortLink label="Последний алерт" field="last" sort={sort} dir={dir} href={sortHref} />
+                    <SortLink label={tr("Последний алерт")} field="last" sort={sort} dir={dir} href={sortHref} />
                   </TableHead>
                 </TableRow>
               </TableHeader>
@@ -199,7 +198,7 @@ function AgentsBody({
                 {rows.map((a) => (
                   <TableRow key={a.name} className="border-border/40">
                     <TableCell>
-                      <Copyable value={a.name} href={wazuhAgentHref(a.name)} label="Агент" className="font-medium" />
+                      <Copyable value={a.name} href={wazuhAgentHref(a.name)} label={tr("Агент")} className="font-medium" />
                       {(a.id || a.ip) && (
                         <div className="font-mono text-xs text-muted-foreground">{[a.id, a.ip].filter(Boolean).join(" · ")}</div>
                       )}
@@ -208,8 +207,8 @@ function AgentsBody({
                       {a.status ? (
                         <AgentStatusBadge status={a.status} />
                       ) : (
-                        <span className="text-xs text-muted-foreground" title={apiOk ? "Агента нет в списке менеджера" : "Менеджер Wazuh не ответил"}>
-                          {apiOk ? "не зарегистрирован" : "неизвестно"}
+                        <span className="text-xs text-muted-foreground" title={apiOk ? tr("Агента нет в списке менеджера") : tr("Менеджер Wazuh не ответил")}>
+                          {apiOk ? tr("не зарегистрирован") : tr("неизвестно")}
                         </span>
                       )}
                     </TableCell>
@@ -228,7 +227,7 @@ function AgentsBody({
                     </TableCell>
                     <TableCell className="text-right font-mono">{fmtNum(a.rules)}</TableCell>
                     <TableCell className="text-xs">
-                      {a.lastAlert ? <Ago ts={a.lastAlert} now={now} staleAfterMs={ALERT_STALE_MS} /> : <span className="text-muted-foreground">нет за период</span>}
+                      {a.lastAlert ? <Ago ts={a.lastAlert} now={now} staleAfterMs={ALERT_STALE_MS} /> : <span className="text-muted-foreground">{tr("нет за период")}</span>}
                     </TableCell>
                   </TableRow>
                 ))}

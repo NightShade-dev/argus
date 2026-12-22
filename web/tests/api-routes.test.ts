@@ -93,7 +93,7 @@ test("/api/incidents/{id}: id строго INC-N; 404; полная карточ
   assert.equal((body.actions as unknown[]).length, 1);
   assert.ok(!Number.isNaN(Date.parse(body.exported_at as string)));
   // Действия ищутся точными параметрами, а не LIKE '%INC-1%' (цеплял бы INC-10…INC-19).
-  assert.deepEqual(seenParams.at(-1), { id: "INC-12", prefix: "INC-12 ", from: "(из INC-12)" });
+  assert.deepEqual(seenParams.at(-1), { id: "INC-12", prefix: "INC-12 ", from: "(из INC-12)", fromEn: "(from INC-12)" });
 
   mocks.queries.incidentStateHistory = async () => { throw new Error("Code: 241. DB::Exception: Memory limit exceeded"); };
   const down = await incidentRoute.GET(req("/api/incidents/INC-12"), ctx("INC-12"));

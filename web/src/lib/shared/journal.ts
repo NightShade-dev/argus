@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import type { IpMark } from "./ip-profile";
 // Журнал событий: фильтры ⇄ URL ⇄ строка запроса поиска, корзины гистограммы,
 // связь события с инцидентом. Чистые функции — общие для сервера, клиента и тестов.
@@ -12,18 +13,18 @@ const VALUE_MAX = 256;
 
 /** Порог серьёзности события 0..10: пороги — из lib/shared/severity. */
 export const SEV_OPTIONS = [
-  { value: "", label: "Любая" },
-  { value: String(SEVERITY.events.medium), label: `≥ ${SEVERITY.events.medium} · средняя` },
-  { value: String(SEVERITY.events.high), label: `≥ ${SEVERITY.events.high} · высокая` },
-  { value: String(SEVERITY.events.critical), label: `≥ ${SEVERITY.events.critical} · критичная` },
+  { value: "", label: tr("Любая") },
+  { value: String(SEVERITY.events.medium), label: tr("≥ {0} · средняя", SEVERITY.events.medium) },
+  { value: String(SEVERITY.events.high), label: tr("≥ {0} · высокая", SEVERITY.events.high) },
+  { value: String(SEVERITY.events.critical), label: tr("≥ {0} · критичная", SEVERITY.events.critical) },
 ] as const;
 
 /** Верхний порог серьёзности: «не выше» — отсечь шумные критичные или смотреть только фон. */
 export const SEV_MAX_OPTIONS = [
-  { value: "", label: "Любая" },
-  { value: String(SEVERITY.events.medium - 1), label: `≤ ${SEVERITY.events.medium - 1} · низкая` },
-  { value: String(SEVERITY.events.high - 1), label: `≤ ${SEVERITY.events.high - 1} · до средней` },
-  { value: String(SEVERITY.events.critical - 1), label: `≤ ${SEVERITY.events.critical - 1} · до высокой` },
+  { value: "", label: tr("Любая") },
+  { value: String(SEVERITY.events.medium - 1), label: tr("≤ {0} · низкая", SEVERITY.events.medium - 1) },
+  { value: String(SEVERITY.events.high - 1), label: tr("≤ {0} · до средней", SEVERITY.events.high - 1) },
+  { value: String(SEVERITY.events.critical - 1), label: tr("≤ {0} · до высокой", SEVERITY.events.critical - 1) },
 ] as const;
 
 export type JournalFilters = {
@@ -127,11 +128,11 @@ export function withTerm(q: string, field: string, value: string, negate = false
 /** Активные фильтры — чипы над лентой: подпись и ссылка «убрать». */
 export function activeChips(f: JournalFilters): { key: string; label: string; value: string; href: string }[] {
   const chips: { key: string; label: string; value: string; href: string }[] = [];
-  if (f.source) chips.push({ key: "source", label: "источник", value: f.source, href: journalHref(f, { source: undefined }) });
-  if (f.host) chips.push({ key: "host", label: "хост", value: f.host, href: journalHref(f, { host: undefined }) });
-  if (f.sev || f.sevMax !== undefined) chips.push({ key: "sev", label: "серьёзность", value: rangeLabel(f.sev ? String(f.sev) : undefined, f.sevMax !== undefined ? String(f.sevMax) : undefined) ?? "", href: journalHref(f, { sev: undefined, sevMax: undefined }) });
-  if (f.rule) chips.push({ key: "rule", label: "правило", value: f.rule, href: journalHref(f, { rule: undefined }) });
-  if (f.from || f.to) chips.push({ key: "time", label: "интервал UTC", value: `${(f.from ?? "…").replace("T", " ")} — ${(f.to ?? "сейчас").replace("T", " ")}`, href: journalHref(f, { from: undefined, to: undefined }) });
+  if (f.source) chips.push({ key: "source", label: tr("источник"), value: f.source, href: journalHref(f, { source: undefined }) });
+  if (f.host) chips.push({ key: "host", label: tr("хост"), value: f.host, href: journalHref(f, { host: undefined }) });
+  if (f.sev || f.sevMax !== undefined) chips.push({ key: "sev", label: tr("серьёзность"), value: rangeLabel(f.sev ? String(f.sev) : undefined, f.sevMax !== undefined ? String(f.sevMax) : undefined) ?? "", href: journalHref(f, { sev: undefined, sevMax: undefined }) });
+  if (f.rule) chips.push({ key: "rule", label: tr("правило"), value: f.rule, href: journalHref(f, { rule: undefined }) });
+  if (f.from || f.to) chips.push({ key: "time", label: tr("интервал UTC"), value: `${(f.from ?? "…").replace("T", " ")} — ${(f.to ?? tr("сейчас")).replace("T", " ")}`, href: journalHref(f, { from: undefined, to: undefined }) });
   return chips;
 }
 

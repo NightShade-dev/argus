@@ -1,5 +1,6 @@
 "use server";
 
+import { tr } from "./i18n";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { requireRole } from "./auth";
@@ -19,11 +20,11 @@ function slug(title: string): string {
 export async function createDashboardAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const s = await requireRole("analyst");
   const title = String(formData.get("title") ?? "").trim().slice(0, 120);
-  if (title.length < 2) return { error: "Название от двух символов" };
+  if (title.length < 2) return { error: tr("Название от двух символов") };
   const id = slug(title) + "-" + Math.random().toString(36).slice(2, 6);
   const spec: DashboardSpec = {
     id, title, refresh: "30s",
-    panels: [{ id: "p1", title: "События по классам", type: "timeseries", w: 24, h: 8, series: "source_class",
+    panels: [{ id: "p1", title: tr("События по классам"), type: "timeseries", w: 24, h: 8, series: "source_class",
       sql: "SELECT $__timeInterval(ts) AS time, source_class, count() AS events FROM events WHERE $__timeFilter(ts) GROUP BY time, source_class ORDER BY time" }],
   };
   const err = await saveDashboard(spec, s.user);
@@ -41,7 +42,7 @@ export async function saveDashboardAction(_prev: SaveState, formData: FormData):
   if (!parsed.ok) return { error: parsed.error };
   const err = await saveDashboard(parsed.spec, s.user);
   if (err) return { error: err };
-  await audit(s.user, "dashboard.save", id, `${parsed.spec.panels.length} панелей`);
+  await audit(s.user, "dashboard.save", id, tr("{0} панелей", parsed.spec.panels.length));
   revalidatePath("/dashboards");
   revalidatePath(`/dashboards/${id}`);
   return { error: null, ok: true };

@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "@/components/console/link";
 import {
@@ -136,10 +137,10 @@ export function EventFeed({ initial, incidents: initialIncidents, filters, curso
           aria-pressed={live}
           disabled={!liveAllowed}
           onClick={() => setLive(!live)}
-          title={liveAllowed ? `Подгружать новые события каждые ${TAIL_EVERY_MS / 1000} с` : "Слежение работает для «сейчас»: уберите точный интервал и вернитесь на первую страницу"}
+          title={liveAllowed ? tr("Подгружать новые события каждые {0} с", TAIL_EVERY_MS / 1000) : tr("Слежение работает для «сейчас»: уберите точный интервал и вернитесь на первую страницу")}
         >
           {live ? <Pause strokeWidth={1.5} aria-hidden /> : <Radio strokeWidth={1.5} aria-hidden />}
-          {live ? "Пауза" : "Следить за новыми"}
+          {live ? tr("Пауза") : tr("Следить за новыми")}
         </Button>
         <span className="text-[12px] text-[var(--text-tertiary)]" aria-live="polite">
           {live && <span className="mr-1.5 inline-block size-2 rounded-full bg-[var(--status-ok)] align-middle" aria-hidden />}
@@ -147,16 +148,16 @@ export function EventFeed({ initial, incidents: initialIncidents, filters, curso
         </span>
         {status && status.trimmed > 0 && (
           <span className="text-[12px] text-num" role="status">
-            {status.trimmed} старых строк ушли за нижний край ленты (лимит {MAX_ROWS}) — <a href={journalHref(filters, { page: filters.page })} className="underline">обновите</a>, чтобы листать полную выдачу
+            {status.trimmed}{tr(" старых строк ушли за нижний край ленты (лимит ")}{MAX_ROWS}) — <a href={journalHref(filters, { page: filters.page })} className="underline">{tr("обновите")}</a>{tr(", чтобы листать полную выдачу")}
           </span>
         )}
-        <span className="ml-auto text-[12px] text-[var(--text-tertiary)]">время — UTC</span>
+        <span className="ml-auto text-[12px] text-[var(--text-tertiary)]">{tr("время — UTC")}</span>
       </div>
 
       {rows.length === 0 ? (
-        <p className="px-4 py-12 text-center text-[13px] text-muted-foreground">Событий нет — расширьте интервал или уберите фильтры.</p>
+        <p className="px-4 py-12 text-center text-[13px] text-muted-foreground">{tr("Событий нет — расширьте интервал или уберите фильтры.")}</p>
       ) : (
-        <div className="px-1.5 pb-1.5" role="region" aria-label="События">
+        <div className="px-1.5 pb-1.5" role="region" aria-label={tr("События")}>
           {groups.map((g, gi) => (
             <FeedDay key={`${g.key}#${gi}`} heading={g.heading} sticky>
               {g.items.map((e) => (
@@ -224,11 +225,11 @@ function EventRow({ e, open, fresh, incidents, filters, engineUp, onToggle }: { 
   // (исход, серьёзность, кто/хост/источник, инцидент), иначе две одинаковые
   // по действию и секунде строки для скринридера неразличимы.
   const label = [
-    `${open ? "Свернуть" : "Раскрыть"} событие ${time} — ${title}`,
+    tr("{0} событие {1} — {2}", open ? tr("Свернуть") : tr("Раскрыть"), time, title),
     outcome,
-    e.severity > 0 ? `серьёзность ${e.severity}` : "",
+    e.severity > 0 ? tr("серьёзность {0}", e.severity) : "",
     metaParts(e, false).join(", "),
-    incidents.length > 0 ? `инцидент ${incidents.map((i) => i.incident_id).join(", ")}` : "",
+    incidents.length > 0 ? tr("инцидент {0}", incidents.map((i) => i.incident_id).join(", ")) : "",
   ].filter(Boolean).join("; ");
   const toneVar = imp ? TONE_COLOR[imp] : undefined;
   return (
@@ -258,7 +259,7 @@ function EventRow({ e, open, fresh, incidents, filters, engineUp, onToggle }: { 
             </button>
             {outcome && <span className={cn("shrink-0 text-[12px]", bad ? "text-err" : "text-[var(--text-tertiary)]")}>{outcome}</span>}
             {incidents.length > 0 && (
-              <span className={cn("shrink-0 rounded-[6px] border px-1.5 font-mono text-[11px]", TONE_CLASS[incidentStateTone(incidents[0].level, incidents[0].status)])} title={`Инцидент: ${incidents[0].rule_title}`}>
+              <span className={cn("shrink-0 rounded-[6px] border px-1.5 font-mono text-[11px]", TONE_CLASS[incidentStateTone(incidents[0].level, incidents[0].status)])} title={tr("Инцидент: {0}", incidents[0].rule_title)}>
                 {incidents[0].incident_id}{incidents.length > 1 ? ` +${incidents.length - 1}` : ""}
               </span>
             )}
@@ -288,16 +289,16 @@ function EventRow({ e, open, fresh, incidents, filters, engineUp, onToggle }: { 
 function SevChip({ v }: { v: number }) {
   if (!(v > 0)) return <span className="hidden w-7 shrink-0 sm:inline" aria-hidden />;
   return (
-    <span className={cn("inline-flex h-5 min-w-7 shrink-0 items-center justify-center rounded-[6px] border px-1.5 font-mono text-[11px] tabular-nums", TONE_CLASS[severityTone(SEVERITY.events, v)])} title={`Серьёзность ${v} из 10`}>
-      <span className="sr-only">серьёзность </span>{v}
+    <span className={cn("inline-flex h-5 min-w-7 shrink-0 items-center justify-center rounded-[6px] border px-1.5 font-mono text-[11px] tabular-nums", TONE_CLASS[severityTone(SEVERITY.events, v)])} title={tr("Серьёзность {0} из 10", v)}>
+      <span className="sr-only">{tr("серьёзность ")}</span>{v}
     </span>
   );
 }
 
 /** Поля единой схемы: подпись, имя поля в языке запроса (для «+»/«−»). Подписи полей запроса — из lib/shared/query-fields. */
 const FIELDS: { key: keyof JournalEvent; label?: string; field?: string }[] = [
-  { key: "time", label: "время события" },
-  { key: "received", label: "принято" },
+  { key: "time", label: tr("время события") },
+  { key: "received", label: tr("принято") },
   { key: "severity", field: "severity" },
   { key: "source", field: "source" },
   { key: "source_class", field: "class" },
@@ -306,19 +307,19 @@ const FIELDS: { key: keyof JournalEvent; label?: string; field?: string }[] = [
   { key: "action", field: "action" },
   { key: "outcome", field: "outcome" },
   { key: "actor_name", field: "actor" },
-  { key: "actor_kind", label: "тип субъекта" },
+  { key: "actor_kind", label: tr("тип субъекта") },
   { key: "object", field: "object" },
   { key: "node", field: "node" },
-  { key: "session_id", label: "сеанс" },
+  { key: "session_id", label: tr("сеанс") },
   { key: "src_ip", field: "src" },
   { key: "src_port", field: "sport" },
   { key: "dst_ip", field: "dst" },
   { key: "dst_port", field: "dport" },
   { key: "proto", field: "proto" },
-  { key: "bytes", label: "байт" },
-  { key: "packets", label: "пакетов" },
-  { key: "value", label: "значение" },
-  { key: "unit", label: "единица" },
+  { key: "bytes", label: tr("байт") },
+  { key: "packets", label: tr("пакетов") },
+  { key: "value", label: tr("значение") },
+  { key: "unit", label: tr("единица") },
   { key: "pii", field: "pii" },
 ];
 
@@ -351,19 +352,19 @@ function EventDetail({ e, addresses, incidents, filters, engineUp }: { e: Journa
         <div className="flex flex-wrap gap-x-5 gap-y-1 text-[13px] [overflow-wrap:anywhere] [&>a]:min-h-6 [&>a]:max-w-full [&>a]:flex-wrap">
           {e.actor_name && (
             <Link href={`/actors/by-alias?v=${encodeURIComponent(e.actor_name)}`} className="inline-flex items-center gap-1 text-[var(--ring)] hover:underline">
-              Паспорт субъекта <span className="font-mono">{e.actor_name}</span> <ArrowRight strokeWidth={1.5} className="size-3.5" aria-hidden />
+              {tr("Паспорт субъекта ")}<span className="font-mono">{e.actor_name}</span> <ArrowRight strokeWidth={1.5} className="size-3.5" aria-hidden />
             </Link>
           )}
           {around && (
             <Link href={around} className="inline-flex items-center gap-1 text-[var(--ring)] hover:underline">
-              События хоста <span className="font-mono">{e.node}</span> за ±15 мин <ArrowRight strokeWidth={1.5} className="size-3.5" aria-hidden />
+              {tr("События хоста ")}<span className="font-mono">{e.node}</span>{tr(" за ±15 мин ")}<ArrowRight strokeWidth={1.5} className="size-3.5" aria-hidden />
             </Link>
           )}
         </div>
       )}
       <div className="grid min-w-0 gap-5 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-        <section aria-label="Поля события" className="min-w-0">
-          <h3 className="mb-2 text-[13px] font-semibold">Поля события <span className="font-normal text-[var(--text-tertiary)]">· приведены к единой схеме</span></h3>
+        <section aria-label={tr("Поля события")} className="min-w-0">
+          <h3 className="mb-2 text-[13px] font-semibold">{tr("Поля события ")}<span className="font-normal text-[var(--text-tertiary)]">{tr("· приведены к единой схеме")}</span></h3>
           <dl className="grid grid-cols-1 border-t border-border text-[13px] sm:grid-cols-[10rem_minmax(0,1fr)]">
             {fields.map((f) => (
               <FieldRow key={f.key} label={fieldLabel(f)} value={fmtField(f.key, e[f.key])} raw={String(e[f.key])} field={f.field} href={filterHref} />
@@ -373,8 +374,8 @@ function EventDetail({ e, addresses, incidents, filters, engineUp }: { e: Journa
             ))}
           </dl>
         </section>
-        <section aria-label="Сырое событие" className="min-w-0">
-          <h3 className="mb-2 text-[13px] font-semibold">Сырое событие <span className="font-normal text-[var(--text-tertiary)]">· как пришло от источника</span></h3>
+        <section aria-label={tr("Сырое событие")} className="min-w-0">
+          <h3 className="mb-2 text-[13px] font-semibold">{tr("Сырое событие ")}<span className="font-normal text-[var(--text-tertiary)]">{tr("· как пришло от источника")}</span></h3>
           {rawDeferred(e) ? <DeferredRawBlock event={e} source={e.source} /> : <RawBlock raw={e.raw} source={e.source} />}
         </section>
       </div>
@@ -384,7 +385,7 @@ function EventDetail({ e, addresses, incidents, filters, engineUp }: { e: Journa
 
 function fmtField(key: keyof JournalEvent, v: unknown): string {
   if (key === "time" || key === "received") return formatTs(String(v));
-  if (key === "pii") return v ? "да" : "нет";
+  if (key === "pii") return v ? tr("да") : tr("нет||no");
   return String(v);
 }
 
@@ -399,10 +400,10 @@ function FieldRow({ label, prefix, value, raw, field, href, mono }: { label: str
         <span className="min-w-0 flex-1 font-mono text-[12.5px] text-foreground [overflow-wrap:anywhere]">{value}</span>
         {field && (
           <span className="flex shrink-0 gap-0.5 opacity-50 transition-opacity group-hover/f:opacity-100 group-focus-within/f:opacity-100">
-            <Link href={href(field, raw, false)} aria-label={`Только ${label} = ${raw}`} title="Оставить только такие" className="inline-flex size-6 items-center justify-center rounded-md text-[var(--text-tertiary)] hover:bg-[var(--surface-elevated)] hover:text-foreground">
+            <Link href={href(field, raw, false)} aria-label={tr("Только {0} = {1}", label, raw)} title={tr("Оставить только такие")} className="inline-flex size-6 items-center justify-center rounded-md text-[var(--text-tertiary)] hover:bg-[var(--surface-elevated)] hover:text-foreground">
               <Plus strokeWidth={1.5} className="size-3.5" aria-hidden />
             </Link>
-            <Link href={href(field, raw, true)} aria-label={`Исключить ${label} = ${raw}`} title="Исключить такие" className="inline-flex size-6 items-center justify-center rounded-md text-[var(--text-tertiary)] hover:bg-[var(--surface-elevated)] hover:text-foreground">
+            <Link href={href(field, raw, true)} aria-label={tr("Исключить {0} = {1}", label, raw)} title={tr("Исключить такие")} className="inline-flex size-6 items-center justify-center rounded-md text-[var(--text-tertiary)] hover:bg-[var(--surface-elevated)] hover:text-foreground">
               <Minus strokeWidth={1.5} className="size-3.5" aria-hidden />
             </Link>
           </span>
@@ -415,11 +416,11 @@ function FieldRow({ label, prefix, value, raw, field, href, mono }: { label: str
 function IncidentStrip({ incidents, engineUp }: { incidents: IncidentRef[]; engineUp: boolean }) {
   if (incidents.length === 0) {
     return engineUp
-      ? <p className="text-[13px] text-[var(--text-tertiary)]">Событие не вошло ни в один инцидент.</p>
-      : <p className="text-[13px] text-[var(--status-warn)]">Связь с инцидентами сейчас неизвестна: движок корреляции недоступен.</p>;
+      ? <p className="text-[13px] text-[var(--text-tertiary)]">{tr("Событие не вошло ни в один инцидент.")}</p>
+      : <p className="text-[13px] text-[var(--status-warn)]">{tr("Связь с инцидентами сейчас неизвестна: движок корреляции недоступен.")}</p>;
   }
   return (
-    <ul className="flex flex-col gap-2" aria-label="Связанные инциденты">
+    <ul className="flex flex-col gap-2" aria-label={tr("Связанные инциденты")}>
       {incidents.map((i) => (
         <li key={i.incident_id}>
           <Link
@@ -431,7 +432,7 @@ function IncidentStrip({ incidents, engineUp }: { incidents: IncidentRef[]; engi
             <span className={cn("rounded-[6px] border px-1.5 text-[11px]", TONE_CLASS[toneFor(STATUS_TONE, i.status)])}>{isIncidentStatus(i.status) ? INCIDENT_STATUSES[i.status] : i.status}</span>
             <span className="min-w-0 flex-1 text-[13px] text-foreground [overflow-wrap:anywhere] max-sm:basis-full">{i.rule_title}</span>
             <span className="font-mono text-xs text-[var(--text-tertiary)] [overflow-wrap:anywhere]">{i.rule_id}</span>
-            <span className="text-[12px] text-[var(--ring)]" aria-hidden>Открыть →</span>
+            <span className="text-[12px] text-[var(--ring)]" aria-hidden>{tr("Открыть →")}</span>
           </Link>
         </li>
       ))}

@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { apiGuard } from "@/lib/auth";
 import { parseTimeFilter } from "@/lib/shared/filters";
 import { clampInt } from "@/lib/shared/limits";
@@ -17,7 +18,7 @@ export async function GET(req: Request): Promise<Response> {
   const guard = await apiGuard(req, isExport ? "export" : "default");
   if (guard.response) return guard.response;
   // Индекс alerts существует только с модулем Wazuh (ARGUS_INTEGRATION_WAZUH).
-  if (g("index") === "alerts" && !wazuhEnabled()) return Response.json({ error: "index=alerts недоступен: модуль Wazuh выключен" }, { status: 400 });
+  if (g("index") === "alerts" && !wazuhEnabled()) return Response.json({ error: tr("index=alerts недоступен: модуль Wazuh выключен") }, { status: 400 });
   const index = parseIndex(g("index"));
   const level = parseSearchLevel(u.searchParams, index);
   // Окно — тем же парсером, что страница: period — синоним range, несуществующие даты

@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { apiGuard } from "@/lib/auth";
 import { audit } from "@/lib/argus-queries";
 import { resolveAlias } from "@/lib/actors";
@@ -21,13 +22,13 @@ export async function GET(req: Request): Promise<Response> {
   const sp = new URL(req.url).searchParams;
   const alias = (sp.get("alias") ?? "").trim();
   if (!alias || alias.length > ALIAS_VALUE_MAX || /[\u0000-\u001f\u007f]/.test(alias)) {
-    return Response.json({ error: "invalid_value", detail: `alias: непустое значение до ${ALIAS_VALUE_MAX} символов без управляющих` }, { status: 400 });
+    return Response.json({ error: "invalid_value", detail: tr("alias: непустое значение до {0} символов без управляющих", ALIAS_VALUE_MAX) }, { status: 400 });
   }
   let atMs = Date.now();
   const at = sp.get("at");
   if (at) {
     const ms = Date.parse(at);
-    if (!AT_RE.test(at) || !Number.isFinite(ms)) return Response.json({ error: "invalid_value", detail: "at: ожидается RFC 3339, например 2026-10-24T12:00:00Z" }, { status: 400 });
+    if (!AT_RE.test(at) || !Number.isFinite(ms)) return Response.json({ error: "invalid_value", detail: tr("at: ожидается RFC 3339, например 2026-10-24T12:00:00Z") }, { status: 400 });
     atMs = ms;
   }
   try {
@@ -36,6 +37,6 @@ export async function GET(req: Request): Promise<Response> {
     return Response.json({ alias, at: new Date(atMs).toISOString(), status: r.status, matches: r.matches }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     console.error("api/v1/actors:", err instanceof Error ? err.message : err);
-    return Response.json({ error: "хранилище недоступно или запрос отклонён" }, { status: 503 });
+    return Response.json({ error: tr("хранилище недоступно или запрос отклонён") }, { status: 503 });
   }
 }

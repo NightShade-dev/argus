@@ -1,6 +1,7 @@
 // Состояние экрана дашборда без React: окно времени (пресет или точный
 // интервал), общая ошибка панелей, перехват ссылок при несохранённых правках
 // и удаление панели с возвратом. Всё чистое — проверяется тестами.
+import { tr } from "../i18n";
 import { parseTimeFilter, type SearchParamsLike, type TimeFilter } from "./filters";
 import type { RangeKey } from "./ranges";
 
@@ -42,7 +43,7 @@ export function intervalLabel(t: TimeFilter): string | null {
     const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(v);
     return m ? `${m[3]}.${m[2]} ${m[4]}:${m[5]}` : v;
   };
-  return `${short(t.from)} — ${t.to ? short(t.to) : "сейчас"}`;
+  return `${short(t.from)} — ${t.to ? short(t.to) : tr("сейчас")}`;
 }
 
 type ErrLike = { error?: string; errorDetail?: string };
@@ -63,11 +64,11 @@ export function commonPanelError(results: readonly ErrLike[]): { error: string; 
 export function humanPanelError(error: string): { text: string; admin: string | null } {
   if (/CLICKHOUSE_RO_|read-only пользователь не настроен/i.test(error)) {
     return {
-      text: "Доска не может читать данные: для дашбордов не настроена учётная запись только для чтения.",
-      admin: "Задайте CLICKHOUSE_RO_USER и CLICKHOUSE_RO_PASSWORD в окружении консоли и перезапустите её.",
+      text: tr("Доска не может читать данные: для дашбордов не настроена учётная запись только для чтения."),
+      admin: tr("Задайте CLICKHOUSE_RO_USER и CLICKHOUSE_RO_PASSWORD в окружении консоли и перезапустите её."),
     };
   }
-  return { text: "Доска не может читать данные: хранилище событий не ответило на запросы панелей.", admin: null };
+  return { text: tr("Доска не может читать данные: хранилище событий не ответило на запросы панелей."), admin: null };
 }
 
 /**
@@ -115,9 +116,9 @@ export function columnLabel(c: string): string {
 
 /** Варианты автообновления в редакторе вместо свободного ввода «30s». */
 export const REFRESH_OPTIONS: { value: string; label: string }[] = [
-  { value: "off", label: "Выключено" },
-  { value: "30s", label: "30 с" },
-  { value: "60s", label: "1 мин" },
-  { value: "300s", label: "5 мин" },
-  { value: "900s", label: "15 мин" },
+  { value: "off", label: tr("Выключено") },
+  { value: "30s", label: tr("30 с") },
+  { value: "60s", label: tr("1 мин") },
+  { value: "300s", label: tr("5 мин") },
+  { value: "900s", label: tr("15 мин") },
 ];

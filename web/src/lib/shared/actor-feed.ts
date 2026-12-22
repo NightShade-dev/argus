@@ -1,6 +1,7 @@
 // Лента активности субъекта: те же агрегаты, что у трассировки, но плоским
 // списком «что произошло» — понятный заголовок, кто/откуда/что, время, отметка
 // отказов и инцидентов. Сеть в ленту не идёт: это фон, а не поступки.
+import { tr } from "../i18n";
 import type { ActorIncident, Alias, Section } from "./actors";
 import { aliasMatches, tsMs } from "./actors";
 import { LOGOUT_RE, spanLabel, spanEventsHref, type ActorTrace, type OwnerScope, type TraceAction, type TraceSpan } from "./actor-trace";
@@ -8,7 +9,7 @@ import { LOGOUT_RE, spanLabel, spanEventsHref, type ActorTrace, type OwnerScope,
 export const FEED_FILTERS = ["flagged", "all", "login", "host", "app", "change"] as const;
 export type FeedFilter = (typeof FEED_FILTERS)[number];
 export const FEED_FILTER_LABELS: Record<FeedFilter, string> = {
-  flagged: "Отмеченные", all: "Все", login: "Входы", host: "Команды", app: "Приложения", change: "Изменения",
+  flagged: tr("Отмеченные"), all: tr("Все"), login: tr("Входы"), host: tr("Команды"), app: tr("Приложения"), change: tr("Изменения"),
 };
 export const parseFeedFilter = (v: string | undefined | null): FeedFilter =>
   (FEED_FILTERS as readonly string[]).includes(v ?? "") ? (v as FeedFilter) : "all";
@@ -76,24 +77,24 @@ export function feedTitle(span: Pick<TraceSpan, "section" | "target" | "target_k
   const allFailed = act.fails > 0 && act.fails >= act.count;
   switch (span.section) {
     case "login": {
-      if (LOGOUT_RE.test(a)) return `Выход${span.target_kind === "node" ? ` с ${t}` : ` из ${t}`}`;
-      const how = has(a, "ssh") ? "по SSH " : "";
-      const where = span.target_kind === "node" ? `на ${t}` : `в ${t}`;
-      return `${allFailed ? "Неудачный вход" : "Вход"} ${how}${where}`.replace(/\s+/g, " ");
+      if (LOGOUT_RE.test(a)) return tr("Выход{0}", span.target_kind === "node" ? tr(" с {0}", t) : tr(" из {0}", t));
+      const how = has(a, "ssh") ? tr("по SSH ") : "";
+      const where = span.target_kind === "node" ? tr("на {0}", t) : tr("в {0}", t);
+      return `${allFailed ? tr("Неудачный вход") : tr("Вход")} ${how}${where}`.replace(/\s+/g, " ");
     }
     case "host":
-      if (has(a, "sudo")) return `sudo на ${t}`;
-      if (/(^|[._-])su($|[._-])/.test(a)) return `su на ${t}`;
-      if (has(a, "session")) return `Сеанс на ${t}`;
-      return `${act.action} на ${t}`;
+      if (has(a, "sudo")) return tr("sudo на {0}", t);
+      if (/(^|[._-])su($|[._-])/.test(a)) return tr("su на {0}", t);
+      if (has(a, "session")) return tr("Сеанс на {0}", t);
+      return tr("{0} на {1}", act.action, t);
     case "app":
-      return `${allFailed ? "Отказ в доступе к" : "Доступ к"} ${t}`;
+      return `${allFailed ? tr("Отказ в доступе к") : tr("Доступ к")} ${t}`;
     case "change":
-      if (a.startsWith("identity.")) return `Идентичность: ${act.action.slice("identity.".length) || act.action}`;
-      if (has(a, "push")) return `Push в ${t}`;
-      return `Изменение: ${t}`;
+      if (a.startsWith("identity.")) return tr("Идентичность: {0}", act.action.slice("identity.".length) || act.action);
+      if (has(a, "push")) return tr("Push в {0}", t);
+      return tr("Изменение: {0}", t);
     default:
-      if (CHANGE_ACTION_RE.test(a)) return has(a, "push") ? `Push в ${t}` : `Изменение: ${t}`;
+      if (CHANGE_ACTION_RE.test(a)) return has(a, "push") ? tr("Push в {0}", t) : tr("Изменение: {0}", t);
       return `${act.action} · ${t}`;
   }
 }
@@ -101,8 +102,8 @@ export function feedTitle(span: Pick<TraceSpan, "section" | "target" | "target_k
 /** Пометка об отказах: «отклонено» / «все 3 отклонены» / «2 из 3 отклонены». */
 export function failBadge(fails: number, count: number): string | undefined {
   if (fails <= 0) return undefined;
-  if (fails >= count) return count > 1 ? `все ${count} отклонены` : "отклонено";
-  return `${fails} из ${count} ${fails === 1 ? "отклонён" : "отклонены"}`;
+  if (fails >= count) return count > 1 ? tr("все {0} отклонены", count) : tr("отклонено");
+  return tr("{0} из {1} {2}", fails, count, fails === 1 ? tr("отклонён") : tr("отклонены"));
 }
 
 /** primary — основной алиас субъекта: его имя в строках не повторяется. Сравнение —
@@ -121,7 +122,7 @@ export function buildFeed(trace: ActorTrace, opts: BuildFeedOptions = {}): FeedI
           const kind = feedKind(span.section as Exclude<Section, "network">, act.action);
           const badge = failBadge(act.fails, act.count);
           const actor = act.actors[0] && !(primary && aliasMatches(primary, act.actors[0])) ? act.actors[0] : undefined;
-          const from = o.origin ? (span.attached ? `после входа с ${o.origin}` : `с ${o.origin}`) : undefined;
+          const from = o.origin ? (span.attached ? tr("после входа с {0}", o.origin) : tr("с {0}", o.origin)) : undefined;
           const meta: string[] = [];
           if (actor) meta.push(actor);
           if (from) meta.push(from);
@@ -150,7 +151,7 @@ export function buildFeed(trace: ActorTrace, opts: BuildFeedOptions = {}): FeedI
     out.push({
       key: `inc|${inc.id}`, kind: "incident", at, first: at,
       title: inc.rule_title || inc.rule_id, meta: [inc.id], details: [],
-      count: 1, fails: 0, flagged: true, badge: "инцидент", href: `/incidents/${encodeURIComponent(inc.id)}`, incident: inc,
+      count: 1, fails: 0, flagged: true, badge: tr("инцидент"), href: `/incidents/${encodeURIComponent(inc.id)}`, incident: inc,
     });
   }
   return out.sort((a, b) => b.at - a.at || a.key.localeCompare(b.key));
@@ -169,9 +170,9 @@ const hhmm = (ms: number) => new Date(ms).toISOString().slice(11, 16);
 export function feedTime(at: number, now: number): string {
   const diff = now - at;
   if (Math.floor(at / DAY) === Math.floor(now / DAY) && diff >= 0) {
-    if (diff < 60_000) return "только что";
-    if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} мин назад`;
-    return `${Math.floor(diff / 3_600_000)} ч назад`;
+    if (diff < 60_000) return tr("только что");
+    if (diff < 3_600_000) return tr("{0} мин назад", Math.floor(diff / 60_000));
+    return tr("{0} ч назад", Math.floor(diff / 3_600_000));
   }
   return hhmm(at);
 }

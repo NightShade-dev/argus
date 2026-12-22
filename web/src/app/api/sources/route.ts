@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { apiGuard } from "@/lib/auth";
 import { sourcesHealthReport } from "@/lib/argus-queries";
 
@@ -11,6 +12,6 @@ export async function GET(req: Request): Promise<Response> {
     return Response.json({ sources, omitted, checked_at: new Date().toISOString() });
   } catch (err) {
     console.error("api/sources:", err instanceof Error ? err.message : err);
-    return Response.json({ error: "хранилище недоступно" }, { status: 503 });
+    return Response.json({ error: tr("хранилище недоступно") }, { status: 503 });
   }
 }

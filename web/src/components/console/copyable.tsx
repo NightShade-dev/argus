@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import Link from "@/components/console/link";
 import { Copy } from "lucide-react";
 import { toast } from "sonner";
@@ -29,9 +30,9 @@ export function Copyable({
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(value);
-      toast.success(`${label ?? "Значение"} скопировано`, { description: value });
+      toast.success(tr("{0} скопировано", label ?? tr("Значение")), { description: value });
     } catch {
-      toast.error("Буфер обмена недоступен", { description: "Скопируйте вручную: " + value });
+      toast.error(tr("Буфер обмена недоступен"), { description: tr("Скопируйте вручную: ") + value });
     }
   };
   const text = children ?? value;
@@ -43,14 +44,14 @@ export function Copyable({
           {text}
         </Link>
       ) : (
-        <button type="button" onClick={copy} className={cn(overflow, "text-left hover:underline")} title={`Скопировать ${value}`}>
+        <button type="button" onClick={copy} className={cn(overflow, "text-left hover:underline")} title={tr("Скопировать {0}", value)}>
           {text}
         </button>
       )}
       <button
         type="button"
         onClick={copy}
-        aria-label={`Скопировать ${label ? label.toLowerCase() + " " : ""}${value}`}
+        aria-label={tr("Скопировать {0}{1}", label ? label.toLowerCase() + " " : "", value)}
         className={cn("inline-flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground transition-opacity hover:bg-accent hover:text-foreground",
           href && "opacity-0 group-hover/copy:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100")}
       >

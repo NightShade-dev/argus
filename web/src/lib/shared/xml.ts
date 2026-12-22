@@ -8,6 +8,8 @@
 // «второй корень» ошибкой не считается — какие корни допустимы, решает
 // вызывающий (checkXmlRoots). Работает и на сервере, и в браузере (там
 // дублируется DOMParser'ом).
+import { tr } from "../i18n";
+
 
 export type XmlError = { line: number; message: string };
 
@@ -28,7 +30,7 @@ function checkAttrs(attrs: string): string | null {
     if (/^\s*$/.test(rest)) return null;
     re.lastIndex = 0;
     const m = re.exec(rest);
-    if (!m) return `некорректный атрибут: «${rest.trim().slice(0, 30)}»`;
+    if (!m) return tr("некорректный атрибут: «{0}»", rest.trim().slice(0, 30));
     i += m[0].length;
   }
   return null;
@@ -63,54 +65,54 @@ function scan(src: string): Scan {
   while (i < n) {
     const lt = src.indexOf("<", i);
     if (lt === -1) {
-      if (stack.length === 0 && src.slice(i).trim() !== "") return fail(i, "текст вне элементов");
+      if (stack.length === 0 && src.slice(i).trim() !== "") return fail(i, tr("текст вне элементов"));
       break;
     }
     // Текст вне элементов допустим только как пробелы (комментарии/декларации обрабатываются ниже)
-    if (lt > i && stack.length === 0 && src.slice(i, lt).trim() !== "") return fail(i, "текст вне элементов");
+    if (lt > i && stack.length === 0 && src.slice(i, lt).trim() !== "") return fail(i, tr("текст вне элементов"));
     if (src.startsWith("<!--", lt)) {
       const end = src.indexOf("-->", lt + 4);
-      if (end === -1) return fail(lt, "незакрытый комментарий");
+      if (end === -1) return fail(lt, tr("незакрытый комментарий"));
       i = end + 3;
       continue;
     }
     if (src.startsWith("<![CDATA[", lt)) {
       const end = src.indexOf("]]>", lt + 9);
-      if (end === -1) return fail(lt, "незакрытая секция CDATA");
+      if (end === -1) return fail(lt, tr("незакрытая секция CDATA"));
       i = end + 3;
       continue;
     }
     if (src.startsWith("<?", lt)) {
       const end = src.indexOf("?>", lt + 2);
-      if (end === -1) return fail(lt, "незакрытая инструкция <? … ?>");
+      if (end === -1) return fail(lt, tr("незакрытая инструкция <? … ?>"));
       i = end + 2;
       continue;
     }
     if (src.startsWith("<!", lt)) {
       const end = src.indexOf(">", lt + 2);
-      if (end === -1) return fail(lt, "незакрытая декларация <! … >");
+      if (end === -1) return fail(lt, tr("незакрытая декларация <! … >"));
       i = end + 1;
       continue;
     }
     const gt = tagEnd(src, lt + 1);
-    if (gt === -1) return fail(lt, "незакрытый тег: нет «>»");
-    if (gt === -2) return fail(lt, "«<» внутри тега — вероятно, не закрыт предыдущий");
+    if (gt === -1) return fail(lt, tr("незакрытый тег: нет «>»"));
+    if (gt === -2) return fail(lt, tr("«<» внутри тега — вероятно, не закрыт предыдущий"));
     const inner = src.slice(lt + 1, gt);
     if (inner.startsWith("/")) {
       const name = inner.slice(1).trim();
       if (!NAME_RE.test(name) || NAME_RE.exec(name)![0] !== name) {
-        return fail(lt, `некорректный закрывающий тег </${name.slice(0, 30)}>`);
+        return fail(lt, tr("некорректный закрывающий тег </{0}>", name.slice(0, 30)));
       }
       const top = stack.pop();
-      if (!top) return fail(lt, `закрывающий тег </${name}> без открывающего`);
-      if (top.name !== name) return fail(lt, `ожидался </${top.name}> (открыт на строке ${top.line}), встречен </${name}>`);
+      if (!top) return fail(lt, tr("закрывающий тег </{0}> без открывающего", name));
+      if (top.name !== name) return fail(lt, tr("ожидался </{0}> (открыт на строке {1}), встречен </{2}>", top.name, top.line, name));
       i = gt + 1;
       continue;
     }
     const selfClosing = inner.endsWith("/");
     const body = selfClosing ? inner.slice(0, -1) : inner;
     const nm = NAME_RE.exec(body);
-    if (!nm) return fail(lt, `некорректное имя тега: «${body.trim().slice(0, 30)}»`);
+    if (!nm) return fail(lt, tr("некорректное имя тега: «{0}»", body.trim().slice(0, 30)));
     const attrErr = checkAttrs(body.slice(nm[0].length));
     if (attrErr) return fail(lt, `<${nm[0]}>: ${attrErr}`);
     if (stack.length === 0) roots.push(nm[0]);
@@ -119,9 +121,9 @@ function scan(src: string): Scan {
   }
   if (stack.length > 0) {
     const top = stack[stack.length - 1];
-    return { error: { line: top.line, message: `незакрытый тег <${top.name}>` }, roots };
+    return { error: { line: top.line, message: tr("незакрытый тег <{0}>", top.name) }, roots };
   }
-  if (roots.length === 0) return { error: { line: 1, message: "нет ни одного элемента" }, roots };
+  if (roots.length === 0) return { error: { line: 1, message: tr("нет ни одного элемента") }, roots };
   return { error: null, roots };
 }
 
@@ -137,7 +139,7 @@ export function xmlRootNames(src: string): string[] {
 /** Все корневые элементы должны называться `expected`; ошибка — первое отклонение. */
 export function checkXmlRoots(src: string, expected: string): string | null {
   const other = xmlRootNames(src).find((r) => r !== expected);
-  return other === undefined ? null : `ожидается ${expected}, встречен корневой <${other}>`;
+  return other === undefined ? null : tr("ожидается {0}, встречен корневой <{1}>", expected, other);
 }
 
 /** Обёртка для DOMParser в браузере: он не принимает несколько корней, а Wazuh
@@ -148,4 +150,4 @@ export function wrapXmlRoots(src: string): string {
   return `<${XML_WRAP_ROOT}>${src.replace(/^(\s*)<\?xml[^>]*\?>/, "$1")}</${XML_WRAP_ROOT}>`;
 }
 
-export const formatXmlError = (e: XmlError): string => `строка ${e.line}: ${e.message}`;
+export const formatXmlError = (e: XmlError): string => tr("строка {0}: {1}", e.line, e.message);

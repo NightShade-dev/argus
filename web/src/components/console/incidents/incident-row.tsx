@@ -6,6 +6,7 @@
 // Отличие от общего FeedRow: третья строка (короткий вердикт или итог
 // закрытия), правая колонка из двух строк (время + срок/ответственный) и
 // полоса без фона для «высокого». Кандидат на расширение FeedRow (extra, stripe).
+import { tr } from "@/lib/i18n";
 import Link from "@/components/console/link";
 import { CircleCheck, CircleDot, EyeOff, OctagonAlert, TriangleAlert, type LucideIcon } from "lucide-react";
 import { Ago } from "@/components/console/ago";
@@ -62,15 +63,15 @@ export function IncidentRow({ row, now, note, blind = false }: { row: IncidentRo
             <LevelBadge level={row.level} status={row.status} />
             {row.status !== "new" && <StatusBadge status={row.status} />}
             {late !== null && (
-              <span className="rounded-md border border-[var(--status-err)]/50 px-1.5 text-[12px] leading-5 text-[var(--status-err)]">Просрочено на {formatSpan(late)}</span>
+              <span className="rounded-md border border-[var(--status-err)]/50 px-1.5 text-[12px] leading-5 text-[var(--status-err)]">{tr("Просрочено на ")}{formatSpan(late)}</span>
             )}
-            {row.pii === 1 && <span className="text-[12px] text-[var(--status-warn)]" title="В событиях есть персональные данные">перс. данные</span>}
+            {row.pii === 1 && <span className="text-[12px] text-[var(--status-warn)]" title={tr("В событиях есть персональные данные")}>{tr("перс. данные")}</span>}
           </div>
           <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-4 text-[13px] leading-5 text-muted-foreground">
-            {meta.length === 0 && <span>субъект и узел не определены</span>}
+            {meta.length === 0 && <span>{tr("субъект и узел не определены")}</span>}
             {meta.map((m, i) => <span key={i} className={cn("min-w-0 max-w-full truncate", i === 0 && "text-[var(--fg-2)]")}>{m}</span>)}
-            <span className="font-mono text-[12px] text-[var(--text-tertiary)]" title={`${row.rule_id} · начало ${formatTs(row.first_ts)}`}>{row.incident_id}</span>
-            {blind && <EyeOff className="size-3.5 shrink-0 text-[var(--text-tertiary)]" strokeWidth={1.5} aria-label="Разбор вслепую: подсказки модели скрыты до завершения" role="img" />}
+            <span className="font-mono text-[12px] text-[var(--text-tertiary)]" title={tr("{0} · начало {1}", row.rule_id, formatTs(row.first_ts))}>{row.incident_id}</span>
+            {blind && <EyeOff className="size-3.5 shrink-0 text-[var(--text-tertiary)]" strokeWidth={1.5} aria-label={tr("Разбор вслепую: подсказки модели скрыты до завершения")} role="img" />}
           </div>
           {note && (
             <p className={cn("mt-0.5 line-clamp-1 text-[13px]", note.kind === "verdict" ? "text-[var(--fg-2)]" : "text-muted-foreground")} title={note.kind === "closure" ? note.title : note.text}>
@@ -81,7 +82,7 @@ export function IncidentRow({ row, now, note, blind = false }: { row: IncidentRo
         <div className="flex shrink-0 flex-col items-end gap-0.5 text-right">
           <Ago ts={row.created_at} now={now} className="text-[13px] text-[var(--fg-2)]" />
           <span className="text-[12px] text-muted-foreground">
-            {final ? null : row.owner ? `у ${row.owner}` : deadline && late === null ? `реакция до ${formatTs(deadline, "time")}` : "без ответственного"}
+            {final ? null : row.owner ? tr("у {0}", row.owner) : deadline && late === null ? tr("реакция до {0}", formatTs(deadline, "time")) : tr("без ответственного")}
           </span>
         </div>
       </Link>

@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import type { Metadata } from "next";
 import { TacticsChart } from "@/components/console/charts";
 import { Empty, PageHeader, Panel } from "@/components/console/panel";
@@ -38,7 +39,7 @@ export default async function MitrePage({ searchParams }: PageProps<"/wazuh/mitr
         <RangePicker value={range} />
       </PageHeader>
       <RangeFilters time fields={[ALERT_LEVEL_FIELD]} idPrefix="mitre" />
-      {!r.ok ? <StorageUnavailable reason={r.error} /> : <MitreBody tactics={r.data[0]} techniques={r.data[1]} empty={filtersText ? `Нет данных по фильтрам: ${filtersText}` : "Нет данных за период"} />}
+      {!r.ok ? <StorageUnavailable reason={r.error} /> : <MitreBody tactics={r.data[0]} techniques={r.data[1]} empty={filtersText ? tr("Нет данных по фильтрам: {0}", filtersText) : tr("Нет данных за период")} />}
     </>
   );
 }
@@ -47,11 +48,11 @@ function MitreBody({ tactics, techniques, empty }: { tactics: Awaited<ReturnType
   const maxCount = techniques[0]?.count ?? 0;
   return (
     <>
-      <Panel label="Тактики · покрытие алертами">
+      <Panel label={tr("Тактики · покрытие алертами")}>
         {tactics.length > 0 ? <TacticsChart tactics={tactics} /> : <Empty>{empty}</Empty>}
       </Panel>
 
-      <Panel label={`Техники · топ ${fmtNum(techniques.length)}`} meta="attack.mitre.org">
+      <Panel label={tr("Техники · топ {0}", fmtNum(techniques.length))} meta="attack.mitre.org">
         {techniques.length === 0 ? (
           <Empty>{empty}</Empty>
         ) : (
@@ -60,9 +61,9 @@ function MitreBody({ tactics, techniques, empty }: { tactics: Awaited<ReturnType
               <TableHeader>
                 <TableRow className="border-border/60">
                   <TableHead className="c-label">ID</TableHead>
-                  <TableHead className="c-label">Техника</TableHead>
-                  <TableHead className="c-label text-right">Алертов</TableHead>
-                  <TableHead className="c-label w-48">Доля</TableHead>
+                  <TableHead className="c-label">{tr("Техника")}</TableHead>
+                  <TableHead className="c-label text-right">{tr("Алертов")}</TableHead>
+                  <TableHead className="c-label w-48">{tr("Доля")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -86,7 +87,7 @@ function MitreBody({ tactics, techniques, empty }: { tactics: Awaited<ReturnType
                         {/* Величина — hairline-линейка в ch-треке, ширина от данных */}
                         <span
                           role="img"
-                          aria-label={`${pct} % от максимума`}
+                          aria-label={tr("{0} % от максимума", pct)}
                           className="inline-block h-px w-full max-w-44 align-middle"
                         >
                           <span

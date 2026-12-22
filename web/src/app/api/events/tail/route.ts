@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { markJournal } from "@/lib/ip-profiles";
 import { apiGuard } from "@/lib/auth";
 import { journalTail } from "@/lib/journal";
@@ -15,7 +16,7 @@ export async function GET(req: Request): Promise<Response> {
   if (guard.response) return guard.response;
   const u = new URL(req.url);
   const cursor = parseTailCursor(u.searchParams.get("cursor"));
-  if (!cursor) return Response.json({ error: "cursor: ожидается «YYYY-MM-DD HH:MM:SS|id» (UTC)" }, { status: 400 });
+  if (!cursor) return Response.json({ error: tr("cursor: ожидается «YYYY-MM-DD HH:MM:SS|id» (UTC)") }, { status: 400 });
   const res = await journalTail(parseJournalParams(u.searchParams), cursor, { brief: u.searchParams.get("brief") === "1" });
   return Response.json({ ...res, rows: await markJournal(res.rows, guard.session) }, { status: res.error ? 400 : 200, headers: { "Cache-Control": "no-store" } });
 }

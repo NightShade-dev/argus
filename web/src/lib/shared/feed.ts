@@ -1,5 +1,6 @@
 // Группировка строк ленты по дням UTC (порядок строк сохраняется) — общая
 // для лент паспорта, инцидентов, журнала. Чистая функция, без React.
+import { tr } from "../i18n";
 import { dayHeading, formatTs, utcDayKey } from "./time";
 
 export type FeedDayGroup<T> = { key: string; heading: string; items: T[] };
@@ -12,7 +13,7 @@ export function groupFeedByDay<T>(items: readonly T[], at: (item: T) => string |
     const key = k === null ? "—" : formatTs(ts, "date");
     const last = out[out.length - 1];
     if (last && last.key === key) last.items.push(it);
-    else out.push({ key, heading: k === null ? "Без даты" : dayHeading(ts, now), items: [it] });
+    else out.push({ key, heading: k === null ? tr("Без даты") : dayHeading(ts, now), items: [it] });
   }
   return out;
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { createContext, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -52,7 +53,7 @@ export function RangeFilters(props: RangeFiltersProps) {
   return <RangeFiltersForm key={params.toString()} {...props} />;
 }
 
-function RangeFiltersForm({ time = false, timeLabel = "Точный интервал, UTC", fields = [], legacy = [], idPrefix = "rf", extra, extraKeys = [] }: RangeFiltersProps) {
+function RangeFiltersForm({ time = false, timeLabel = tr("Точный интервал, UTC"), fields = [], legacy = [], idPrefix = "rf", extra, extraKeys = [] }: RangeFiltersProps) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -104,7 +105,7 @@ function RangeFiltersForm({ time = false, timeLabel = "Точный интерв
     <form
       className="flex flex-wrap items-end gap-3"
       role="search"
-      aria-label="Фильтры по диапазону"
+      aria-label={tr("Фильтры по диапазону")}
       aria-busy={pending}
       onSubmit={(e) => {
         e.preventDefault();
@@ -131,14 +132,14 @@ function RangeFiltersForm({ time = false, timeLabel = "Точный интерв
             <div className="flex items-center gap-1.5">
               {f.kind === "number" ? (
                 <>
-                  <NumberBound id={`${id}-min`} label={`${f.label}: от`} placeholder={`от ${f.min}`} value={values[lo]} onChange={(v) => set(lo, v)} f={f} />
+                  <NumberBound id={`${id}-min`} label={tr("{0}: от", f.label)} placeholder={tr("от {0}", f.min)} value={values[lo]} onChange={(v) => set(lo, v)} f={f} />
                   <span className="text-[var(--text-tertiary)]" aria-hidden>—</span>
-                  <NumberBound id={`${id}-max`} label={`${f.label}: до`} placeholder={`до ${f.max}`} value={values[hi]} onChange={(v) => set(hi, v)} f={f} />
+                  <NumberBound id={`${id}-max`} label={tr("{0}: до", f.label)} placeholder={tr("до {0}", f.max)} value={values[hi]} onChange={(v) => set(hi, v)} f={f} />
                 </>
               ) : (
                 <>
-                  <OrdinalBound id={`${id}-min`} label={`${f.label}: не ниже`} any="не ниже…" value={values[lo]} onChange={(v) => set(lo, v)} options={f.options} prefix="≥" />
-                  <OrdinalBound id={`${id}-max`} label={`${f.label}: не выше`} any="не выше…" value={values[hi]} onChange={(v) => set(hi, v)} options={f.options} prefix="≤" />
+                  <OrdinalBound id={`${id}-min`} label={tr("{0}: не ниже", f.label)} any={tr("не ниже…")} value={values[lo]} onChange={(v) => set(lo, v)} options={f.options} prefix="≥" />
+                  <OrdinalBound id={`${id}-max`} label={tr("{0}: не выше", f.label)} any={tr("не выше…")} value={values[hi]} onChange={(v) => set(hi, v)} options={f.options} prefix="≤" />
                 </>
               )}
             </div>
@@ -147,7 +148,7 @@ function RangeFiltersForm({ time = false, timeLabel = "Точный интерв
       })}
       <Button type="submit" variant="secondary" className="min-h-9" aria-busy={pending || undefined} aria-disabled={pending || undefined}>
         {pending ? <span className="ascii-spin" aria-hidden /> : null}
-        Применить
+        {tr("Применить")}
       </Button>
       {active && (
         <Button
@@ -158,7 +159,7 @@ function RangeFiltersForm({ time = false, timeLabel = "Точный интерв
             if (!pending) go({}, true);
           }}
         >
-          сбросить диапазоны
+          {tr("сбросить диапазоны")}
         </Button>
       )}
     </form>
@@ -171,9 +172,9 @@ function DateRange({ id, legend, from, to, onFrom, onTo }: { id: string; legend:
     <fieldset className="flex min-w-0 flex-col gap-1.5">
       <legend className="c-label mb-1.5">{legend}</legend>
       <div className="flex items-center gap-1.5">
-        <input id={`${id}-from`} type="datetime-local" value={from} onChange={(e) => onFrom(e.target.value)} aria-label={`${legend}: начало`} className={cls} />
+        <input id={`${id}-from`} type="datetime-local" value={from} onChange={(e) => onFrom(e.target.value)} aria-label={tr("{0}: начало", legend)} className={cls} />
         <span className="text-[var(--text-tertiary)]" aria-hidden>—</span>
-        <input id={`${id}-to`} type="datetime-local" value={to} onChange={(e) => onTo(e.target.value)} aria-label={`${legend}: конец`} className={cls} />
+        <input id={`${id}-to`} type="datetime-local" value={to} onChange={(e) => onTo(e.target.value)} aria-label={tr("{0}: конец", legend)} className={cls} />
       </div>
     </fieldset>
   );
@@ -199,7 +200,7 @@ function OrdinalBound({ id, label, any, value, onChange, options, prefix }: { id
         </SelectTrigger>
         <SelectContent>
           <SelectGroup>
-            <SelectItem value={ANY}>{any.replace("…", "")} — любой</SelectItem>
+            <SelectItem value={ANY}>{any.replace("…", "")}{tr(" — любой")}</SelectItem>
             {options.map((o) => <SelectItem key={o.value} value={o.value}>{prefix} {o.label}</SelectItem>)}
           </SelectGroup>
         </SelectContent>

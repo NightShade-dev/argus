@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { useActionState, useEffect, useState } from "react";
 import { QrCode, ShieldCheck, ShieldOff } from "lucide-react";
 import { toast } from "sonner";
@@ -41,13 +42,13 @@ function EnrollFlow({ user }: { user: string }) {
   const touched = touchedFor === confirm;
   useEffect(() => {
     if (confirm.error) toast.error(confirm.error);
-    else if (confirm.ok) toast.success("TOTP включён");
+    else if (confirm.ok) toast.success(tr("TOTP включён"));
   }, [confirm]);
 
   if (confirm.ok) {
     return (
       <p role="status" className="text-sm text-[var(--status-ok)]">
-        TOTP включён для {user} — при входе понадобится код из приложения
+        {tr("TOTP включён для ")}{user}{tr(" — при входе понадобится код из приложения")}
       </p>
     );
   }
@@ -58,7 +59,7 @@ function EnrollFlow({ user }: { user: string }) {
         <form action={generate} aria-busy={generating || undefined}>
           <Button type="submit" disabled={generating}>
             <QrCode strokeWidth={1.5} />
-            {generating ? "Генерация…" : "Включить 2FA"}
+            {generating ? tr("Генерация…") : tr("Включить 2FA")}
           </Button>
         </form>
       )}
@@ -69,7 +70,7 @@ function EnrollFlow({ user }: { user: string }) {
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={enroll.qrDataUrl}
-                alt="QR-код для приложения-аутентификатора"
+                alt={tr("QR-код для приложения-аутентификатора")}
                 width={160}
                 height={160}
                 className="border border-border bg-white p-2"
@@ -77,8 +78,7 @@ function EnrollFlow({ user }: { user: string }) {
             )}
             <div className="space-y-2">
               <p className="max-w-md text-sm text-muted-foreground">
-                Отсканируйте QR в приложении (Google Authenticator, FreeOTP, Aegis)
-                или введите секрет вручную. Учётная запись: <span className="font-mono">{user}</span>.
+                {tr("Отсканируйте QR в приложении (Google Authenticator, FreeOTP, Aegis) или введите секрет вручную. Учётная запись: ")}<span className="font-mono">{user}</span>.
               </p>
               <code className="block max-w-md border border-border bg-[var(--surface-deep)] px-3 py-2 font-mono text-xs break-all">
                 {enroll.secret}
@@ -88,13 +88,13 @@ function EnrollFlow({ user }: { user: string }) {
           <form action={confirmAction} className="flex flex-wrap items-end gap-3" aria-busy={confirming || undefined}>
             <div className="space-y-2">
               <Label htmlFor="totp-confirm" className="c-label">
-                Код из приложения
+                {tr("Код из приложения")}
               </Label>
               <CodeInput id="totp-confirm" onChange={() => setTouchedFor(confirm)} />
             </div>
             <Button type="submit" disabled={confirming} className="min-h-12">
               <ShieldCheck strokeWidth={1.5} />
-              {confirming ? "Проверка…" : "Подтвердить и включить"}
+              {confirming ? tr("Проверка…") : tr("Подтвердить и включить")}
             </Button>
           </form>
         </>
@@ -115,13 +115,13 @@ function DisableForm() {
   const touched = touchedFor === state;
   useEffect(() => {
     if (state.error) toast.error(state.error);
-    else if (state.ok) toast.success("TOTP отключён");
+    else if (state.ok) toast.success(tr("TOTP отключён"));
   }, [state]);
 
   if (state.ok) {
     return (
       <p role="status" className="text-sm text-muted-foreground">
-        TOTP отключён
+        {tr("TOTP отключён")}
       </p>
     );
   }
@@ -130,19 +130,19 @@ function DisableForm() {
     <form action={action} className="flex flex-wrap items-end gap-3" aria-busy={pending || undefined}>
       <div className="space-y-2">
         <Label htmlFor="totp-password" className="c-label">
-          Текущий пароль
+          {tr("Текущий пароль")}
         </Label>
         <Input id="totp-password" name="password" type="password" autoComplete="current-password" required className="h-12 w-56 px-4" onChange={() => setTouchedFor(state)} />
       </div>
       <div className="space-y-2">
         <Label htmlFor="totp-disable" className="c-label">
-          Код из приложения
+          {tr("Код из приложения")}
         </Label>
         <CodeInput id="totp-disable" onChange={() => setTouchedFor(state)} />
       </div>
       <Button type="submit" variant="secondary" disabled={pending} className="min-h-12">
         <ShieldOff strokeWidth={1.5} />
-        {pending ? "Проверка…" : "Отключить 2FA"}
+        {pending ? tr("Проверка…") : tr("Отключить 2FA")}
       </Button>
       {state.error && !touched && (
         <p role="alert" className="w-full text-sm text-destructive">

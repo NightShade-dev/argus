@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { useActionState, useEffect, useState } from "react";
 import Link from "@/components/console/link";
 import { useRouter } from "next/navigation";
@@ -58,7 +59,7 @@ export function BindAliasForm({
   useEffect(() => {
     if (state.error) toast.error(state.error);
     else if (state.ok && state.person_id) {
-      toast.success("Алиас привязан");
+      toast.success(tr("Алиас привязан"));
       router.push(`/actors/${encodeURIComponent(state.person_id)}`);
     }
   }, [state, router]);
@@ -75,8 +76,8 @@ export function BindAliasForm({
       {!personId && mode === "existing" && <input type="hidden" name="person_id" value={picked?.person_id ?? query.trim()} />}
       {allHistory && <input type="hidden" name={ALL_HISTORY_FIELD} value="1" />}
       {!personId && (
-        <div role="radiogroup" aria-label="К кому привязать" className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-[var(--surface-deep)] p-0.5">
-          {([["existing", "Существующая персона"], ["new", "Новая персона"]] as const).map(([m, label]) => (
+        <div role="radiogroup" aria-label={tr("К кому привязать")} className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-[var(--surface-deep)] p-0.5">
+          {([["existing", tr("Существующая персона")], ["new", tr("Новая персона")]] as const).map(([m, label]) => (
             <button
               key={m} type="button" role="radio" aria-checked={mode === m}
               disabled={m === "existing" && !persons.length}
@@ -92,52 +93,52 @@ export function BindAliasForm({
       <div className="flex flex-wrap items-start gap-3">
         {!personId && mode === "existing" && (
           <div className="space-y-2">
-            <Label htmlFor="bind-person" className="c-label">Персона</Label>
+            <Label htmlFor="bind-person" className="c-label">{tr("Персона")}</Label>
             <Input
               id="bind-person" list="bind-person-list" value={query} onChange={(e) => setQuery(e.target.value)}
-              placeholder="начните вводить имя или id" autoComplete="off" spellCheck={false} required
+              placeholder={tr("начните вводить имя или id")} autoComplete="off" spellCheck={false} required
               className="h-10 w-64 px-3 font-mono placeholder:font-sans" aria-describedby="bind-person-hint"
             />
             <datalist id="bind-person-list">
               {persons.map((p) => <option key={p.person_id} value={p.person_id}>{p.display && p.display !== p.person_id ? p.display : undefined}</option>)}
             </datalist>
             <p id="bind-person-hint" className="min-h-4 text-xs text-muted-foreground">
-              {picked ? <span className="text-foreground">{picked.display || picked.person_id} <span className="font-mono text-[var(--text-tertiary)]">{picked.person_id}</span></span> : byName.length > 1 ? <span className="text-[var(--status-warn)]">{byName.length} персоны с таким именем — выберите id из подсказок</span> : q ? <span className="text-[var(--status-warn)]">нет такой персоны — выберите из подсказок</span> : `${persons.length} в справочнике`}
+              {picked ? <span className="text-foreground">{picked.display || picked.person_id} <span className="font-mono text-[var(--text-tertiary)]">{picked.person_id}</span></span> : byName.length > 1 ? <span className="text-[var(--status-warn)]">{byName.length}{tr(" персоны с таким именем — выберите id из подсказок")}</span> : q ? <span className="text-[var(--status-warn)]">{tr("нет такой персоны — выберите из подсказок")}</span> : tr("{0} в справочнике", persons.length)}
             </p>
           </div>
         )}
         {!personId && mode === "new" && (
           <>
             <div className="space-y-2">
-              <Label htmlFor="bind-new-id" className="c-label">Идентификатор</Label>
+              <Label htmlFor="bind-new-id" className="c-label">{tr("Идентификатор")}</Label>
               <Input id="bind-new-id" name="new_person_id" placeholder="i.petrov" className="h-10 w-44 px-3 font-mono" required pattern="[a-z0-9][a-z0-9._-]{0,63}" />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="bind-display" className="c-label">Имя</Label>
-              <Input id="bind-display" name="display" placeholder="Иван Петров" className="h-10 w-52 px-3" />
+              <Label htmlFor="bind-display" className="c-label">{tr("Имя")}</Label>
+              <Input id="bind-display" name="display" placeholder={tr("Иван Петров")} className="h-10 w-52 px-3" />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="bind-team" className="c-label">Отдел</Label>
+              <Label htmlFor="bind-team" className="c-label">{tr("Отдел")}</Label>
               <Input id="bind-team" name="team" placeholder="platform" className="h-10 w-36 px-3" />
             </div>
           </>
         )}
         <div className="space-y-2">
-          <Label htmlFor="bind-kind" className="c-label">Вид</Label>
+          <Label htmlFor="bind-kind" className="c-label">{tr("Вид")}</Label>
           <Select value={aliasKind} onValueChange={(v) => setAliasKind(v as AliasKind)}>
             <SelectTrigger id="bind-kind" className="h-10 w-36" aria-describedby={kindGuessed ? "bind-kind-hint" : undefined}><SelectValue /></SelectTrigger>
             <SelectContent>
               {ALIAS_KINDS.map((k) => <SelectItem key={k} value={k}>{ALIAS_KIND_LABELS[k]}</SelectItem>)}
             </SelectContent>
           </Select>
-          {kindGuessed && <p id="bind-kind-hint" className="text-xs text-muted-foreground">подобран по значению — проверьте</p>}
+          {kindGuessed && <p id="bind-kind-hint" className="text-xs text-muted-foreground">{tr("подобран по значению — проверьте")}</p>}
         </div>
         <div className="space-y-2">
-          <Label htmlFor="bind-value" className="c-label">Значение</Label>
+          <Label htmlFor="bind-value" className="c-label">{tr("Значение")}</Label>
           <Input id="bind-value" name="value" value={aliasValue} onChange={(e) => setAliasValue(e.target.value)} className="h-10 w-56 px-3 font-mono" required />
         </div>
         <div className="space-y-2">
-          <Label htmlFor="bind-from" className="c-label">Действует с (UTC)</Label>
+          <Label htmlFor="bind-from" className="c-label">{tr("Действует с (UTC)")}</Label>
           <Input
             id="bind-from" name="from" type="date" defaultValue={today ?? todayUtc()} disabled={allHistory} required={!allHistory}
             className="h-10 w-44 px-3 [color-scheme:dark] disabled:opacity-40"
@@ -147,14 +148,14 @@ export function BindAliasForm({
               type="checkbox" checked={allHistory} onChange={(e) => setAllHistory(e.target.checked)}
               className="size-4 accent-[var(--status-warn)] [color-scheme:dark]" aria-describedby={allHistory ? "bind-all-warning" : undefined}
             />
-            на всю историю
+            {tr("на всю историю")}
           </label>
         </div>
       </div>
       {allHistory && (
         <p id="bind-all-warning" role="alert" className="flex items-start gap-2 border-l-2 border-[var(--status-warn)] pl-3 text-[13px] text-[var(--status-warn)]">
           <TriangleAlert className="mt-0.5 size-4 shrink-0" strokeWidth={1.5} aria-hidden />
-          Все прошлые события и инциденты с этим значением будут отнесены к персоне — в том числе те, что были до того, как значение стало её.
+          {tr("Все прошлые события и инциденты с этим значением будут отнесены к персоне — в том числе те, что были до того, как значение стало её.")}
         </p>
       )}
       {risk && (
@@ -166,9 +167,9 @@ export function BindAliasForm({
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" variant="secondary" disabled={pending} className="min-h-10">
           <Link2 strokeWidth={1.5} />
-          {pending ? "Привязка…" : "Привязать"}
+          {pending ? tr("Привязка…") : tr("Привязать")}
         </Button>
-        <p className="text-xs text-muted-foreground">Запись попадёт в журнал действий от вашего имени.</p>
+        <p className="text-xs text-muted-foreground">{tr("Запись попадёт в журнал действий от вашего имени.")}</p>
       </div>
       {state.error && <p role="alert" className="text-sm text-destructive">{state.error}</p>}
     </form>
@@ -180,17 +181,17 @@ export function CloseAliasButton({ personId, kind, value }: { personId: string; 
   return (
     <ConfirmActionForm
       action={closeAliasAction}
-      title={`Закрыть алиас ${ALIAS_KIND_LABELS[kind]} ${value}?`}
-      description="С этого момента события с этим значением перестанут относиться к персоне. История сохраняется: прошлые события остаются в паспорте."
-      confirmLabel="Да, закрыть"
-      successText="Алиас закрыт"
+      title={tr("Закрыть алиас {0} {1}?", ALIAS_KIND_LABELS[kind], value)}
+      description={tr("С этого момента события с этим значением перестанут относиться к персоне. История сохраняется: прошлые события остаются в паспорте.")}
+      confirmLabel={tr("Да, закрыть")}
+      successText={tr("Алиас закрыт")}
     >
       <input type="hidden" name="person_id" value={personId} />
       <input type="hidden" name="kind" value={kind} />
       <input type="hidden" name="value" value={value} />
-      <Button type="submit" variant="ghost" size="xs" aria-label={`Закрыть алиас ${value}`}>
+      <Button type="submit" variant="ghost" size="xs" aria-label={tr("Закрыть алиас {0}", value)}>
         <Unlink strokeWidth={1.5} />
-        закрыть
+        {tr("закрыть")}
       </Button>
     </ConfirmActionForm>
   );
@@ -201,17 +202,17 @@ export function ConfirmAliasButton({ personId, kind, value, policy }: { personId
   return (
     <ConfirmActionForm
       action={confirmAliasAction}
-      title={`Подтвердить алиас ${ALIAS_KIND_LABELS[kind]} ${value}?`}
-      description={`Движок удержал алиас по политике идентичности${policy ? ` «${policy}»` : ""}. После подтверждения его события и инциденты будут относиться к персоне, в том числе за прошлые периоды внутри интервала действия.`}
-      confirmLabel="Да, подтвердить"
-      successText="Алиас подтверждён"
+      title={tr("Подтвердить алиас {0} {1}?", ALIAS_KIND_LABELS[kind], value)}
+      description={tr("Движок удержал алиас по политике идентичности{0}. После подтверждения его события и инциденты будут относиться к персоне, в том числе за прошлые периоды внутри интервала действия.", policy ? tr(" «{0}»", policy) : "")}
+      confirmLabel={tr("Да, подтвердить")}
+      successText={tr("Алиас подтверждён")}
     >
       <input type="hidden" name="person_id" value={personId} />
       <input type="hidden" name="kind" value={kind} />
       <input type="hidden" name="value" value={value} />
-      <Button type="submit" variant="ghost" size="xs" aria-label={`Подтвердить алиас ${value}`}>
+      <Button type="submit" variant="ghost" size="xs" aria-label={tr("Подтвердить алиас {0}", value)}>
         <BadgeCheck strokeWidth={1.5} />
-        подтвердить
+        {tr("подтвердить")}
       </Button>
     </ConfirmActionForm>
   );
@@ -219,9 +220,9 @@ export function ConfirmAliasButton({ personId, kind, value, policy }: { personId
 
 /** Переключатель периода паспорта: ссылки, без клиентского состояния. */
 export function ActorRangeLinks({ current, base }: { current: string; base: string }) {
-  const items: [string, string][] = [["24h", "24 часа"], ["7d", "7 дней"], ["30d", "30 дней"]];
+  const items: [string, string][] = [["24h", tr("24 часа")], ["7d", tr("7 дней")], ["30d", tr("30 дней")]];
   return (
-    <div className="flex gap-2" role="group" aria-label="Период паспорта">
+    <div className="flex gap-2" role="group" aria-label={tr("Период паспорта")}>
       {items.map(([key, label]) => (
         <Button key={key} asChild variant="secondary" size="sm" aria-pressed={current === key}>
           <Link href={`${base}${base.includes("?") ? "&" : "?"}range=${key}`}>{label}</Link>

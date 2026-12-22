@@ -2,6 +2,7 @@
 // времени, сетка 24 колонки. Запросы панелей выполняются от read-only
 // пользователя argus_ro: readonly=1 и лимиты заданы в его профиле, — оператор
 // пишет любой SELECT, но ничего кроме SELECT выполнить не может.
+import { tr } from "./i18n";
 import "server-only";
 import { promises as fs } from "fs";
 import path from "path";
@@ -92,7 +93,7 @@ export function scanSql(sql: string): SqlScan {
         else if (sql[j] === c) break;
         else j++;
       }
-      if (j >= sql.length) return { ok: false, error: "Незакрытая кавычка или комментарий" };
+      if (j >= sql.length) return { ok: false, error: tr("Незакрытая кавычка или комментарий") };
       code += " ";
       noComments += sql.slice(i, j + 1);
       i = j + 1;
@@ -104,7 +105,7 @@ export function scanSql(sql: string): SqlScan {
       const nl = sql.indexOf("\n", i);
       commentEnd = nl < 0 ? sql.length : nl;
     } else if (c === "#") {
-      if (sql[i + 1] !== " " && sql[i + 1] !== "!") return { ok: false, error: "Неподдерживаемый синтаксис: «#»" };
+      if (sql[i + 1] !== " " && sql[i + 1] !== "!") return { ok: false, error: tr("Неподдерживаемый синтаксис: «#»") };
       const nl = sql.indexOf("\n", i);
       commentEnd = nl < 0 ? sql.length : nl;
     } else if (c === "/" && sql[i + 1] === "*") {
@@ -117,7 +118,7 @@ export function scanSql(sql: string): SqlScan {
         else if (sql[j] === "*" && sql[j + 1] === "/") { depth--; j += 2; }
         else j++;
       }
-      if (depth > 0) return { ok: false, error: "Незакрытая кавычка или комментарий" };
+      if (depth > 0) return { ok: false, error: tr("Незакрытая кавычка или комментарий") };
       commentEnd = j;
     }
     if (commentEnd >= 0) {
@@ -126,8 +127,8 @@ export function scanSql(sql: string): SqlScan {
       i = commentEnd;
       continue;
     }
-    if (c === "$" && HEREDOC_RE.test(sql.slice(i))) return { ok: false, error: "Неподдерживаемый синтаксис: heredoc-строка $…$" };
-    if (UNICODE_QUOTES.includes(c)) return { ok: false, error: "Неподдерживаемый синтаксис: типографские кавычки" };
+    if (c === "$" && HEREDOC_RE.test(sql.slice(i))) return { ok: false, error: tr("Неподдерживаемый синтаксис: heredoc-строка $…$") };
+    if (UNICODE_QUOTES.includes(c)) return { ok: false, error: tr("Неподдерживаемый синтаксис: типографские кавычки") };
     code += c;
     noComments += c;
     i++;
@@ -137,14 +138,14 @@ export function scanSql(sql: string): SqlScan {
 
 export function validateSql(sql: string): string | null {
   const s = sql.trim();
-  if (!s) return "Пустой запрос";
-  if (s.length > SPEC_LIMITS.maxSqlLen) return "Слишком длинный запрос";
+  if (!s) return tr("Пустой запрос");
+  if (s.length > SPEC_LIMITS.maxSqlLen) return tr("Слишком длинный запрос");
   const scan = scanSql(s);
   if (!scan.ok) return scan.error;
-  if (scan.code.includes(";")) return "Один запрос без «;»";
+  if (scan.code.includes(";")) return tr("Один запрос без «;»");
   if (!/^(select|with)\b/i.test(s)) return "Разрешены только SELECT / WITH";
   // По исходному тексту и по тексту без комментариев: `url/**/(` ловится вторым.
-  if (FORBIDDEN.test(s) || FORBIDDEN.test(scan.noComments)) return "Запрос содержит запрещённое ключевое слово";
+  if (FORBIDDEN.test(s) || FORBIDDEN.test(scan.noComments)) return tr("Запрос содержит запрещённое ключевое слово");
   return null;
 }
 
@@ -240,7 +241,7 @@ async function executePanel(sql: string, range: PanelWindow, signal?: AbortSigna
   const err = validateSql(sql);
   if (err) return { columns: [], rows: [], error: err, ms: 0 };
   if (!RO_USER || !RO_PASSWORD) {
-    return { columns: [], rows: [], error: "read-only пользователь не настроен (CLICKHOUSE_RO_USER/CLICKHOUSE_RO_PASSWORD)", ms: 0 };
+    return { columns: [], rows: [], error: tr("read-only пользователь не настроен (CLICKHOUSE_RO_USER/CLICKHOUSE_RO_PASSWORD)"), ms: 0 };
   }
   const url = new URL(CH_URL);
   url.searchParams.set("database", CH_DB);
@@ -278,7 +279,7 @@ async function executePanel(sql: string, range: PanelWindow, signal?: AbortSigna
     // не тот формат: не отдавать и не кэшировать.
     if (!rows.every((r) => r !== null && typeof r === "object" && !Array.isArray(r))) {
       console.error("panel query: ответ не JSONEachRow (строка не объект)");
-      return { columns: [], rows: [], error: "ответ ClickHouse не в формате JSONEachRow", ms: Date.now() - started };
+      return { columns: [], rows: [], error: tr("ответ ClickHouse не в формате JSONEachRow"), ms: Date.now() - started };
     }
     const objects = rows as Record<string, unknown>[];
     const columns = objects.length ? Object.keys(objects[0]) : [];
@@ -287,12 +288,12 @@ async function executePanel(sql: string, range: PanelWindow, signal?: AbortSigna
     if (e instanceof SyntaxError) {
       // e.message цитирует фрагмент ответа (данные, например FORMAT TabSeparated).
       console.error("panel query: ответ не JSONEachRow (оборван или задан другой FORMAT)");
-      return { columns: [], rows: [], error: "ответ ClickHouse не JSON (оборван или задан другой FORMAT)", truncated: true, ms: Date.now() - started };
+      return { columns: [], rows: [], error: tr("ответ ClickHouse не JSON (оборван или задан другой FORMAT)"), truncated: true, ms: Date.now() - started };
     }
     const name = e instanceof Error ? e.name : "";
     console.error("panel query:", e instanceof Error ? `${e.name}: ${e.message}` : e);
-    const error = timeout.aborted || name === "TimeoutError" ? `запрос не уложился в ${PANEL_TIMEOUT_MS / 1000} с`
-      : name === "AbortError" ? "запрос отменён" : "хранилище недоступно";
+    const error = timeout.aborted || name === "TimeoutError" ? tr("запрос не уложился в {0} с", PANEL_TIMEOUT_MS / 1000)
+      : name === "AbortError" ? tr("запрос отменён") : tr("хранилище недоступно");
     return { columns: [], rows: [], error, ms: Date.now() - started };
   }
 }
@@ -313,7 +314,7 @@ export async function runPanelQuery(sql: string, range: PanelWindow, ttlMs = 0, 
     data = await panelLimit(() => executePanel(sql, range, signal), { signal, maxWaitMs: PANEL_QUEUE_WAIT_MS });
   } catch (e) {
     if (!(e instanceof LimiterWaitError)) throw e;
-    const error = e.reason === "timeout" ? `очередь панелей занята дольше ${PANEL_QUEUE_WAIT_MS / 1000} с` : "запрос отменён";
+    const error = e.reason === "timeout" ? tr("очередь панелей занята дольше {0} с", PANEL_QUEUE_WAIT_MS / 1000) : tr("запрос отменён");
     return { columns: [], rows: [], error, ms: Date.now() - queued };
   }
   if (ttlMs > 0 && !data.error) panelCachePut(key, data);
@@ -348,19 +349,19 @@ export async function getDashboard(id: string): Promise<DashboardSpec | null> {
 }
 
 export async function saveDashboard(spec: DashboardSpec, by: string, provisioned = 0): Promise<string | null> {
-  if (!ID_RE.test(spec.id)) return "Идентификатор: латиница, цифры, дефис (2–64)";
+  if (!ID_RE.test(spec.id)) return tr("Идентификатор: латиница, цифры, дефис (2–64)");
   let normalized: DashboardSpec;
   try {
     normalized = normalizeSpec(spec, spec.id);
   } catch (e) {
-    return e instanceof SpecError ? e.message : "Спецификация не прошла проверку";
+    return e instanceof SpecError ? e.message : tr("Спецификация не прошла проверку");
   }
   for (const p of normalized.panels) {
     const err = validateSql(p.sql);
-    if (err) return `Панель «${p.title || p.id}»: ${err}`;
+    if (err) return tr("Панель «{0}»: {1}", p.title || p.id, err);
   }
   const json = JSON.stringify(normalized);
-  if (json.length > SPEC_LIMITS.maxJsonBytes) return `Спецификация больше ${Math.round(SPEC_LIMITS.maxJsonBytes / 1024)} КБ`;
+  if (json.length > SPEC_LIMITS.maxJsonBytes) return tr("Спецификация больше {0} КБ", Math.round(SPEC_LIMITS.maxJsonBytes / 1024));
   await chCommand(
     `INSERT INTO console_dashboards (id, title, spec, updated_by, provisioned, deleted)
      SELECT {id:String}, {title:String}, {spec:String}, {by:String}, {prov:UInt8}, 0`,
@@ -412,7 +413,7 @@ async function doSeed(): Promise<void> {
     try {
       const full = path.join(DASHBOARDS_DIR, f);
       const stat = await fs.stat(full);
-      if (stat.size > SPEC_LIMITS.maxJsonBytes) throw new Error(`файл больше ${SPEC_LIMITS.maxJsonBytes} байт`);
+      if (stat.size > SPEC_LIMITS.maxJsonBytes) throw new Error(tr("файл больше {0} байт", SPEC_LIMITS.maxJsonBytes));
       const spec = normalizeSpec(JSON.parse(await fs.readFile(full, "utf8")));
       const ex = byId.get(spec.id);
       const fileTime = stat.mtime.getTime();

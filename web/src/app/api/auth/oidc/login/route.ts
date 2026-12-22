@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import crypto from "crypto";
 import { cookieSecure } from "@/lib/auth";
 import { cookies } from "next/headers";
@@ -5,7 +6,7 @@ import { authUrl, consoleUrl, oidcConfig, pkce } from "@/lib/oidc";
 
 export async function GET(): Promise<Response> {
   const cfg = oidcConfig();
-  if (!cfg) return Response.json({ error: "OIDC не настроен (OIDC_ISSUER, OIDC_CLIENT_ID)" }, { status: 501 });
+  if (!cfg) return Response.json({ error: tr("OIDC не настроен (OIDC_ISSUER, OIDC_CLIENT_ID)") }, { status: 501 });
   const state = crypto.randomBytes(16).toString("base64url");
   const nonce = crypto.randomBytes(16).toString("base64url");
   const { verifier, challenge } = pkce();

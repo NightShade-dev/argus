@@ -3,6 +3,7 @@
 // роль вычисляется из claim groups, локальная запись пользователя не нужна.
 // Имя SSO-пользователя получает префикс sso: — отдельное пространство имён,
 // в котором нельзя столкнуться со встроенным admin или локальным пользователем.
+import { tr } from "./i18n";
 import crypto from "crypto";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import type { Role } from "./shared/incidents";
@@ -115,7 +116,7 @@ export function consoleUrl(cfg: Pick<OidcConfig, "redirectUrl">, path: string): 
 /** IdP подтвердил вход, но ни одна группа пользователя не сопоставлена роли ARGUS. */
 export class OidcNoRoleError extends Error {
   constructor() {
-    super("OIDC: ни одна группа не сопоставлена роли ARGUS");
+    super(tr("OIDC: ни одна группа не сопоставлена роли ARGUS"));
     this.name = "OidcNoRoleError";
   }
 }
@@ -129,10 +130,10 @@ export async function exchange(cfg: OidcConfig, code: string, verifier: string, 
   const r = await fetch(d.token_endpoint, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body, cache: "no-store", signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   if (!r.ok) throw new Error(`OIDC token ${r.status}: ${(await r.text()).slice(0, 200)}`);
   const tokens = (await r.json()) as { id_token?: string; access_token?: string };
-  if (!tokens.id_token) throw new Error("OIDC: нет id_token");
+  if (!tokens.id_token) throw new Error(tr("OIDC: нет id_token"));
   const jwks = jwksFor(cfg.issuer, d.jwks_uri);
   const { payload } = await jwtVerify(tokens.id_token, jwks, { issuer: [cfg.issuer, cfg.issuer + "/"], audience: cfg.clientId });
-  if (payload.nonce !== nonce) throw new Error("OIDC: nonce не совпал");
+  if (payload.nonce !== nonce) throw new Error(tr("OIDC: nonce не совпал"));
   let groups = Array.isArray(payload[cfg.groupsClaim]) ? (payload[cfg.groupsClaim] as string[]) : [];
   // Authentik кладёт groups в id_token; если их нет — добираем из userinfo
   if (groups.length === 0 && d.userinfo_endpoint && tokens.access_token) {

@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 import "server-only";
 import { createHash } from "node:crypto";
 import { CH_ERROR_NAMES } from "./clickhouse-error-names";
@@ -18,7 +19,7 @@ const CH_MAX_INFLIGHT = 8;
 export class LimiterWaitError extends Error {
   readonly reason: "timeout" | "aborted";
   constructor(reason: "timeout" | "aborted") {
-    super(reason === "timeout" ? "очередь запросов занята" : "запрос отменён");
+    super(reason === "timeout" ? tr("очередь запросов занята") : tr("запрос отменён"));
     this.name = "LimiterWaitError";
     this.reason = reason;
   }
@@ -125,19 +126,19 @@ export function shortChError(text: string, status: number | null, headerCode: nu
   const code = headerCode && headerCode > 0 ? headerCode : Number.isFinite(parsed) ? parsed : null;
   if (code != null) {
     const name = Object.hasOwn(CH_ERROR_NAMES, code) ? CH_ERROR_NAMES[code] : undefined;
-    return { message: name ? `код ${code} (${name})` : `код ${code}`, code };
+    return { message: name ? tr("код {0} ({1})", code, name) : tr("код {0}", code), code };
   }
-  if (status === 401 || status === 403) return { message: "доступ к ClickHouse отклонён (учётные данные консоли)", code: null };
-  if (status) return { message: `ClickHouse ответил HTTP ${status}`, code: null };
-  return { message: "запрос не выполнен", code: null };
+  if (status === 401 || status === 403) return { message: tr("доступ к ClickHouse отклонён (учётные данные консоли)"), code: null };
+  if (status) return { message: tr("ClickHouse ответил HTTP {0}", status), code: null };
+  return { message: tr("запрос не выполнен"), code: null };
 }
 
 function connectionError(e: unknown): ClickHouseError {
   const name = e instanceof Error ? e.name : "";
-  if (name === "TimeoutError" || name === "AbortError") return new ClickHouseError(`ClickHouse не ответил за ${CH_TIMEOUT_MS / 1000} с`);
+  if (name === "TimeoutError" || name === "AbortError") return new ClickHouseError(tr("ClickHouse не ответил за {0} с", CH_TIMEOUT_MS / 1000));
   const cause = (e as { cause?: { code?: string } } | null)?.cause?.code;
-  if (cause === "ECONNREFUSED" || cause === "ENOTFOUND" || cause === "EAI_AGAIN") return new ClickHouseError("ClickHouse недоступен: нет соединения");
-  return new ClickHouseError("ClickHouse недоступен");
+  if (cause === "ECONNREFUSED" || cause === "ENOTFOUND" || cause === "EAI_AGAIN") return new ClickHouseError(tr("ClickHouse недоступен: нет соединения"));
+  return new ClickHouseError(tr("ClickHouse недоступен"));
 }
 
 /** Типы, значения которых ClickHouse читает из param_* в экранированном текстовом
@@ -240,7 +241,7 @@ async function chFetchWithSlot(sql: string, params: Record<string, string | numb
   if (transport === null) {
     // Ни так, ни так ClickHouse запрос не примет (414 или «Field value too long») — ошибка
     // здесь, с размерами, а не непонятный ответ сервера. В журнал — только размеры и SQL без данных.
-    const message = `запрос не помещается в HTTP ClickHouse: SQL ${Buffer.byteLength(sql, "utf8")} байт, параметров ${encoded.length}, URL ${Buffer.byteLength(withParams.pathname + withParams.search, "utf8")} байт`;
+    const message = tr("запрос не помещается в HTTP ClickHouse: SQL {0} байт, параметров {1}, URL {2} байт", Buffer.byteLength(sql, "utf8"), encoded.length, Buffer.byteLength(withParams.pathname + withParams.search, "utf8"));
     console.error(`clickhouse: ${message}`, "\nSQL:", sqlForLog(sql));
     throw new ClickHouseError(message, null, null);
   }
@@ -296,7 +297,7 @@ async function chFetchWithSlot(sql: string, params: Record<string, string | numb
  *  не попадают. */
 export function sqlForLog(sql: string): string {
   const insert = /^\s*INSERT\b/i.test(sql) ? /\b(FORMAT|VALUES|SELECT|WITH)\b|\/\*|--/i.exec(sql) : null;
-  const head = insert ? `${sql.slice(0, insert.index).trimEnd()} <данные не логируются>` : maskSqlLiterals(sql);
+  const head = insert ? tr("{0} <данные не логируются>", sql.slice(0, insert.index).trimEnd()) : maskSqlLiterals(sql);
   return head.slice(0, 500);
 }
 
@@ -318,7 +319,7 @@ async function chQuerySized<T>(sql: string, params: Record<string, string | numb
     // SyntaxError JSON.parse цитирует фрагмент входа (данные) в message и stack.
     if (e instanceof SyntaxError) {
       console.error("clickhouse: ответ не JSONEachRow", "\nSQL:", sqlForLog(sql));
-      throw new ClickHouseError("ответ ClickHouse не JSON");
+      throw new ClickHouseError(tr("ответ ClickHouse не JSON"));
     }
     throw e;
   }
@@ -469,7 +470,7 @@ export async function safeQuery<T>(fn: () => Promise<T>): Promise<SafeResult<T>>
     // Ошибки навигации Next (redirect/notFound) должны пройти сквозь обёртку.
     if (e && typeof e === "object" && "digest" in e && typeof (e as { digest?: unknown }).digest === "string") throw e;
     console.error("safeQuery:", e);
-    return { ok: false, data: null, error: "запрос к хранилищу не выполнен" };
+    return { ok: false, data: null, error: tr("запрос к хранилищу не выполнен") };
   }
 }
 
@@ -498,7 +499,7 @@ function pinged(key: string, make: () => Promise<ServiceState>): Promise<Service
 
 function pingFail(prefix: string, e: unknown): ServiceState {
   const timeout = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
-  return { ok: false, detail: `${prefix}: ${timeout ? "нет ответа за 2 с" : "нет соединения"}`, checkedAt: Date.now() };
+  return { ok: false, detail: `${prefix}: ${timeout ? tr("нет ответа за 2 с") : tr("нет соединения")}`, checkedAt: Date.now() };
 }
 
 /** SELECT 1 с таймаутом 2 с — дёшево для каждого рендера layout. */
@@ -518,7 +519,7 @@ export function clickhouseState(): Promise<ServiceState> {
       // Исправность — статус 2xx и нет кода исключения в заголовке (как в chFetch).
       const code = headerChCode(resp.headers.get("X-ClickHouse-Exception-Code"));
       const ok = resp.ok && code == null;
-      return { ok, detail: ok ? `ClickHouse отвечает · ${Date.now() - started} мс` : `ClickHouse: ${shortChError("", resp.status, code).message}`, checkedAt: Date.now() };
+      return { ok, detail: ok ? tr("ClickHouse отвечает · {0} мс", Date.now() - started) : `ClickHouse: ${shortChError("", resp.status, code).message}`, checkedAt: Date.now() };
     } catch (e) {
       return pingFail("ClickHouse", e);
     }
@@ -532,9 +533,9 @@ export function engineState(): Promise<ServiceState> {
     const started = Date.now();
     try {
       const resp = await fetch(`${base}/healthz`, { cache: "no-store", signal: AbortSignal.timeout(PING_TIMEOUT_MS) });
-      return { ok: resp.ok, detail: resp.ok ? `движок отвечает · ${Date.now() - started} мс` : `движок: HTTP ${resp.status}`, checkedAt: Date.now() };
+      return { ok: resp.ok, detail: resp.ok ? tr("движок отвечает · {0} мс", Date.now() - started) : tr("движок: HTTP {0}", resp.status), checkedAt: Date.now() };
     } catch (e) {
-      return pingFail("движок", e);
+      return pingFail(tr("движок"), e);
     }
   });
 }

@@ -1,5 +1,7 @@
 // Простой API журнала для агентов: GET /api/v1/log над argus.events. Разбор
 // параметров и сборка параметризованного SQL — чистые функции, без БД и Next.
+import { tr } from "../i18n";
+
 
 export const LOG_LEVELS = ["info", "low", "medium", "high", "critical"] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
@@ -58,37 +60,37 @@ export function parseLogParams(sp: URLSearchParams, now = Date.now()): LogParse 
   for (const k of STRING_FILTERS) {
     const v = sp.get(k);
     if (v === null || v === "") continue;
-    if (v.length > FILTER_MAX_LEN || /[\u0000-\u001f\u007f]/.test(v)) return bad(`${k}: до ${FILTER_MAX_LEN} символов без управляющих`);
+    if (v.length > FILTER_MAX_LEN || /[\u0000-\u001f\u007f]/.test(v)) return bad(tr("{0}: до {1} символов без управляющих", k, FILTER_MAX_LEN));
     out[k] = v;
   }
   const level = sp.get("level");
   if (level) {
-    if (!(LOG_LEVELS as readonly string[]).includes(level)) return bad(`level: ожидается ${LOG_LEVELS.join("|")}`);
+    if (!(LOG_LEVELS as readonly string[]).includes(level)) return bad(tr("level: ожидается {0}", LOG_LEVELS.join("|")));
     out.level = level as LogLevel;
   }
   const q = sp.get("q");
   if (q) {
-    if (q.length > Q_MAX_LEN) return bad(`q: до ${Q_MAX_LEN} символов`);
+    if (q.length > Q_MAX_LEN) return bad(tr("q: до {0} символов", Q_MAX_LEN));
     out.q = q;
   }
   const since = sp.get("since");
   if (since) {
     const ms = parseDuration(since);
-    if (ms === null) return bad("since: ожидается длительность вида 15m, 24h, 7d");
-    if (ms > LOG_SINCE_MAX_MS) return bad("since: не больше 30d");
+    if (ms === null) return bad(tr("since: ожидается длительность вида 15m, 24h, 7d"));
+    if (ms > LOG_SINCE_MAX_MS) return bad(tr("since: не больше 30d"));
     out.fromMs = now - ms;
   }
   const until = sp.get("until");
   if (until) {
     const ms = Date.parse(until);
-    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/.test(until) || !Number.isFinite(ms)) return bad("until: ожидается RFC 3339, например 2026-10-24T12:00:00Z");
-    if (ms < out.fromMs) return bad("until: раньше начала окна (since)");
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/.test(until) || !Number.isFinite(ms)) return bad(tr("until: ожидается RFC 3339, например 2026-10-24T12:00:00Z"));
+    if (ms < out.fromMs) return bad(tr("until: раньше начала окна (since)"));
     out.toMs = Math.min(ms, now);
   }
   const limit = sp.get("limit");
   if (limit !== null && limit !== "") {
     const n = Number(limit);
-    if (!Number.isInteger(n) || n < 1 || n > LOG_LIMIT_MAX) return bad(`limit: целое от 1 до ${LOG_LIMIT_MAX}`);
+    if (!Number.isInteger(n) || n < 1 || n > LOG_LIMIT_MAX) return bad(tr("limit: целое от 1 до {0}", LOG_LIMIT_MAX));
     out.limit = n;
   }
   const format = sp.get("format");

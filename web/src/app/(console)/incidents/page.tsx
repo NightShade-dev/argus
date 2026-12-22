@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import type { Metadata } from "next";
 import Link from "@/components/console/link";
 import { Inbox, SlidersHorizontal, X } from "lucide-react";
@@ -33,12 +34,12 @@ import { profileIp } from "@/lib/shared/ip-profile";
 import { INCIDENT_RANGE_FIELDS, INCIDENT_RANGE_KEYS, incidentRangeChips, parseIncidentRanges, pickParams } from "@/lib/shared/page-filters";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Инциденты" };
+export const metadata: Metadata = { title: tr("Инциденты") };
 
 const LEVELS = Object.keys(INCIDENT_LEVEL_LABELS);
 /** Сколько групп сканов показывать в раскрытой сводке за раз. */
 const SCAN_GROUPS_SHOWN = 10;
-const SLA_HINT = `Срок первой реакции, 24/7: ${Object.entries(REACTION_SECONDS).map(([l, s]) => `${INCIDENT_LEVEL_LABELS[l] ?? l} — ${s >= 3600 ? `${s / 3600} ч` : `${s / 60} мин`}`).join(", ")}`;
+const SLA_HINT = tr("Срок первой реакции, 24/7: {0}", Object.entries(REACTION_SECONDS).map(([l, s]) => `${INCIDENT_LEVEL_LABELS[l] ?? l} — ${s >= 3600 ? tr("{0} ч", s / 3600) : tr("{0} мин", s / 60)}`).join(", "));
 /** Ключи диапазона в адресе: снять чип — убрать их. */
 const CHIP_KEYS: Record<string, string[]> = { time: ["range", "from", "to", "period"], level: ["level_min", "level_max"], events: ["events_min", "events_max"] };
 
@@ -107,11 +108,11 @@ export default async function IncidentsPage({ searchParams }: PageProps<"/incide
   const now = new Date();
 
   const chips: { key: string; label: string; remove: string }[] = [
-    ...(status ? [{ key: "status", label: `статус: ${INCIDENT_STATUSES[status]}`, remove: href({ status: undefined }) }] : []),
-    ...(level ? [{ key: "level-exact", label: `уровень: ${INCIDENT_LEVEL_LABELS[level]}`, remove: href({ level: undefined }) }] : []),
-    ...(q ? [{ key: "q", label: `поиск: «${q}»`, remove: href({ q: undefined }) }] : []),
-    ...(rule ? [{ key: "rule", label: `правило: ${rule}`, remove: href({ rule: undefined }) }] : []),
-    ...(ip ? [{ key: "ip", label: `адрес: ${ip}`, remove: href({ ip: undefined }) }] : []),
+    ...(status ? [{ key: "status", label: tr("статус: {0}", INCIDENT_STATUSES[status]), remove: href({ status: undefined }) }] : []),
+    ...(level ? [{ key: "level-exact", label: tr("уровень: {0}", INCIDENT_LEVEL_LABELS[level]), remove: href({ level: undefined }) }] : []),
+    ...(q ? [{ key: "q", label: tr("поиск: «{0}»", q), remove: href({ q: undefined }) }] : []),
+    ...(rule ? [{ key: "rule", label: tr("правило: {0}", rule), remove: href({ rule: undefined }) }] : []),
+    ...(ip ? [{ key: "ip", label: tr("адрес: {0}", ip), remove: href({ ip: undefined }) }] : []),
     ...rangeChips.map((c) => ({ key: c.key, label: `${c.label} ${c.value}`, remove: href(Object.fromEntries((CHIP_KEYS[c.key] ?? [`${c.key}_min`, `${c.key}_max`]).map((k) => [k, undefined]))) })),
   ];
   const panelFilters = (status ? 1 : 0) + (level ? 1 : 0) + rangeChips.length;
@@ -119,8 +120,8 @@ export default async function IncidentsPage({ searchParams }: PageProps<"/incide
   return (
     <>
       <PageHeader
-        title="Инциденты"
-        subtitle={<>Что сработало и кто этим занимается{r.ok && <> · всего <span className="tabular-nums">{fmtNum(r.data.stats.total)}</span></>}</>}
+        title={tr("Инциденты")}
+        subtitle={<>{tr("Что сработало и кто этим занимается")}{r.ok && <>{tr(" · всего ")}<span className="tabular-nums">{fmtNum(r.data.stats.total)}</span></>}</>}
         actions={<RefreshDataButton />}
       />
 
@@ -141,15 +142,15 @@ export default async function IncidentsPage({ searchParams }: PageProps<"/incide
               now={now}
               href={href}
             >
-              {subnet && expanded && (!expanded.ok ? <p className="mt-3 text-[13px] text-destructive">Инциденты подсети {subnet} временно недоступны.</p> : <div className="mt-4 space-y-2">
-                <div className="c-label">Подсеть {subnet} · {spage > 1 || expanded.data.rows.length === GROUP_ROWS_PAGE
-                  ? `инциденты ${fmtNum((spage - 1) * GROUP_ROWS_PAGE + 1)}–${fmtNum((spage - 1) * GROUP_ROWS_PAGE + expanded.data.rows.length)}`
-                  : `${fmtNum(expanded.data.rows.length)} ${plural(expanded.data.rows.length, ["открытый инцидент", "открытых инцидента", "открытых инцидентов"])}`}</div>
+              {subnet && expanded && (!expanded.ok ? <p className="mt-3 text-[13px] text-destructive">{tr("Инциденты подсети ")}{subnet}{tr(" временно недоступны.")}</p> : <div className="mt-4 space-y-2">
+                <div className="c-label">{tr("Подсеть ")}{subnet} · {spage > 1 || expanded.data.rows.length === GROUP_ROWS_PAGE
+                  ? tr("инциденты {0}–{1}", fmtNum((spage - 1) * GROUP_ROWS_PAGE + 1), fmtNum((spage - 1) * GROUP_ROWS_PAGE + expanded.data.rows.length))
+                  : `${fmtNum(expanded.data.rows.length)} ${plural(expanded.data.rows.length, [tr("открытый инцидент"), tr("открытых инцидента"), tr("открытых инцидентов")])}`}</div>
                 <ScanSubnetTable rows={expanded.data.rows} blocks={expanded.data.blocks} now={now} />
                 {(spage > 1 || expanded.data.rows.length === GROUP_ROWS_PAGE) && (
                   <div className="flex flex-wrap gap-3 text-[13px]">
-                    {spage > 1 && <Link href={href({ spage: spage > 2 ? String(spage - 1) : undefined })} className="text-[var(--ring)] hover:underline">← предыдущие</Link>}
-                    {expanded.data.rows.length === GROUP_ROWS_PAGE && <Link href={href({ spage: String(spage + 1) })} className="text-[var(--ring)] hover:underline">следующие →</Link>}
+                    {spage > 1 && <Link href={href({ spage: spage > 2 ? String(spage - 1) : undefined })} className="text-[var(--ring)] hover:underline">{tr("← предыдущие")}</Link>}
+                    {expanded.data.rows.length === GROUP_ROWS_PAGE && <Link href={href({ spage: String(spage + 1) })} className="text-[var(--ring)] hover:underline">{tr("следующие →")}</Link>}
                   </div>
                 )}
                 {canEdit && spage === 1 && expanded.data.rows.length > 0 && expanded.data.rows.length <= GROUP_ACTION_MAX && <ScanGroupActions subnet={subnet}
@@ -157,24 +158,24 @@ export default async function IncidentsPage({ searchParams }: PageProps<"/incide
                   attack={attackFormOptions([...new Set(expanded.data.rows.flatMap((x) => x.tags))])}
                   isAdmin={session.role === "admin"} users={expanded.data.users.map((u) => ({ name: u.name, role: u.role }))} />}
                 {canEdit && (spage > 1 || expanded.data.rows.length > GROUP_ACTION_MAX) && (
-                  <p className="text-[13px] text-muted-foreground">Групповые действия — для группы до {GROUP_ACTION_MAX} инцидентов: уточните фильтр (уровень, очередь) или работайте с инцидентами по одному.</p>
+                  <p className="text-[13px] text-muted-foreground">{tr("Групповые действия — для группы до ")}{GROUP_ACTION_MAX}{tr(" инцидентов: уточните фильтр (уровень, очередь) или работайте с инцидентами по одному.")}</p>
                 )}
               </div>)}
             </ScanSummaryBlock>
-          ) : <p role="status" className="text-[13px] text-muted-foreground">Сводка сканов снаружи временно недоступна; очередь — без них.</p>)}
-          {scansList && !rule && !ip && <p className="text-[13px] text-muted-foreground">Сканы снаружи показаны в очереди по одному · <Link href={href({ scans: undefined })} className="text-[var(--ring)] hover:underline">свернуть по подсетям</Link></p>}
+          ) : <p role="status" className="text-[13px] text-muted-foreground">{tr("Сводка сканов снаружи временно недоступна; очередь — без них.")}</p>)}
+          {scansList && !rule && !ip && <p className="text-[13px] text-muted-foreground">{tr("Сканы снаружи показаны в очереди по одному · ")}<Link href={href({ scans: undefined })} className="text-[var(--ring)] hover:underline">{tr("свернуть по подсетям")}</Link></p>}
 
-          <Panel label="Очередь" meta={`${fmtNum(r.data.list.total)} ${plural(r.data.list.total, ["инцидент", "инцидента", "инцидентов"])}`}>
+          <Panel label={tr("Очередь")} meta={`${fmtNum(r.data.list.total)} ${plural(r.data.list.total, [tr("инцидент"), tr("инцидента"), tr("инцидентов")])}`}>
             <div className="mb-3 flex flex-wrap items-center gap-2">
               <FilterTabs
-                label="Очередь работы"
+                label={tr("Очередь работы")}
                 current={queue ?? "all"}
                 items={[
-                  { key: "all", label: "Все", href: href({ queue: undefined }) },
-                  { key: "open", label: "Открытые", href: href({ queue: "open" }) },
-                  { key: "mine", label: "Мои", href: href({ queue: "mine" }) },
-                  { key: "unassigned", label: "Без ответственного", href: href({ queue: "unassigned" }) },
-                  { key: "overdue", label: "Просрочены", href: href({ queue: "overdue" }) },
+                  { key: "all", label: tr("Все"), href: href({ queue: undefined }) },
+                  { key: "open", label: tr("Открытые"), href: href({ queue: "open" }) },
+                  { key: "mine", label: tr("Мои"), href: href({ queue: "mine" }) },
+                  { key: "unassigned", label: tr("Без ответственного"), href: href({ queue: "unassigned" }) },
+                  { key: "overdue", label: tr("Просрочены"), href: href({ queue: "overdue" }) },
                 ]}
               />
               <form action="/incidents" method="get" role="search" className="ml-auto flex min-w-0 items-center gap-2">
@@ -185,54 +186,54 @@ export default async function IncidentsPage({ searchParams }: PageProps<"/incide
                 {ip && <input type="hidden" name="ip" value={ip} />}
                 {scansList && !rule && !ip && <input type="hidden" name="scans" value="list" />}
                 {[...new URLSearchParams(rangeQs)].map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
-                <label htmlFor="inc-q" className="sr-only">Поиск по инцидентам</label>
-                <Input id="inc-q" name="q" type="search" defaultValue={q ?? ""} maxLength={200} placeholder="Поиск: INC-…, правило, кто, где" className="h-9 w-48 px-3 xl:w-72" />
-                <Button type="submit" variant="secondary" size="sm" className="min-h-9">Найти</Button>
+                <label htmlFor="inc-q" className="sr-only">{tr("Поиск по инцидентам")}</label>
+                <Input id="inc-q" name="q" type="search" defaultValue={q ?? ""} maxLength={200} placeholder={tr("Поиск: INC-…, правило, кто, где")} className="h-9 w-48 px-3 xl:w-72" />
+                <Button type="submit" variant="secondary" size="sm" className="min-h-9">{tr("Найти")}</Button>
               </form>
               <details className="relative">
                 <summary className="flex min-h-9 cursor-pointer list-none items-center gap-1.5 rounded-lg border border-[var(--border-strong)] px-3 text-[13px] text-muted-foreground hover:bg-[var(--surface-elevated)] hover:text-foreground [&::-webkit-details-marker]:hidden">
                   <SlidersHorizontal className="size-3.5" strokeWidth={1.5} aria-hidden />
-                  Фильтры{panelFilters > 0 && <span className="font-mono text-[12px] text-foreground">({panelFilters})</span>}
+                  {tr("Фильтры")}{panelFilters > 0 && <span className="font-mono text-[12px] text-foreground">({panelFilters})</span>}
                 </summary>
                 <div className="absolute right-0 z-30 mt-2 w-[min(calc(100vw-2rem),40rem)] space-y-4 rounded-[10px] border border-[var(--border-strong)] bg-[var(--card)] p-4 shadow-xl">
                   <div className="space-y-1.5">
-                    <div className="c-label">Статус</div>
+                    <div className="c-label">{tr("Статус")}</div>
                     <FilterTabs
-                      label="Статус"
+                      label={tr("Статус")}
                       current={status ?? "all"}
-                      items={[{ key: "all", label: "Любой", href: href({ status: undefined }) }, ...Object.entries(INCIDENT_STATUSES).map(([k, v]) => ({ key: k, label: v, href: href({ status: k }) }))]}
+                      items={[{ key: "all", label: tr("Любой"), href: href({ status: undefined }) }, ...Object.entries(INCIDENT_STATUSES).map(([k, v]) => ({ key: k, label: v, href: href({ status: k }) }))]}
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <div className="c-label">Начало инцидента</div>
-                    <RangePicker value={ranges.time.range} keys={["24h", "7d", "30d"]} anyLabel="Всё время" />
+                    <div className="c-label">{tr("Начало инцидента")}</div>
+                    <RangePicker value={ranges.time.range} keys={["24h", "7d", "30d"]} anyLabel={tr("Всё время")} />
                   </div>
-                  <RangeFilters time timeLabel="Начало, точный интервал UTC" fields={INCIDENT_RANGE_FIELDS} legacy={["level"]} idPrefix="inc" />
+                  <RangeFilters time timeLabel={tr("Начало, точный интервал UTC")} fields={INCIDENT_RANGE_FIELDS} legacy={["level"]} idPrefix="inc" />
                 </div>
               </details>
             </div>
             {chips.length > 0 && (
-              <ul className="mb-3 flex flex-wrap items-center gap-2" aria-label="Выбранные фильтры">
+              <ul className="mb-3 flex flex-wrap items-center gap-2" aria-label={tr("Выбранные фильтры")}>
                 {chips.map((c) => (
                   <li key={c.key}>
-                    <Link href={c.remove} className="inline-flex min-h-7 items-center gap-1.5 rounded-md border border-border bg-[var(--surface-elevated)] px-2 text-[13px] text-[var(--fg-2)] hover:text-foreground" aria-label={`Снять фильтр: ${c.label}`}>
+                    <Link href={c.remove} className="inline-flex min-h-7 items-center gap-1.5 rounded-md border border-border bg-[var(--surface-elevated)] px-2 text-[13px] text-[var(--fg-2)] hover:text-foreground" aria-label={tr("Снять фильтр: {0}", c.label)}>
                       {c.label}<X className="size-3.5" strokeWidth={1.5} aria-hidden />
                     </Link>
                   </li>
                 ))}
-                {chips.length > 1 && <li><Link href={href({ status: undefined, level: undefined, q: undefined, rule: undefined, ip: undefined, ...Object.fromEntries(INCIDENT_RANGE_KEYS.map((k) => [k, undefined])) })} className="text-[13px] text-[var(--ring)] hover:underline">сбросить все</Link></li>}
+                {chips.length > 1 && <li><Link href={href({ status: undefined, level: undefined, q: undefined, rule: undefined, ip: undefined, ...Object.fromEntries(INCIDENT_RANGE_KEYS.map((k) => [k, undefined])) })} className="text-[13px] text-[var(--ring)] hover:underline">{tr("сбросить все")}</Link></li>}
               </ul>
             )}
             {verdicts && !verdicts.ok && (
               <p role="status" className="mb-3 text-[13px] text-[var(--status-warn)]">
-                Короткие выводы модели временно недоступны; очередь и действия работают.
+                {tr("Короткие выводы модели временно недоступны; очередь и действия работают.")}
               </p>
             )}
             {r.data.list.rows.length === 0 ? (
               q || rule || ip || status || level || queue || rangeChips.length
-                ? <Empty icon={Inbox} title="По этим условиям инцидентов нет" hint={rangeChips.length ? `Сейчас: ${describeChips(rangeChips)}.` : undefined}
-                    action={<Link href="/incidents" className="text-[13px] text-[var(--ring)] hover:underline">Снять фильтры</Link>} />
-                : <Empty icon={Inbox} title="Инцидентов нет" hint="Как только правило сработает, инцидент появится здесь." />
+                ? <Empty icon={Inbox} title={tr("По этим условиям инцидентов нет")} hint={rangeChips.length ? tr("Сейчас: {0}.", describeChips(rangeChips)) : undefined}
+                    action={<Link href="/incidents" className="text-[13px] text-[var(--ring)] hover:underline">{tr("Снять фильтры")}</Link>} />
+                : <Empty icon={Inbox} title={tr("Инцидентов нет")} hint={tr("Как только правило сработает, инцидент появится здесь.")} />
             ) : (
               <QueueFeed
                 rows={r.data.list.rows}
@@ -240,8 +241,8 @@ export default async function IncidentsPage({ searchParams }: PageProps<"/incide
                 note={(row) => {
                   if (isFinalStatus(row.status)) {
                     const c = closures?.ok ? closures.data[row.incident_id] : undefined;
-                    const who = c ? c.kind === "auto_close" ? "Закрыто автоматически" : `Закрыл ${c.actor}` : "Кто закрыл — не записано";
-                    return { kind: "closure", text: c?.reason ? `${who} · «${c.reason}»` : who, title: c?.reason || "Причина не записана" };
+                    const who = c ? c.kind === "auto_close" ? tr("Закрыто автоматически") : tr("Закрыл {0}", c.actor) : tr("Кто закрыл — не записано");
+                    return { kind: "closure", text: c?.reason ? tr("{0} · «{1}»", who, c.reason) : who, title: c?.reason || tr("Причина не записана") };
                   }
                   if (hideVerdicts(row) || !verdicts?.ok) return undefined;
                   const v = verdicts.data[row.incident_id];
@@ -270,7 +271,7 @@ function QueueTiles({ stats, withScans }: { stats: Stats; withScans: boolean }) 
   const tile = (key: "criticalOpen" | "overdue" | "unassigned" | "mine") => {
     const own = stats[key];
     const scan = stats.scans[key];
-    return { value: withScans ? own + scan : own, scanSub: !withScans && scan > 0 ? `ещё ${fmtNum(scan)} в сканах снаружи` : undefined };
+    return { value: withScans ? own + scan : own, scanSub: !withScans && scan > 0 ? tr("ещё {0} в сканах снаружи", fmtNum(scan)) : undefined };
   };
   // Ссылки плиток сохраняют режим, в котором считались: со сканами по одному — и в очереди они.
   const scope = withScans ? "&scans=list" : "";
@@ -280,14 +281,14 @@ function QueueTiles({ stats, withScans }: { stats: Stats; withScans: boolean }) 
   const mine = tile("mine");
   return (
     <div className="grid grid-cols-2 gap-4 lg:grid-cols-4 lg:gap-6">
-      <StatTile label="Критических открытых" value={fmtNum(crit.value)} href={`/incidents?queue=open&level=critical${scope}`} tone={crit.value > 0 ? "err" : undefined}
-        sub={crit.scanSub ?? (crit.value > 0 ? "требуют внимания сейчас" : "нет")} />
-      <StatTile label="Просрочено реакций" value={fmtNum(over.value)} href={`/incidents?queue=overdue${scope}`} tone={over.value > 0 ? "err" : undefined} hint={SLA_HINT}
-        sub={over.scanSub ?? "никто не взял в срок"} />
-      <StatTile label="Без ответственного" value={fmtNum(free.value)} href={`/incidents?queue=unassigned${scope}`} tone={free.value > 0 ? "warn" : undefined}
-        sub={free.scanSub ?? "открытые, никто не взял"} />
-      <StatTile label="Мои" value={fmtNum(mine.value)} href={`/incidents?queue=mine${scope}`} tone={mine.value > 0 ? "info" : undefined}
-        sub={mine.scanSub ?? "открытые, где я ответственный"} />
+      <StatTile label={tr("Критических открытых")} value={fmtNum(crit.value)} href={`/incidents?queue=open&level=critical${scope}`} tone={crit.value > 0 ? "err" : undefined}
+        sub={crit.scanSub ?? (crit.value > 0 ? tr("требуют внимания сейчас") : tr("нет"))} />
+      <StatTile label={tr("Просрочено реакций")} value={fmtNum(over.value)} href={`/incidents?queue=overdue${scope}`} tone={over.value > 0 ? "err" : undefined} hint={SLA_HINT}
+        sub={over.scanSub ?? tr("никто не взял в срок")} />
+      <StatTile label={tr("Без ответственного")} value={fmtNum(free.value)} href={`/incidents?queue=unassigned${scope}`} tone={free.value > 0 ? "warn" : undefined}
+        sub={free.scanSub ?? tr("открытые, никто не взял")} />
+      <StatTile label={tr("Мои")} value={fmtNum(mine.value)} href={`/incidents?queue=mine${scope}`} tone={mine.value > 0 ? "info" : undefined}
+        sub={mine.scanSub ?? tr("открытые, где я ответственный")} />
     </div>
   );
 }
@@ -299,9 +300,9 @@ function QueueFeed({ rows, now, note }: { rows: ListRow[]; now: Date; note: (row
   const urgent = rows.filter((x) => incidentUrgency(x, now) !== "normal");
   const rest = rows.filter((x) => incidentUrgency(x, now) === "normal");
   return (
-    <FeedList label="Очередь инцидентов" className="p-1">
+    <FeedList label={tr("Очередь инцидентов")} className="p-1">
       {urgent.length > 0 && (
-        <FeedDay heading={`Срочные · ${fmtNum(urgent.length)}`}>
+        <FeedDay heading={tr("Срочные · {0}", fmtNum(urgent.length))}>
           {urgent.map((row) => <IncidentRow key={row.incident_id} row={row} now={now} note={note(row)} blind={hideVerdicts(row)} />)}
         </FeedDay>
       )}

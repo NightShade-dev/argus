@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { useActionState, useEffect } from "react";
 import { RefreshCw } from "lucide-react";
 import { toast } from "sonner";
@@ -12,7 +13,7 @@ const initial: FormState = { error: null };
 export function ReanalyzeButton({ incidentId }: { incidentId: string }) {
   const [state, action, pending] = useActionState(reanalyzeAction, initial);
   useEffect(() => {
-    if (state.ok) toast.success("Переразбор запущен", { description: "обновите карточку через несколько секунд" });
+    if (state.ok) toast.success(tr("Переразбор запущен"), { description: tr("обновите карточку через несколько секунд") });
     else if (state.error) toast.error(state.error);
   }, [state]);
   return (
@@ -20,10 +21,10 @@ export function ReanalyzeButton({ incidentId }: { incidentId: string }) {
       <input type="hidden" name="incident_id" value={incidentId} />
       <Button type="submit" variant="secondary" size="sm" disabled={pending}>
         {pending ? <span className="ascii-spin" aria-hidden /> : <RefreshCw strokeWidth={1.5} />}
-        {pending ? "Запуск…" : "Переразобрать моделью"}
+        {pending ? tr("Запуск…") : tr("Переразобрать моделью")}
       </Button>
       {state.error && <span role="alert" className="font-mono text-xs text-destructive">{state.error}</span>}
-      {state.ok && <span role="status" className="font-mono text-xs text-[var(--status-ok)]">запущено — обновите карточку через несколько секунд</span>}
+      {state.ok && <span role="status" className="font-mono text-xs text-[var(--status-ok)]">{tr("запущено — обновите карточку через несколько секунд")}</span>}
     </form>
   );
 }

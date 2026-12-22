@@ -1,6 +1,7 @@
 // Статус источника для страницы «Источники» и «Обзора»: молчит/работает,
 // группы, вкладки по статусу и одна человеческая фраза вместо трёх колонок
 // («Молчит 3 ч · обычно шлёт непрерывно»). Чистые функции, без React.
+import { NUMBER_LOCALE, tr } from "../i18n";
 import { formatDuration, formatRhythm } from "./source-health";
 
 export type SourceStatusKey = "all" | "silent" | "alive";
@@ -14,8 +15,8 @@ type Row = { alive: number; rhythm_sec: number | null; silent_for_sec: number; e
 
 /** Обычный ритм словами: «обычно шлёт непрерывно», «обычно раз в 2 ч», «ритм ещё не известен». */
 export function rhythmPhrase(rhythmSec: number | null): string {
-  if (rhythmSec === null) return "ритм ещё не известен";
-  return `обычно шлёт ${formatRhythm(rhythmSec)}`;
+  if (rhythmSec === null) return tr("ритм ещё не известен");
+  return tr("обычно шлёт {0}", formatRhythm(rhythmSec));
 }
 
 /**
@@ -23,14 +24,14 @@ export function rhythmPhrase(rhythmSec: number | null): string {
  * Работающему важнее поток, молчащему — сколько он молчит и как обычно шлёт.
  */
 export function sourceStatusPhrase(h: Row): { head: string; rhythm: string } {
-  if (!h.alive) return { head: `Молчит ${formatDuration(h.silent_for_sec)}`, rhythm: rhythmPhrase(h.rhythm_sec) };
-  return { head: "Работает", rhythm: rhythmPhrase(h.rhythm_sec) };
+  if (!h.alive) return { head: tr("Молчит {0}", formatDuration(h.silent_for_sec)), rhythm: rhythmPhrase(h.rhythm_sec) };
+  return { head: tr("Работает"), rhythm: rhythmPhrase(h.rhythm_sec) };
 }
 
 /** Поток: «1,2 соб/с», при нуле — «—». */
 export function flowText(eps: number): string {
   if (!Number.isFinite(eps) || eps <= 0) return "—";
-  return `${eps.toLocaleString("ru-RU", { maximumFractionDigits: eps < 10 ? 1 : 0 })} соб/с`;
+  return tr("{0} соб/с", eps.toLocaleString(NUMBER_LOCALE, { maximumFractionDigits: eps < 10 ? 1 : 0 }));
 }
 
 /** Молчащие — по длительности тишины (дольше всех — сверху); работающие — порядок как пришёл. */
@@ -41,12 +42,12 @@ export function splitByStatus<T extends Row>(rows: readonly T[]): { silent: T[];
 }
 
 const OUTCOME_TEXT: Record<string, string> = {
-  success: "успех", ok: "успех",
-  failure: "отказ", fail: "отказ", denied: "отказ", error: "ошибка",
+  success: tr("успех"), ok: tr("успех"),
+  failure: tr("отказ"), fail: tr("отказ"), denied: tr("отказ||denied"), error: tr("ошибка"),
   // WAF и сетевые фильтры: allow — пропущено, deny/block — запрещено (Coraza: http.attack · allow/deny).
-  allow: "разрешено", allowed: "разрешено", pass: "разрешено", permit: "разрешено",
-  deny: "запрещено", block: "запрещено", blocked: "запрещено", drop: "запрещено", reject: "запрещено",
-  unknown: "неизвестно",
+  allow: tr("разрешено"), allowed: tr("разрешено"), pass: tr("разрешено"), permit: tr("разрешено"),
+  deny: tr("запрещено"), block: tr("запрещено"), blocked: tr("запрещено"), drop: tr("запрещено"), reject: tr("запрещено"),
+  unknown: tr("неизвестно"),
 };
 
 /** Исход события словами; незнакомое значение — как есть, чтобы разные исходы не сливались в один вид. */

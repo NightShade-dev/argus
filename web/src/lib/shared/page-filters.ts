@@ -1,6 +1,7 @@
 // Диапазонные фильтры каждой страницы консоли: какие параметры она понимает,
 // как они разбираются (lib/shared/filters), какие поля у формы и что писать
 // в пустом списке. Один файл — чтобы имена параметров не расходились.
+import { tr } from "../i18n";
 import {
   ALERT_LEVEL_SPEC, COUNT_SPEC, CVSS_SPEC, describeChips, EVENT_SEVERITY_SPEC, getParam, INCIDENT_LEVELS, numberField, numChip,
   ordinalChip, ordinalField, parseNumRange, parseOrdinalRange, parseTimeFilter, PERCENT_SPEC, timeChip, VULN_SEVERITIES,
@@ -48,15 +49,15 @@ export const isEmptyIncidentRanges = (r: IncidentRanges): boolean =>
 
 export function incidentRangeChips(r: IncidentRanges): FilterChip[] {
   return [
-    timeChip(r.time, "начало"),
-    ordinalChip("level", "уровень", r.level, INCIDENT_LEVEL_LABELS),
-    numChip("events", "событий", r.events),
+    timeChip(r.time, tr("начало")),
+    ordinalChip("level", tr("уровень"), r.level, INCIDENT_LEVEL_LABELS),
+    numChip("events", tr("событий"), r.events),
   ].filter((c): c is FilterChip => c !== null);
 }
 
 export const INCIDENT_RANGE_FIELDS: RangeField[] = [
-  ordinalField("level", "Уровень", INCIDENT_LEVELS, INCIDENT_LEVEL_LABELS),
-  numberField("events", "Событий в цепочке", COUNT_SPEC),
+  ordinalField("level", tr("Уровень"), INCIDENT_LEVELS, INCIDENT_LEVEL_LABELS),
+  numberField("events", tr("Событий в цепочке"), COUNT_SPEC),
 ];
 
 /* ===== Алерты Wazuh (журнал, агенты, MITRE) ===== */
@@ -76,10 +77,10 @@ export function parseAlertRanges(sp: SearchParamsLike, now = Date.now(), default
   };
 }
 
-export const ALERT_LEVEL_FIELD: RangeField = numberField("level", "Уровень правила", ALERT_LEVEL_SPEC);
+export const ALERT_LEVEL_FIELD: RangeField = numberField("level", tr("Уровень правила"), ALERT_LEVEL_SPEC);
 
 export function alertRangeChips(r: AlertRanges): FilterChip[] {
-  return [windowChip(r.time, "интервал", "24h"), numChip("level", "уровень", r.level)].filter((c): c is FilterChip => c !== null);
+  return [windowChip(r.time, tr("интервал"), "24h"), numChip("level", tr("уровень||wazuh"), r.level)].filter((c): c is FilterChip => c !== null);
 }
 
 export type AgentRanges = AlertRanges & { alerts: NumRange; critical: NumRange };
@@ -90,12 +91,12 @@ export function parseAgentRanges(sp: SearchParamsLike, now = Date.now()): AgentR
 
 export const AGENT_RANGE_FIELDS: RangeField[] = [
   ALERT_LEVEL_FIELD,
-  numberField("alerts", "Алертов", COUNT_SPEC),
-  numberField("critical", "Критичных", COUNT_SPEC),
+  numberField("alerts", tr("Алертов"), COUNT_SPEC),
+  numberField("critical", tr("Критичных"), COUNT_SPEC),
 ];
 
 export function agentRangeChips(r: AgentRanges): FilterChip[] {
-  return [...alertRangeChips(r), numChip("alerts", "алертов", r.alerts), numChip("critical", "критичных", r.critical)].filter((c): c is FilterChip => c !== null);
+  return [...alertRangeChips(r), numChip("alerts", tr("алертов"), r.alerts), numChip("critical", tr("критичных"), r.critical)].filter((c): c is FilterChip => c !== null);
 }
 
 /* ===== Уязвимости ===== */
@@ -114,14 +115,14 @@ export function parseVulnRanges(sp: SearchParamsLike, now = Date.now()): VulnRan
 }
 
 export const VULN_RANGE_FIELDS: RangeField[] = [
-  ordinalField("level", "Серьёзность", VULN_SEVERITIES, VULN_SEVERITY_LABELS),
+  ordinalField("level", tr("Серьёзность"), VULN_SEVERITIES, VULN_SEVERITY_LABELS),
   numberField("cvss", "CVSS", { ...CVSS_SPEC, step: 0.1 }),
 ];
 
 export function vulnRangeChips(r: VulnRanges): FilterChip[] {
   return [
-    windowChip(r.time, "обнаружено", "30d"),
-    ordinalChip("level", "серьёзность", r.severity, VULN_SEVERITY_LABELS),
+    windowChip(r.time, tr("обнаружено"), "30d"),
+    ordinalChip("level", tr("серьёзность"), r.severity, VULN_SEVERITY_LABELS),
     numChip("cvss", "CVSS", r.cvss, (n) => n.toFixed(1)),
   ].filter((c): c is FilterChip => c !== null);
 }
@@ -134,7 +135,7 @@ export function parseSearchLevel(sp: SearchParamsLike, index: "alerts" | "events
 }
 
 export const searchLevelField = (index: "alerts" | "events"): RangeField =>
-  numberField("level", index === "alerts" ? "Уровень правила" : "Серьёзность", index === "alerts" ? ALERT_LEVEL_SPEC : EVENT_SEVERITY_SPEC);
+  numberField("level", index === "alerts" ? tr("Уровень правила") : tr("Серьёзность"), index === "alerts" ? ALERT_LEVEL_SPEC : EVENT_SEVERITY_SPEC);
 
 /* ===== Источники ===== */
 
@@ -152,17 +153,17 @@ export function parseSourceRanges(sp: SearchParamsLike, now = Date.now()): Sourc
 }
 
 export const SOURCE_HEALTH_FIELDS: RangeField[] = [
-  { key: "seen", label: "Последний приём", kind: "datetime" },
-  numberField("events", "Событий за час", COUNT_SPEC),
-  numberField("eps", "EPS/60 с", { min: 0, max: 1_000_000, step: 0.1 }),
+  { key: "seen", label: tr("Последний приём"), kind: "datetime" },
+  numberField("events", tr("Событий за час"), COUNT_SPEC),
+  numberField("eps", tr("EPS/60 с"), { min: 0, max: 1_000_000, step: 0.1 }),
 ];
-export const SOURCE_FEED_FIELDS: RangeField[] = [numberField("level", "Серьёзность", EVENT_SEVERITY_SPEC)];
+export const SOURCE_FEED_FIELDS: RangeField[] = [numberField("level", tr("Серьёзность"), EVENT_SEVERITY_SPEC)];
 
 export function sourceHealthChips(r: SourceRanges): FilterChip[] {
-  return [timeChip(r.seen, "последний приём"), numChip("events", "событий за час", r.events), numChip("eps", "EPS", r.eps)].filter((c): c is FilterChip => c !== null);
+  return [timeChip(r.seen, tr("последний приём")), numChip("events", tr("событий за час"), r.events), numChip("eps", "EPS", r.eps)].filter((c): c is FilterChip => c !== null);
 }
 export function sourceFeedChips(r: SourceRanges): FilterChip[] {
-  return [windowChip(r.time, "поступило", "24h"), numChip("level", "серьёзность", r.severity)].filter((c): c is FilterChip => c !== null);
+  return [windowChip(r.time, tr("поступило"), "24h"), numChip("level", tr("серьёзность"), r.severity)].filter((c): c is FilterChip => c !== null);
 }
 
 /* ===== Субъекты ===== */
@@ -178,10 +179,10 @@ export function parseActorRanges(sp: SearchParamsLike, now = Date.now()): ActorR
   };
 }
 
-export const ACTOR_RANGE_FIELDS: RangeField[] = [numberField("events", "Событий", COUNT_SPEC), numberField("incidents", "Инцидентов", COUNT_SPEC)];
+export const ACTOR_RANGE_FIELDS: RangeField[] = [numberField("events", tr("Событий"), COUNT_SPEC), numberField("incidents", tr("Инцидентов"), COUNT_SPEC)];
 
 export function actorRangeChips(r: ActorRanges): FilterChip[] {
-  return [timeChip(r.time, "интервал", true), numChip("events", "событий", r.events), numChip("incidents", "инцидентов", r.incidents)].filter((c): c is FilterChip => c !== null);
+  return [timeChip(r.time, tr("интервал"), true), numChip("events", tr("событий"), r.events), numChip("incidents", tr("инцидентов"), r.incidents)].filter((c): c is FilterChip => c !== null);
 }
 
 /* ===== Правила корреляции ===== */
@@ -197,21 +198,21 @@ export function parseRuleRanges(sp: SearchParamsLike): RuleRanges {
 }
 
 export const RULE_RANGE_FIELDS: RangeField[] = [
-  ordinalField("level", "Уровень", INCIDENT_LEVELS, INCIDENT_LEVEL_LABELS),
-  numberField("incidents", "Инцидентов за 30 д", COUNT_SPEC),
-  numberField("fp", "Ложных", { ...PERCENT_SPEC, unit: "%" }),
+  ordinalField("level", tr("Уровень"), INCIDENT_LEVELS, INCIDENT_LEVEL_LABELS),
+  numberField("incidents", tr("Инцидентов за 30 д"), COUNT_SPEC),
+  numberField("fp", tr("Ложных"), { ...PERCENT_SPEC, unit: "%" }),
 ];
 
 export function ruleRangeChips(r: RuleRanges): FilterChip[] {
   return [
-    ordinalChip("level", "уровень", r.level, INCIDENT_LEVEL_LABELS),
-    numChip("incidents", "инцидентов", r.incidents),
-    numChip("fp", "ложных, %", r.fp),
+    ordinalChip("level", tr("уровень"), r.level, INCIDENT_LEVEL_LABELS),
+    numChip("incidents", tr("инцидентов"), r.incidents),
+    numChip("fp", tr("ложных, %"), r.fp),
   ].filter((c): c is FilterChip => c !== null);
 }
 
 /** «по фильтрам: уровень ≥ высокий, период 7 дней» — для пустых списков. */
 export function filtersSuffix(chips: (FilterChip | null)[]): string {
   const s = chipsText(chips);
-  return s ? ` по фильтрам: ${s}` : "";
+  return s ? tr(" по фильтрам: {0}", s) : "";
 }

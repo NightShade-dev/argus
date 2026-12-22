@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,14 +12,14 @@ import { ALIAS_VALUE_MAX, type ActorRange } from "@/lib/shared/actors";
  */
 export function ActorLookupForm({ value = "", range = "7d", autoFocus = false }: { value?: string; range?: ActorRange; autoFocus?: boolean }) {
   return (
-    <form method="get" action="/actors/lookup" className="flex flex-wrap items-center gap-2" role="search" aria-label="Кому принадлежит">
+    <form method="get" action="/actors/lookup" className="flex flex-wrap items-center gap-2" role="search" aria-label={tr("Кому принадлежит")}>
       <input type="hidden" name="range" value={range} />
       <Input
         name="v" defaultValue={value} maxLength={ALIAS_VALUE_MAX} required autoComplete="off" spellCheck={false} autoFocus={autoFocus}
-        placeholder="Логин, IP или ID персоны"
-        aria-label="Значение" className="h-10 min-w-0 flex-1 px-3 font-mono placeholder:font-sans"
+        placeholder={tr("Логин, IP или ID персоны")}
+        aria-label={tr("Значение")} className="h-10 min-w-0 flex-1 px-3 font-mono placeholder:font-sans"
       />
-      <Button type="submit" variant="secondary" className="min-h-10"><Search strokeWidth={1.5} aria-hidden data-icon="inline-start" />Найти</Button>
+      <Button type="submit" variant="secondary" className="min-h-10"><Search strokeWidth={1.5} aria-hidden data-icon="inline-start" />{tr("Найти")}</Button>
     </form>
   );
 }

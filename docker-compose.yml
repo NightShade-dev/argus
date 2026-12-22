@@ -504,6 +504,8 @@ services:
       # (том web-auth: docker compose exec web cat /data/admin-password.txt),
       # меняется на странице «Настройки» — после смены файл удаляется.
       AUTH_FILE: /data/auth.json
+      # Язык консоли на всю установку: ru | en.
+      ARGUS_LANG: ${ARGUS_LANG:-ru}
       # За Caddy: клиентский адрес для аудита и rate-limit берётся из X-Forwarded-For.
       TRUSTED_PROXY: "1"
       SESSION_SECURE: ${SESSION_SECURE:-true}

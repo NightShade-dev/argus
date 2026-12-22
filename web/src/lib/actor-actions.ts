@@ -6,6 +6,7 @@
 // Запись идёт в argus.identities / argus.identity_aliases с source=api.
 // Журнал console_audit обязателен и пишется ДО изменения (strict): нет
 // журнала — нет изменения; провал записи — вторая запись *.failed.
+import { tr } from "./i18n";
 import { revalidatePath } from "next/cache";
 import { authorize } from "./auth";
 import type { FormState } from "./actions";
@@ -25,7 +26,7 @@ function refreshActors(personId: string): void {
 
 function shortError(scope: string, err: unknown): string {
   console.error(`${scope}:`, err instanceof Error ? err.message : err);
-  return "хранилище недоступно — повторите позже";
+  return tr("хранилище недоступно — повторите позже");
 }
 
 /**
@@ -45,20 +46,20 @@ export async function bindAliasAction(_prev: BindAliasState, formData: FormData)
   const from = bindFromInput(formData.get("from"), formData.get(ALL_HISTORY_FIELD));
   if (!from.ok) return { error: from.error };
   const parsed = parseAliasInput({ kind, value: formData.get("value"), from: from.from ?? undefined, note: formData.get("note") ?? "" });
-  if (!parsed.ok) return { error: `Алиас: ${parsed.field ? parsed.field + " — " : ""}${parsed.error}` };
-  if (!isAliasKind(kind)) return { error: "Неизвестный вид алиаса" };
-  if (display.length > TEXT_MAX || team.length > TEXT_MAX) return { error: `Имя и отдел — до ${TEXT_MAX} символов` };
+  if (!parsed.ok) return { error: tr("Алиас: {0}{1}", parsed.field ? parsed.field + " — " : "", parsed.error) };
+  if (!isAliasKind(kind)) return { error: tr("Неизвестный вид алиаса") };
+  if (display.length > TEXT_MAX || team.length > TEXT_MAX) return { error: tr("Имя и отдел — до {0} символов", TEXT_MAX) };
   let person: Person;
   let create = false;
   try {
     if (existing) {
-      if (!PERSON_ID_RE.test(existing)) return { error: "Некорректный идентификатор персоны" };
+      if (!PERSON_ID_RE.test(existing)) return { error: tr("Некорректный идентификатор персоны") };
       const p = await getPerson(existing);
-      if (!p) return { error: "Персона не найдена" };
+      if (!p) return { error: tr("Персона не найдена") };
       person = p;
     } else {
-      if (!PERSON_ID_RE.test(newId)) return { error: "Идентификатор новой персоны: латиница в нижнем регистре, цифры, . _ -, до 64 символов" };
-      if (await getPerson(newId)) return { error: "Персона с таким идентификатором уже есть — выберите её в списке" };
+      if (!PERSON_ID_RE.test(newId)) return { error: tr("Идентификатор новой персоны: латиница в нижнем регистре, цифры, . _ -, до 64 символов") };
+      if (await getPerson(newId)) return { error: tr("Персона с таким идентификатором уже есть — выберите её в списке") };
       person = { person_id: newId, display: display || newId, kind: formData.get("person_kind") === "service" ? "service" : "person", team, note: "" };
       create = true;
     }
@@ -67,14 +68,14 @@ export async function bindAliasAction(_prev: BindAliasState, formData: FormData)
   }
   // Журнал — до изменения: нет записи — нет привязки.
   try {
-    await audit(a.session.user, "identity.alias", person.person_id, `${parsed.alias.kind} = ${parsed.alias.value} · с ${parsed.alias.valid_from ?? "начала истории"}${create ? " · персона создана" : ""}`, { strict: true });
+    await audit(a.session.user, "identity.alias", person.person_id, tr("{0} = {1} · с {2}{3}", parsed.alias.kind, parsed.alias.value, parsed.alias.valid_from ?? tr("начала истории"), create ? tr(" · персона создана") : ""), { strict: true });
   } catch (err) {
-    return { error: err instanceof Error ? err.message : "журнал действий недоступен" };
+    return { error: err instanceof Error ? err.message : tr("журнал действий недоступен") };
   }
   try {
     await bindAlias(person, parsed.alias, "api", create);
   } catch (err) {
-    await audit(a.session.user, "identity.alias.failed", person.person_id, `${parsed.alias.kind} = ${parsed.alias.value}: ${err instanceof Error ? err.message : "ошибка"}`);
+    await audit(a.session.user, "identity.alias.failed", person.person_id, `${parsed.alias.kind} = ${parsed.alias.value}: ${err instanceof Error ? err.message : tr("ошибка")}`);
     return { error: shortError("identity.alias", err) };
   }
   refreshActors(person.person_id);
@@ -88,21 +89,21 @@ export async function closeAliasAction(formData: FormData): Promise<FormState> {
   const personId = String(formData.get("person_id") ?? "");
   const kind = String(formData.get("kind") ?? "");
   const value = String(formData.get("value") ?? "").trim();
-  if (!PERSON_ID_RE.test(personId)) return { error: "Некорректный идентификатор персоны" };
-  if (!isAliasKind(kind) || !value) return { error: "Укажите вид и значение алиаса" };
+  if (!PERSON_ID_RE.test(personId)) return { error: tr("Некорректный идентификатор персоны") };
+  if (!isAliasKind(kind) || !value) return { error: tr("Укажите вид и значение алиаса") };
   try {
     await audit(a.session.user, "identity.alias.close", personId, `${kind} = ${value}`, { strict: true });
   } catch (err) {
-    return { error: err instanceof Error ? err.message : "журнал действий недоступен" };
+    return { error: err instanceof Error ? err.message : tr("журнал действий недоступен") };
   }
   try {
     const n = await closeAlias(personId, kind, value);
     if (n === 0) {
-      await audit(a.session.user, "identity.alias.close.failed", personId, `${kind} = ${value}: действующего алиаса нет`);
-      return { error: "Действующего алиаса с таким значением нет" };
+      await audit(a.session.user, "identity.alias.close.failed", personId, tr("{0} = {1}: действующего алиаса нет", kind, value));
+      return { error: tr("Действующего алиаса с таким значением нет") };
     }
   } catch (err) {
-    await audit(a.session.user, "identity.alias.close.failed", personId, `${kind} = ${value}: ${err instanceof Error ? err.message : "ошибка"}`);
+    await audit(a.session.user, "identity.alias.close.failed", personId, `${kind} = ${value}: ${err instanceof Error ? err.message : tr("ошибка")}`);
     return { error: shortError("identity.alias.close", err) };
   }
   refreshActors(personId);
@@ -116,21 +117,21 @@ export async function confirmAliasAction(formData: FormData): Promise<FormState>
   const personId = String(formData.get("person_id") ?? "");
   const kind = String(formData.get("kind") ?? "");
   const value = String(formData.get("value") ?? "").trim();
-  if (!PERSON_ID_RE.test(personId)) return { error: "Некорректный идентификатор персоны" };
-  if (!isAliasKind(kind) || !value) return { error: "Укажите вид и значение алиаса" };
+  if (!PERSON_ID_RE.test(personId)) return { error: tr("Некорректный идентификатор персоны") };
+  if (!isAliasKind(kind) || !value) return { error: tr("Укажите вид и значение алиаса") };
   try {
     await audit(a.session.user, "identity.alias.confirm", personId, `${kind} = ${value}`, { strict: true });
   } catch (err) {
-    return { error: err instanceof Error ? err.message : "журнал действий недоступен" };
+    return { error: err instanceof Error ? err.message : tr("журнал действий недоступен") };
   }
   try {
     const n = await confirmAlias(personId, kind, value);
     if (n === 0) {
-      await audit(a.session.user, "identity.alias.confirm.failed", personId, `${kind} = ${value}: удержанного алиаса нет`);
-      return { error: "Удержанного алиаса с таким значением нет" };
+      await audit(a.session.user, "identity.alias.confirm.failed", personId, tr("{0} = {1}: удержанного алиаса нет", kind, value));
+      return { error: tr("Удержанного алиаса с таким значением нет") };
     }
   } catch (err) {
-    await audit(a.session.user, "identity.alias.confirm.failed", personId, `${kind} = ${value}: ${err instanceof Error ? err.message : "ошибка"}`);
+    await audit(a.session.user, "identity.alias.confirm.failed", personId, `${kind} = ${value}: ${err instanceof Error ? err.message : tr("ошибка")}`);
     return { error: shortError("identity.alias.confirm", err) };
   }
   refreshActors(personId);

@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import type { Metadata } from "next";
 import { CheckCircle2, CircleHelp, XCircle } from "lucide-react";
 import { Empty, Led, PageHeader, Panel, StatTile } from "@/components/console/panel";
@@ -22,7 +23,7 @@ import { TONE_CLASS } from "@/components/console/tone";
 import { requirePageSession } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Политики" };
+export const metadata: Metadata = { title: tr("Политики") };
 
 /** Три состояния вердикта — три цвета и три подписи: «нет данных» не выглядит ни нарушением, ни соответствием. */
 const STATUS_VIEW: Record<VerdictStatus, { color: string; icon: typeof CheckCircle2 }> = {
@@ -32,7 +33,7 @@ const STATUS_VIEW: Record<VerdictStatus, { color: string; icon: typeof CheckCirc
 };
 
 /** Тип объекта проверки — по-человечески; неизвестный тип показывается как есть. */
-const ENTITY_TYPE_LABELS: Record<string, string> = { agent: "агент", group: "группа", user: "пользователь", sca: "проверка SCA", manager: "менеджер" };
+const ENTITY_TYPE_LABELS: Record<string, string> = { agent: tr("агент"), group: tr("группа"), user: tr("пользователь"), sca: tr("проверка SCA"), manager: tr("менеджер") };
 
 /** Сколько нарушений показывать сразу; остальные — под «ещё N». */
 const VIOLATIONS_SHOWN = 3;
@@ -47,7 +48,7 @@ function Violations({ items }: { items: string[] }) {
       {rest.length > 0 && (
         <li>
           <details>
-            <summary className="cursor-pointer text-muted-foreground hover:text-foreground">ещё {fmtNum(rest.length)}</summary>
+            <summary className="cursor-pointer text-muted-foreground hover:text-foreground">{tr("ещё ")}{fmtNum(rest.length)}</summary>
             <ul className="mt-1 space-y-1">{rest.map((v, i) => <li key={i}>{v}</li>)}</ul>
           </details>
         </li>
@@ -81,7 +82,7 @@ export default async function PoliciesPage({ searchParams }: PageProps<"/wazuh/p
   if (!r.ok) {
     return (
       <>
-        <PageHeader title="Политики" />
+        <PageHeader title={tr("Политики")} />
         <StorageUnavailable reason={r.error} />
       </>
     );
@@ -93,48 +94,48 @@ export default async function PoliciesPage({ searchParams }: PageProps<"/wazuh/p
 
   return (
     <>
-      <PageHeader title="Политики" subtitle="Автоматические проверки агентов и групп Wazuh на соответствие правилам безопасности.">
+      <PageHeader title={tr("Политики")} subtitle={tr("Автоматические проверки агентов и групп Wazuh на соответствие правилам безопасности.")}>
         {evaluatedAt && (
           <span className="flex items-center gap-2 text-[13px] text-muted-foreground" title={formatAgo(evaluatedAt, now)}>
             <Led color={summary.failed > 0 ? "var(--status-err)" : summary.unknown > 0 ? "var(--status-warn)" : "var(--status-ok)"} />
-            {summary.failed > 0 ? "есть нарушения" : summary.unknown > 0 ? "часть не проверена" : "всё соблюдено"} · оценка от <span className="font-mono">{formatTs(evaluatedAt)}</span>
+            {summary.failed > 0 ? tr("есть нарушения") : summary.unknown > 0 ? tr("часть не проверена") : tr("всё соблюдено")}{tr(" · оценка от ")}<span className="font-mono">{formatTs(evaluatedAt)}</span>
           </span>
         )}
       </PageHeader>
 
       <div className="grid grid-cols-2 gap-6 md:grid-cols-4">
-        <StatTile label="Проверок" value={fmtNum(summary.total)} />
+        <StatTile label={tr("Проверок")} value={fmtNum(summary.total)} />
         <StatTile
-          label="Нарушений"
+          label={tr("Нарушений")}
           value={fmtNum(summary.failed)}
           led={summary.total === 0 ? undefined : summary.failed > 0 ? "var(--status-err)" : "var(--status-ok)"}
         />
         <StatTile
-          label="Неизвестно"
+          label={tr("Неизвестно")}
           value={fmtNum(summary.unknown)}
           led={summary.total === 0 ? undefined : summary.unknown > 0 ? "var(--status-warn)" : "var(--status-ok)"}
-          note={summary.unknown > 0 ? "проверка не выполнена — причина в таблице" : undefined}
+          note={summary.unknown > 0 ? tr("проверка не выполнена — причина в таблице") : undefined}
         />
         <StatTile
-          label="Соответствие"
+          label={tr("Соответствие")}
           value={compliance === null ? "—" : fmtNum(compliance)}
           unit={compliance === null ? undefined : "%"}
-          sub="среди выполненных проверок"
+          sub={tr("среди выполненных проверок")}
         />
       </div>
 
-      <Panel label="Результаты проверок" meta={summary.total > 0 ? `${fmtNum(summary.total)} · нарушения сверху` : undefined}>
+      <Panel label={tr("Результаты проверок")} meta={summary.total > 0 ? tr("{0} · нарушения сверху", fmtNum(summary.total)) : undefined}>
         {summary.total === 0 ? (
-          <Empty title="Результатов проверок пока нет" hint="Они появятся после первой оценки — обычно через несколько минут после подключения менеджера Wazuh." />
+          <Empty title={tr("Результатов проверок пока нет")} hint={tr("Они появятся после первой оценки — обычно через несколько минут после подключения менеджера Wazuh.")} />
         ) : (
           <div className="c-well overflow-x-auto p-2">
             <Table>
               <TableHeader>
                 <TableRow className="border-border/60">
-                  <TableHead className="c-label">Статус</TableHead>
-                  <TableHead className="c-label">Объект</TableHead>
-                  <TableHead className="c-label">Политика</TableHead>
-                  <TableHead className="c-label">Нарушения / причина</TableHead>
+                  <TableHead className="c-label">{tr("Статус")}</TableHead>
+                  <TableHead className="c-label">{tr("Объект")}</TableHead>
+                  <TableHead className="c-label">{tr("Политика")}</TableHead>
+                  <TableHead className="c-label">{tr("Нарушения / причина")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>

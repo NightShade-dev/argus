@@ -8,6 +8,7 @@
 //   <поле>_min / <поле>_max — число или значение порядковой шкалы (level_min=high);
 //   <поле>_from / <поле>_to — второй интервал по своей дате (seen_from на «Источниках»).
 // Мусор не роняет страницу: невалидное значение молча отбрасывается.
+import { tr } from "../i18n";
 import { RANGES, type RangeKey } from "./ranges";
 
 export type SearchParamsLike = Record<string, string | string[] | undefined> | URLSearchParams;
@@ -250,7 +251,7 @@ const dtLabel = (s: string) => s.replace("T", " ");
 
 /** Подпись окна: «24 часа» или «2026-10-01 00:00 — сейчас UTC». */
 export function timeLabel(t: TimeFilter): string | null {
-  if (t.from) return `${dtLabel(t.from)} — ${t.to ? dtLabel(t.to) : "сейчас"} UTC`;
+  if (t.from) return `${dtLabel(t.from)} — ${t.to ? dtLabel(t.to) : tr("сейчас")} UTC`;
   if (t.range) return RANGES[t.range].label;
   return null;
 }
@@ -274,7 +275,7 @@ export function ordinalChip(key: string, label: string, r: OrdinalRange, names: 
   return v ? { key, label, value: v } : null;
 }
 
-export function timeChip(t: TimeFilter, label = "период", onlyExact = false): FilterChip | null {
+export function timeChip(t: TimeFilter, label = tr("период"), onlyExact = false): FilterChip | null {
   if (onlyExact && !isExactTime(t)) return null;
   const v = timeLabel(t);
   return v ? { key: "time", label, value: v } : null;

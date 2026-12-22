@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Search as SearchIcon } from "lucide-react";
@@ -66,14 +67,14 @@ export function SearchForm(p: SearchFormProps) {
 
   const dt = "h-9 min-w-0 rounded-lg border border-[var(--border-strong)] bg-background px-2 font-mono text-[12px] text-foreground [color-scheme:dark]";
   return (
-    <form method="get" action="/search" onSubmit={submit} className="flex flex-col gap-3" role="search" aria-label="Поиск" aria-busy={pending}>
+    <form method="get" action="/search" onSubmit={submit} className="flex flex-col gap-3" role="search" aria-label={tr("Поиск")} aria-busy={pending}>
       <input type="hidden" name="index" value={p.index} />
       {!from && !to && <input type="hidden" name="range" value={p.range} />}
       {p.showMuted && <input type="hidden" name="muted" value="1" />}
       {min !== ANY && <input type="hidden" name="level_min" value={min} />}
       {max !== ANY && <input type="hidden" name="level_max" value={max} />}
       <div className="flex flex-wrap gap-2">
-        <Label htmlFor="search-q" className="sr-only">Строка запроса</Label>
+        <Label htmlFor="search-q" className="sr-only">{tr("Строка запроса")}</Label>
         <div className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-[var(--border-strong)] bg-background pr-1.5 pl-3 focus-within:border-[color-mix(in_oklab,var(--ring)_60%,transparent)] sm:min-w-[24rem]">
           <Input
             id="search-q"
@@ -91,23 +92,23 @@ export function SearchForm(p: SearchFormProps) {
         </div>
         <Button type="submit" size="lg" className="h-10 px-4">
           {pending ? <span className="ascii-spin" aria-hidden /> : <SearchIcon strokeWidth={1.5} aria-hidden />}
-          Искать
+          {tr("Искать")}
         </Button>
       </div>
       <div className="flex flex-wrap items-end gap-3">
         <fieldset className="flex min-w-0 flex-col gap-1.5">
-          <legend className="c-label mb-1.5">Точный интервал, UTC</legend>
+          <legend className="c-label mb-1.5">{tr("Точный интервал, UTC")}</legend>
           <div className="flex items-center gap-1.5">
-            <input id="search-from" name="from" type="datetime-local" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="Точный интервал: начало" className={dt} />
+            <input id="search-from" name="from" type="datetime-local" value={from} onChange={(e) => setFrom(e.target.value)} aria-label={tr("Точный интервал: начало")} className={dt} />
             <span className="text-[var(--text-tertiary)]" aria-hidden>—</span>
-            <input id="search-to" name="to" type="datetime-local" value={to} onChange={(e) => setTo(e.target.value)} aria-label="Точный интервал: конец" className={dt} />
+            <input id="search-to" name="to" type="datetime-local" value={to} onChange={(e) => setTo(e.target.value)} aria-label={tr("Точный интервал: конец")} className={dt} />
           </div>
         </fieldset>
         <fieldset className="flex min-w-0 flex-col gap-1.5">
           <legend className="c-label mb-1.5">{p.levelLabel}, 0–{p.levelTop}</legend>
           <div className="flex items-center gap-1.5">
-            <Bound id="search-level-min" label={`${p.levelLabel}: не ниже`} any="не ниже…" prefix="≥" value={min} onChange={setMin} levels={levels} />
-            <Bound id="search-level-max" label={`${p.levelLabel}: не выше`} any="не выше…" prefix="≤" value={max} onChange={setMax} levels={levels} />
+            <Bound id="search-level-min" label={tr("{0}: не ниже", p.levelLabel)} any={tr("не ниже…")} prefix="≥" value={min} onChange={setMin} levels={levels} />
+            <Bound id="search-level-max" label={tr("{0}: не выше", p.levelLabel)} any={tr("не выше…")} prefix="≤" value={max} onChange={setMax} levels={levels} />
           </div>
         </fieldset>
       </div>
@@ -125,7 +126,7 @@ function Bound({ id, label, any, prefix, value, onChange, levels }: { id: string
         </SelectTrigger>
         <SelectContent>
           <SelectGroup>
-            <SelectItem value={ANY}>{any.replace("…", "")} — любой</SelectItem>
+            <SelectItem value={ANY}>{any.replace("…", "")}{tr(" — любой")}</SelectItem>
             {levels.map((l) => <SelectItem key={l} value={l}>{prefix} {l}</SelectItem>)}
           </SelectGroup>
         </SelectContent>

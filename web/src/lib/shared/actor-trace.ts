@@ -1,6 +1,7 @@
 // Трассировка субъекта: события паспорта, свёрнутые в «сессия → откуда → куда →
 // что». ClickHouse отдаёт агрегаты по корзинам времени (TraceRow), здесь из них
 // собирается дерево. Чистые функции — без ClickHouse, проверяются юнит-тестами.
+import { tr } from "../i18n";
 import { appendTerm } from "./search-query";
 import { toDtParam } from "./filters";
 import { ACTOR_KINDS, activeAliases, aliasMatches, tsMs, type ActorIncident, type ActorRange, type Alias, type Section } from "./actors";
@@ -358,25 +359,25 @@ export function attachIncidents(sessions: TraceSession[], incidents: ActorIncide
 /* ===== Подписи и ссылки ===== */
 
 export const TRACE_SECTION_LABELS: Record<Section, string> = {
-  login: "вход", host: "команда", network: "сеть", app: "приложение", change: "изменение", other: "прочее",
+  login: tr("вход"), host: tr("команда"), network: tr("сеть"), app: tr("приложение"), change: tr("изменение"), other: tr("прочее"),
 };
 
 /** Подпись объекта в строке; ключ и ссылка — по полному значению. */
 const OBJECT_LABEL_MAX = 160;
 
 export function spanLabel(s: Pick<TraceSpan, "target" | "target_kind" | "dst_port" | "folded">): string {
-  if (s.folded) return `ещё ${s.folded} адресов`;
+  if (s.folded) return tr("ещё {0} адресов", s.folded);
   if (s.target_kind === "dst") return s.dst_port ? `${s.target}:${s.dst_port}` : s.target || "—";
   const t = s.target || "—";
   return s.target_kind === "object" && t.length > OBJECT_LABEL_MAX ? `${t.slice(0, OBJECT_LABEL_MAX)}…` : t;
 }
 
 export function fmtDuration(ms: number): string {
-  if (ms < 60_000) return `${Math.max(0, Math.round(ms / 1000))} с`;
+  if (ms < 60_000) return tr("{0} с", Math.max(0, Math.round(ms / 1000)));
   const m = Math.round(ms / 60_000);
-  if (m < 60) return `${m} мин`;
+  if (m < 60) return tr("{0} мин", m);
   const h = Math.floor(m / 60);
-  return m % 60 ? `${h} ч ${m % 60} мин` : `${h} ч`;
+  return m % 60 ? tr("{0} ч {1} мин", h, m % 60) : tr("{0} ч", h);
 }
 
 /** Потолок строки поиска журнала (MAX_QUERY_LEN в search.ts, MAX_Q_LEN в journal.ts):

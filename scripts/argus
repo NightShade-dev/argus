@@ -169,7 +169,13 @@ case "${1:-}" in
       esac
     done
     umask 077
-    [ -f .env ] || { cp .env.example .env; echo "init: создан .env из .env.example"; }
+    fresh=0
+    [ -f .env ] || { cp .env.example .env; fresh=1; echo "init: создан .env из .env.example"; }
+    if grep -qE '^ARGUS_QUICKSTART=1' .env; then fresh=1; fi
+    # Язык консоли — по языку системы, только в новой установке: готовую не переключаем.
+    if [ "$fresh" = 1 ] && ! grep -qE '^ARGUS_LANG=' .env; then
+      case "${ARGUS_LANG:-${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}}" in ru*) set_var ARGUS_LANG ru ;; *) set_var ARGUS_LANG en ;; esac
+    fi
     chmod 600 .env
     for k in CLICKHOUSE_PASSWORD CLICKHOUSE_RO_PASSWORD CLICKHOUSE_CONSOLE_PASSWORD \
              CLICKHOUSE_COLLECTOR_PASSWORD CLICKHOUSE_SHIPPER_PASSWORD CLICKHOUSE_POLICYD_PASSWORD \

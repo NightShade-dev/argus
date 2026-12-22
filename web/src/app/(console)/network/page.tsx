@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import Link from "@/components/console/link";
@@ -26,7 +27,7 @@ import { fmtNum, formatTs } from "@/lib/shared/time";
 import { ROLE_RANK } from "@/lib/shared/incidents";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "IP и сервисы" };
+export const metadata: Metadata = { title: tr("IP и сервисы") };
 const link = "text-[var(--ring)] hover:underline underline-offset-4";
 const hint = "text-xs text-muted-foreground";
 
@@ -39,30 +40,30 @@ function Filters({ f, rawIp }: { f: NetworkFilters; rawIp: string }) {
     "aria-describedby": f.errorField === name ? "network-error" : undefined,
   });
   return (
-    <form method="get" action="/network" role="search" aria-label="Фильтры трафика" className="win p-3 sm:p-4">
+    <form method="get" action="/network" role="search" aria-label={tr("Фильтры трафика")} className="win p-3 sm:p-4">
       <input type="hidden" name="range" value={f.range} />
       <FieldGroup className="grid grid-cols-[minmax(0,1fr)_6.5rem] items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_7rem] lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_7rem_auto]">
         <Field className="col-span-full min-w-0 gap-1 sm:col-span-1">
-          <FieldLabel htmlFor="network-ip">IP клиента</FieldLabel>
-          <Input {...field("ip")} maxLength={64} placeholder="IPv4 или IPv6" className="font-mono" />
+          <FieldLabel htmlFor="network-ip">{tr("IP клиента")}</FieldLabel>
+          <Input {...field("ip")} maxLength={64} placeholder={tr("IPv4 или IPv6")} className="font-mono" />
         </Field>
         <Field className="min-w-0 gap-1">
-          <FieldLabel htmlFor="network-service">Сервис</FieldLabel>
-          <Input {...field("service")} maxLength={255} placeholder="Узел из журнала" />
+          <FieldLabel htmlFor="network-service">{tr("Сервис")}</FieldLabel>
+          <Input {...field("service")} maxLength={255} placeholder={tr("Узел из журнала")} />
         </Field>
         <Field className="min-w-0 gap-1">
-          <FieldLabel htmlFor="network-country">Страна сети</FieldLabel>
-          <Input {...field("country")} maxLength={2} placeholder="Код ISO" className="uppercase placeholder:normal-case" />
+          <FieldLabel htmlFor="network-country">{tr("Страна сети")}</FieldLabel>
+          <Input {...field("country")} maxLength={2} placeholder={tr("Код ISO")} className="uppercase placeholder:normal-case" />
         </Field>
         <div className="col-span-full flex flex-wrap items-center gap-2 lg:col-span-1">
           <label className="mr-auto flex min-h-8 cursor-pointer items-center gap-2 pr-1 text-[13px]">
             <input type="checkbox" className="size-4 accent-ring" name="listed" value="1" defaultChecked={f.listed} />
-            Только совпадения
+            {tr("Только совпадения")}
           </label>
-          <Button type="submit"><Search aria-hidden data-icon="inline-start" /><span className="max-[370px]:sr-only">Показать</span></Button>
+          <Button type="submit"><Search aria-hidden data-icon="inline-start" /><span className="max-[370px]:sr-only">{tr("Показать")}</span></Button>
           {(f.ip || f.service || f.country || f.listed || f.error) && (
-            <Button variant="ghost" asChild><Link href={"/network?range=" + f.range} title="Сбросить фильтры">
-              <RotateCcw className="sm:hidden" aria-hidden /><span className="max-sm:sr-only">Сбросить</span>
+            <Button variant="ghost" asChild><Link href={"/network?range=" + f.range} title={tr("Сбросить фильтры")}>
+              <RotateCcw className="sm:hidden" aria-hidden /><span className="max-sm:sr-only">{tr("Сбросить")}</span>
             </Link></Button>
           )}
         </div>
@@ -82,7 +83,7 @@ async function Owner({ id }: { id: string }) {
   return <span className="inline-flex flex-wrap items-baseline gap-x-2">
     <Link prefetch={false} className={link} href={`/actors/${encodeURIComponent(id)}`}>{name ?? id}</Link>
     {name && name !== id && <span translate="no" className="font-mono text-xs text-muted-foreground">{id}</span>}
-    {person.ok && !person.data && <span className={hint}>нет в паспорте</span>}
+    {person.ok && !person.data && <span className={hint}>{tr("нет в паспорте")}</span>}
   </span>;
 }
 
@@ -90,25 +91,25 @@ async function Incidents({ ip }: { ip: string }) {
   const r = await safeQuery(() => ipIncidents(ip));
   const all = `/incidents?ip=${encodeURIComponent(ip)}`;
   return (
-    <Panel id="ip-incidents" label={r.ok ? `Инциденты · ${fmtNum(r.data.total)}` : "Инциденты"}
-      meta="адрес — субъект или узел инцидента" bodyClassName={r.ok && r.data.rows.length ? "p-0" : undefined}
-      actions={r.ok && r.data.total > r.data.rows.length ? <Link prefetch={false} className={link + " text-xs"} href={all}>Все в очереди</Link> : undefined}>
-      {!r.ok ? <StorageUnavailable reason={r.error} /> : !r.data.rows.length ? <p className={hint}>Инцидентов с этим адресом нет.</p> : <>
+    <Panel id="ip-incidents" label={r.ok ? tr("Инциденты · {0}", fmtNum(r.data.total)) : tr("Инциденты")}
+      meta={tr("адрес — субъект или узел инцидента")} bodyClassName={r.ok && r.data.rows.length ? "p-0" : undefined}
+      actions={r.ok && r.data.total > r.data.rows.length ? <Link prefetch={false} className={link + " text-xs"} href={all}>{tr("Все в очереди")}</Link> : undefined}>
+      {!r.ok ? <StorageUnavailable reason={r.error} /> : !r.data.rows.length ? <p className={hint}>{tr("Инцидентов с этим адресом нет.")}</p> : <>
         <ul className="divide-y divide-border/70">
           {r.data.rows.map((i) => <li key={i.incident_id}>
-            <Link prefetch={false} href={`/incidents/${encodeURIComponent(i.incident_id)}`} title={`Правило ${i.rule_id}`}
+            <Link prefetch={false} href={`/incidents/${encodeURIComponent(i.incident_id)}`} title={tr("Правило {0}", i.rule_id)}
               className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm hover:bg-[var(--surface-elevated)]">
               <LevelBadge level={i.level} />
               {isIncidentStatus(i.status) ? <StatusBadge status={i.status} /> : <span className="text-xs">{i.status}</span>}
               <span className="min-w-0 flex-1 truncate">{i.rule_title || i.rule_id}</span>
-              <span className={hint}>{i.role === "actor" ? "субъект" : "узел"}</span>
+              <span className={hint}>{i.role === "actor" ? tr("субъект") : tr("узел")}</span>
               <span className="font-mono text-xs text-muted-foreground">{i.incident_id}</span>
               <span className="text-xs tabular-nums text-muted-foreground">{formatTs(i.created_at, "datetime")}</span>
             </Link>
           </li>)}
         </ul>
         {r.data.total > IP_INCIDENTS_SHOWN && <p className={hint + " px-4 py-2"}>
-          Показаны последние {IP_INCIDENTS_SHOWN} из {fmtNum(r.data.total)} {plural(r.data.total, ["инцидента", "инцидентов", "инцидентов"])}.
+          {tr("Показаны последние ")}{IP_INCIDENTS_SHOWN}{tr(" из ")}{fmtNum(r.data.total)} {plural(r.data.total, [tr("инцидента"), tr("инцидентов"), tr("инцидентов")])}.
         </p>}
       </>}
     </Panel>
@@ -119,9 +120,9 @@ async function Profile({ ip, admin, range }: { ip: string; admin: boolean; range
   const [p, history] = await Promise.all([safeQuery(() => ipProfile(ip)), safeQuery(() => ipComments(ip))]);
   return (
     <div className="grid min-w-0 gap-4 lg:grid-cols-2">
-      <Panel label="Карточка IP" actions={
+      <Panel label={tr("Карточка IP")} actions={
         <Link className={link + " inline-flex items-center gap-1 text-xs"} href={`/actors/by-alias?v=${encodeURIComponent(ip)}&range=${range === "1h" ? "24h" : range}`}>
-          Кому принадлежит <ArrowUpRight aria-hidden className="size-3.5" />
+          {tr("Кому принадлежит ")}<ArrowUpRight aria-hidden className="size-3.5" />
         </Link>
       }>
         <div className="flex min-w-0 flex-col items-start gap-3 [overflow-wrap:anywhere]">
@@ -130,18 +131,18 @@ async function Profile({ ip, admin, range }: { ip: string; admin: boolean; range
             {p.data ? <div className="flex w-full min-w-0 flex-col items-start gap-2">
               <IpMarker mark={p.data} full />
               {(p.data.host || p.data.owner) && <dl className="flex w-full flex-col gap-1.5">
-                {p.data.host && <Fact label="Хост"><Copyable wrap value={p.data.host} label="Хост" /></Fact>}
-                {p.data.owner && <Fact label="Ответственный"><Owner id={p.data.owner} /></Fact>}
+                {p.data.host && <Fact label={tr("Хост")}><Copyable wrap value={p.data.host} label={tr("Хост")} /></Fact>}
+                {p.data.owner && <Fact label={tr("Ответственный||ip")}><Owner id={p.data.owner} /></Fact>}
               </dl>}
               {p.data.note && <p className="whitespace-pre-wrap text-sm">{p.data.note}</p>}
               <p className={hint}><bdi>{p.data.updated_by}</bdi> · {formatTs(p.data.updated_at)}</p>
-            </div> : !admin && <p className={hint}>Пометку может добавить администратор.</p>}
+            </div> : !admin && <p className={hint}>{tr("Пометку может добавить администратор.")}</p>}
             {admin && <IpEditor key={p.data?.revision ?? ip} ip={ip} profile={p.data} />}
           </>}
-          <p className={hint}>Пометку видит команда. Она не меняет репутацию, владельца или правила защиты.</p>
+          <p className={hint}>{tr("Пометку видит команда. Она не меняет репутацию, владельца или правила защиты.")}</p>
         </div>
       </Panel>
-      <Panel label="Комментарии" meta="Аналитики и администраторы">
+      <Panel label={tr("Комментарии")} meta={tr("Аналитики и администраторы")}>
         <IpCommentForm key={ip} ip={ip} />
         {!history.ok ? <StorageUnavailable reason={history.error} /> : history.data.length ? (
           <ol className="mt-3 flex max-h-80 flex-col gap-3 overflow-y-auto [overflow-wrap:anywhere]">
@@ -149,9 +150,9 @@ async function Profile({ ip, admin, range }: { ip: string; admin: boolean; range
               <div className={hint}><bdi>{c.author}</bdi> · {formatTs(c.created_at)}</div>
               <p className="mt-1 whitespace-pre-wrap text-sm"><IpText>{c.body}</IpText></p>
             </li>)}
-            {history.data.length === 50 && <li className={hint}>Показаны последние 50 комментариев.</li>}
+            {history.data.length === 50 && <li className={hint}>{tr("Показаны последние 50 комментариев.")}</li>}
           </ol>
-        ) : <p className={hint + " mt-3"}>Пока нет комментариев.</p>}
+        ) : <p className={hint + " mt-3"}>{tr("Пока нет комментариев.")}</p>}
       </Panel>
       <div className="min-w-0 lg:col-span-2"><Incidents ip={ip} /></div>
     </div>
@@ -166,23 +167,23 @@ async function Recent({ f, term }: { f: NetworkFilters; term: string }) {
     <details className="group/marks win" open={Boolean(term)} key={term}>
       <summary className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl px-4 py-2.5 text-[13px] font-medium hover:bg-muted/50">
         <Tags className="size-4 text-muted-foreground" aria-hidden />
-        Пометки команды
-        <span className={hint}>{result.data.length > 24 ? "последние 24" : result.data.length}</span>
-        <span className="ml-auto hidden text-xs font-normal text-muted-foreground sm:inline">Поиск по карточкам за всё время</span>
+        {tr("Пометки команды")}
+        <span className={hint}>{result.data.length > 24 ? tr("последние 24") : result.data.length}</span>
+        <span className="ml-auto hidden text-xs font-normal text-muted-foreground sm:inline">{tr("Поиск по карточкам за всё время")}</span>
         <ChevronDown className="ml-auto size-4 text-muted-foreground group-open/marks:rotate-180 sm:ml-0" aria-hidden />
       </summary>
       <div className="flex flex-col gap-3 border-t border-border p-3 sm:p-4">
-        <form method="get" action="/network" role="search" aria-label="Поиск по пометкам" className="flex flex-wrap items-center gap-2">
+        <form method="get" action="/network" role="search" aria-label={tr("Поиск по пометкам")} className="flex flex-wrap items-center gap-2">
           <input type="hidden" name="range" value={f.range} />
           {f.country && <input type="hidden" name="country" value={f.country} />}
           {f.service && <input type="hidden" name="service" value={f.service} />}
           {f.listed && <input type="hidden" name="listed" value="1" />}
-          <Input className="min-w-0 max-w-xs flex-[1_1_200px]" aria-label="Поиск по карточкам IP" name="mark" maxLength={100}
-            defaultValue={term} autoComplete="off" placeholder="Имя, метка или часть IP" />
-          <Button type="submit" variant="outline"><Search aria-hidden data-icon="inline-start" />Найти карточку</Button>
-          {term && <Link className={link + " text-xs"} href={networkHref(f)}>Все пометки</Link>}
+          <Input className="min-w-0 max-w-xs flex-[1_1_200px]" aria-label={tr("Поиск по карточкам IP")} name="mark" maxLength={100}
+            defaultValue={term} autoComplete="off" placeholder={tr("Имя, метка или часть IP")} />
+          <Button type="submit" variant="outline"><Search aria-hidden data-icon="inline-start" />{tr("Найти карточку")}</Button>
+          {term && <Link className={link + " text-xs"} href={networkHref(f)}>{tr("Все пометки")}</Link>}
         </form>
-        {!result.data.length && <p className={hint}>Подходящих карточек нет.</p>}
+        {!result.data.length && <p className={hint}>{tr("Подходящих карточек нет.")}</p>}
         <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
           {result.data.slice(0, 24).map((mark) => <Link key={mark.ip} prefetch={false}
             className="flex min-w-0 flex-col items-start gap-1 rounded-md border border-border px-3 py-2 hover:border-ring"
@@ -203,11 +204,11 @@ async function Traffic({ f, readMarks, cacheScope }: { f: NetworkFilters; readMa
   if (!r.ok) return <StorageUnavailable reason={r.error} />;
   const { counts, services, addresses } = r.data;
   if (!Number(counts.total)) return (
-    <Panel label="Запросы">
-      <Empty icon={SearchX} title="Записей прокси и WAF за этот период нет"
-        hint="Измените период или условия поиска."
+    <Panel label={tr("Запросы")}>
+      <Empty icon={SearchX} title={tr("Записей прокси и WAF за этот период нет")}
+        hint={tr("Измените период или условия поиска.")}
         action={(f.ip || f.service || f.country || f.listed) && <Button asChild size="sm" variant="outline">
-          <Link href={"/network?range=" + f.range}>Сбросить фильтры</Link>
+          <Link href={"/network?range=" + f.range}>{tr("Сбросить фильтры")}</Link>
         </Button>} />
     </Panel>
   );
@@ -231,14 +232,14 @@ export default async function NetworkPage({ searchParams }: PageProps<"/network"
   const term = typeof params.mark === "string" ? params.mark.trim().slice(0, 100) : "";
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <PageHeader title="IP и сервисы" subtitle={readMarks
-        ? "Трафик прокси и WAF. Введите IP, чтобы открыть карточку даже без событий."
-        : "Трафик прокси и WAF по странам и репутации адресов."} actions={<RangePicker value={f.range} />} />
+      <PageHeader title={tr("IP и сервисы")} subtitle={readMarks
+        ? tr("Трафик прокси и WAF. Введите IP, чтобы открыть карточку даже без событий.")
+        : tr("Трафик прокси и WAF по странам и репутации адресов.")} actions={<RangePicker value={f.range} />} />
       <Filters f={f} rawIp={rawIp} key={f.errorField === "ip" ? rawIp : networkHref(f)} />
       {!f.error && <>
         {readMarks && (f.ip ? <Profile ip={f.ip} admin={session.role === "admin"} range={f.range} /> : <Recent f={f} term={term} />)}
         {/* Карточка и пометки видны сразу; счётчики трафика догружаются своей частью. */}
-        <Suspense fallback={<><StatRowSkeleton /><TableSkeleton label="Сервисы" rows={4} /></>}>
+        <Suspense fallback={<><StatRowSkeleton /><TableSkeleton label={tr("Сервисы")} rows={4} /></>}>
           <Traffic f={f} readMarks={readMarks} cacheScope={`console:${session.role}`} />
         </Suspense>
       </>}

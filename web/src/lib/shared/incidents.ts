@@ -1,11 +1,13 @@
+import { tr } from "../i18n";
+
 export const INCIDENT_STATUSES = {
-  new: "новый",
-  escalated: "эскалация",
-  in_progress: "в работе",
-  waiting_owner: "ждёт владельца",
-  observing: "наблюдение",
-  closed: "закрыт",
-  false_positive: "ложное",
+  new: tr("новый"),
+  escalated: tr("эскалация"),
+  in_progress: tr("в работе"),
+  waiting_owner: tr("ждёт владельца"),
+  observing: tr("наблюдение"),
+  closed: tr("закрыт"),
+  false_positive: tr("ложное"),
 } as const;
 export type IncidentStatus = keyof typeof INCIDENT_STATUSES;
 /** Проверка статуса из формы/URL. Не `in`: он пропускает toString/constructor
@@ -21,7 +23,7 @@ export const EXCEPTION_FIELDS = ["actor.name", "src.ip", "node", "object", "dst.
 
 export type Role = "viewer" | "analyst" | "admin";
 export const ROLE_RANK: Record<Role, number> = { viewer: 0, analyst: 1, admin: 2 };
-export const ROLE_LABELS: Record<Role, string> = { viewer: "наблюдатель", analyst: "аналитик", admin: "администратор" };
+export const ROLE_LABELS: Record<Role, string> = { viewer: tr("наблюдатель"), analyst: tr("аналитик"), admin: tr("администратор") };
 export function isRole(x: unknown): x is Role {
   return x === "viewer" || x === "analyst" || x === "admin";
 }
@@ -37,9 +39,9 @@ export function verdictState(v: VerdictLike): VerdictState {
 
 /** Редакции по пиковому EPS — таблица вместо вложенных тернарников. */
 export const EDITIONS: { max: number; label: string }[] = [
-  { max: 5000, label: "Пилот (до 5 000 EPS)" },
-  { max: 25000, label: "Базовая (до 25 000 EPS)" },
-  { max: 120000, label: "Закрытый контур (до 120 000 EPS)" },
-  { max: Infinity, label: "Своя сборка" },
+  { max: 5000, label: tr("Пилот (до 5 000 EPS)") },
+  { max: 25000, label: tr("Базовая (до 25 000 EPS)") },
+  { max: 120000, label: tr("Закрытый контур (до 120 000 EPS)") },
+  { max: Infinity, label: tr("Своя сборка") },
 ];
 export const editionFor = (eps: number): string => EDITIONS.find((e) => eps <= e.max)!.label;

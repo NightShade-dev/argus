@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import Link from "@/components/console/link";
 import { Empty, PageHeader, Panel } from "@/components/console/panel";
 import { ServiceUnavailable } from "@/components/console/service-unavailable";
@@ -16,7 +17,7 @@ import { listRuleFiles, type WzRuleFile } from "@/lib/wazuh-api";
 import { requirePageSession } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Правила Wazuh" };
+export const metadata = { title: tr("Правила Wazuh") };
 
 export default async function RulesPage() {
   const session = await requirePageSession();
@@ -33,15 +34,15 @@ export default async function RulesPage() {
   return (
     <>
       <PageHeader
-        title="Правила Wazuh"
-        back={{ href: "/wazuh/manage", label: "Управление Wazuh" }}
-        subtitle={<>Собственные правила из каталога <span className="font-mono">etc/rules</span>. Встроенные правила Wazuh здесь не редактируются.</>}
+        title={tr("Правила Wazuh")}
+        back={{ href: "/wazuh/manage", label: tr("Управление Wazuh") }}
+        subtitle={<>{tr("Собственные правила из каталога ")}<span className="font-mono">etc/rules</span>{tr(". Встроенные правила Wazuh здесь не редактируются.")}</>}
       />
 
       {error ? (
-        <ServiceUnavailable service="wazuh" what="список файлов правил" reason={error} />
+        <ServiceUnavailable service="wazuh" what={tr("список файлов правил")} reason={error} />
       ) : (
-        <Panel label={`Файлы правил · ${fmtNum(files.length)}`} meta={isAdmin ? "вступают в силу после перезапуска менеджера" : "только чтение — редактирует администратор"}>
+        <Panel label={tr("Файлы правил · {0}", fmtNum(files.length))} meta={isAdmin ? tr("вступают в силу после перезапуска менеджера") : tr("только чтение — редактирует администратор")}>
           {isAdmin && (
             <div className="mb-6">
               <NewRuleFileForm />
@@ -49,16 +50,16 @@ export default async function RulesPage() {
           )}
           {files.length === 0 ? (
             <Empty
-              title="Собственных файлов правил пока нет"
-              hint={isAdmin ? "Создайте первый, например local_rules_custom.xml." : "Файлы правил создаёт администратор."}
+              title={tr("Собственных файлов правил пока нет")}
+              hint={isAdmin ? tr("Создайте первый, например local_rules_custom.xml.") : tr("Файлы правил создаёт администратор.")}
             />
           ) : (
             <div className="c-well overflow-x-auto p-2">
               <Table>
                 <TableHeader>
                   <TableRow className="border-border/60">
-                    <TableHead className="c-label">Файл</TableHead>
-                    <TableHead className="c-label">Статус</TableHead>
+                    <TableHead className="c-label">{tr("Файл")}</TableHead>
+                    <TableHead className="c-label">{tr("Статус")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -74,9 +75,9 @@ export default async function RulesPage() {
                       </TableCell>
                       <TableCell>
                         {f.status === "enabled" ? (
-                          <StatusBadge label="включён" tone="ok" />
+                          <StatusBadge label={tr("включён")} tone="ok" />
                         ) : f.status === "disabled" ? (
-                          <StatusBadge label="выключен" tone="muted" />
+                          <StatusBadge label={tr("выключен")} tone="muted" />
                         ) : (
                           <span className="text-xs text-muted-foreground">{f.status ?? "—"}</span>
                         )}

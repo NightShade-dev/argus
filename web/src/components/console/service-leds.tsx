@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import Link from "@/components/console/link";
 import { Led } from "@/components/console/panel";
 import { clickhouseState, engineState } from "@/lib/clickhouse";
@@ -10,11 +11,11 @@ import { clickhouseState, engineState } from "@/lib/clickhouse";
 export async function ServiceLeds() {
   const [ch, engine] = await Promise.all([clickhouseState(), engineState()]);
   const items = [
-    { key: "ch", label: "хранилище", short: "БД", down: "хранилище недоступно", state: ch },
-    { key: "engine", label: "движок", short: "движок", down: "движок недоступен", state: engine },
+    { key: "ch", label: tr("хранилище"), short: tr("БД"), down: tr("хранилище недоступно"), state: ch },
+    { key: "engine", label: tr("движок"), short: tr("движок"), down: tr("движок недоступен"), state: engine },
   ];
   return (
-    <ul className="col-span-full row-start-2 flex flex-wrap items-center gap-x-3 gap-y-1" aria-label="Состояние служб">
+    <ul className="col-span-full row-start-2 flex flex-wrap items-center gap-x-3 gap-y-1" aria-label={tr("Состояние служб")}>
       {items.map((it) =>
         it.state.ok ? (
           <li key={it.key} className="flex items-center gap-1.5 text-[12px] text-muted-foreground" title={it.state.detail}>

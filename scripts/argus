@@ -308,7 +308,7 @@ case "${1:-}" in
     done
     [ "$ready" = 1 ] || { docker compose ps; say "quickstart: сервисы не ответили за 3 минуты — docker compose -p argus-demo logs web engine collector caddy" "quickstart: services did not respond within 3 minutes. See docker compose -p argus-demo logs web engine collector caddy" >&2; exit 1; }
     say "→ демо-данные" "→ demo data"
-    for f in august identity; do
+    for f in attack-path identity; do
       answer="$("$ROOT/scripts/argus" replay "fixtures/events/$f.ndjson")" || answer="коллектор не ответил"
       case "$answer" in
         *'"accepted"'*) ;;

@@ -9,7 +9,11 @@ incident until it is closed.
 > The console follows your system language: English, or Russian on Russian systems. Override it with
 > `ARGUS_LANG=en`. The full [manual](docs/manual.md) is in Russian only for now; translations are welcome.
 
-![One-minute demo: quickstart, incident queue, an AI agent investigating](docs/img/demo.gif)
+![Demo: four alerts, System One escalation scores, Claude Code investigating over MCP, the attack path, and the report it wrote](docs/img/demo.gif)
+
+The attack is simulated and ships with the demo below. The alerts, scores, agent queries, and report come from a real run.
+The path diagram is drawn from the agent's report; the console has no such screen yet. The scores need a separately run
+System One model, which `quickstart` does not start.
 
 ## Try it
 
@@ -20,7 +24,7 @@ git clone https://github.com/k1dory/argus && cd argus
 ./scripts/argus quickstart
 ```
 
-The command pulls prebuilt images (or builds them in a few minutes if there are none for this code or CPU), replays recorded attack traffic, and prints the URL and password.
+The command pulls prebuilt images (or builds them in a few minutes if there are none for this code or CPU), replays the simulated attack from the video, and prints the URL and password.
 Incidents show up within a minute.
 
 ## What is different
@@ -51,7 +55,7 @@ claude mcp add --transport http argus http://127.0.0.1:18095/mcp \
   --header "Authorization: Bearer $ARGUS_MCP_HTTP_TOKEN"
 ```
 
-Then ask: “Find the most critical open incident and tell me what to do first.” Any MCP client works.
+Then ask: “Are the open incidents one attack? Trace the path and write a report.” Any MCP client works.
 What the agent reads goes to its model provider. For real data, use a local model or the `triage`
 profile, which redacts and pseudonymizes personal data.
 

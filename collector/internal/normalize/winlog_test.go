@@ -3,6 +3,8 @@ package normalize
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/devitex-soft/argus/collector/internal/model"
 )
 
 // Один и тот же запуск процесса в четырёх форматах доставки даёт одно событие схемы.
@@ -42,6 +44,39 @@ func TestFromWinlogLogonAndNames(t *testing.T) {
 	for _, bad := range []string{`{"message":"x"}`, `{"event_id":"x","channel":"Security"}`, `{"event_id":1}`, `[]`, `null`, `"s"`} {
 		if _, ok := (&Normalizer{}).FromWinlog(json.RawMessage(bad)); ok {
 			t.Errorf("принято как событие Windows: %s", bad)
+		}
+	}
+}
+
+func TestFromWinlogUnnamedDataAddressesAndPII(t *testing.T) {
+	n := &Normalizer{PIIFields: []string{"Owner"}}
+	get := func(s string) model.Event {
+		e, ok := n.FromWinlog(json.RawMessage(s))
+		if !ok {
+			t.Fatalf("не разобрано: %s", s)
+		}
+		return e
+	}
+	for _, s := range []string{
+		`{"winlog":{"event_id":"1","channel":"Application","event_data":{"param1":"a","param2":"b"}}}`,
+		`{"Event":{"System":{"EventID":1,"Channel":"Application"},"EventData":{"Data":{"#text":["a","b"]}}}}`,
+		`{"event_id":1,"channel":"Application","event_data":{},"string_inserts":["a","b"]}`,
+	} {
+		if got := get(s).Attrs["Data"]; got != "a b" {
+			t.Errorf("Data = %q: %s", got, s)
+		}
+	}
+	e := get(`{"EventID":3,"Channel":"Microsoft-Windows-Sysmon/Operational","SourceIp":"::ffff:10.1.1.1","DestinationIp":"-","EventTime":"2026-12-20 03:01:00 +0300"}`)
+	if e.SrcIP != "10.1.1.1" || e.DstIP != "" || e.TS != "2026-12-20 00:01:00.000" {
+		t.Errorf("адреса и время: %q %q %q", e.SrcIP, e.DstIP, e.TS)
+	}
+	for _, s := range []string{
+		`{"EventID":4625,"Channel":"Security","TargetUserName":"ivan@corp.example"}`,
+		`{"EventID":4104,"Channel":"Microsoft-Windows-PowerShell/Operational","ScriptBlockText":"mail ivan@corp.example"}`,
+		`{"EventID":9,"Channel":"Application","Owner":"ivan@corp.example"}`,
+	} {
+		if get(s).PII != 1 {
+			t.Errorf("ПДн не отмечены: %s", s)
 		}
 	}
 }

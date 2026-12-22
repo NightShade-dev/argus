@@ -36,6 +36,9 @@ func TestSigmaCorpus(t *testing.T) {
 				t.Errorf("отвергнуто %s: %v", re.File, re.Err)
 			}
 			for _, r := range rs {
+				if !r.Sigma {
+					t.Errorf("%s: принято за правило ARGUS", r.File)
+				}
 				byID[r.ID] = r
 			}
 		}

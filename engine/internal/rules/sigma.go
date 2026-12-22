@@ -1,9 +1,11 @@
 package rules
 
 import (
+	"bytes"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"net/netip"
 	"path"
 	"regexp"
@@ -40,6 +42,9 @@ func isSigma(tree map[string]any) bool {
 	if _, ok := tree["correlation"]; ok {
 		return true
 	}
+	if a, _ := tree["action"].(string); a == "global" || a == "reset" || a == "repeat" { // сборник Sigma 1.x
+		return true
+	}
 	if _, ok := tree["logsource"].(map[string]any); !ok {
 		return false
 	}
@@ -54,7 +59,69 @@ func isSigma(tree map[string]any) bool {
 			return false
 		}
 	}
+	for _, block := range det {
+		if argusFields(block) {
+			return false
+		}
+	}
 	return true
+}
+
+// argusFields — в блоке есть поля схемы ARGUS (src.ip, attrs.x, outcome): правило
+// написано для ARGUS, а logsource в нём — пояснение.
+func argusFields(block any) bool {
+	switch x := block.(type) {
+	case []any:
+		for _, item := range x {
+			if argusFields(item) {
+				return true
+			}
+		}
+	case map[string]any:
+		for k := range x {
+			name, _, _ := strings.Cut(k, "|")
+			if name == "outcome" || strings.Contains(name, ".") && Getter(name) != nil {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// looksSigma — формат файла. Карту с повтором ключа yaml не разбирает, поэтому такой
+// файл узнаётся по дереву узлов: ошибка в правиле Sigma — отказ одного этого файла.
+func looksSigma(raw []byte) bool {
+	var tree map[string]any
+	if yaml.Unmarshal(raw, &tree) == nil {
+		return isSigma(tree)
+	}
+	var doc yaml.Node
+	if yaml.Unmarshal(raw, &doc) != nil || len(doc.Content) == 0 {
+		return false
+	}
+	tree, _ = nodeTree(doc.Content[0], 0).(map[string]any)
+	return isSigma(tree)
+}
+
+func nodeTree(n *yaml.Node, depth int) any {
+	if depth > 4 {
+		return nil
+	}
+	switch n.Kind {
+	case yaml.MappingNode:
+		m := make(map[string]any, len(n.Content)/2)
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			m[n.Content[i].Value] = nodeTree(n.Content[i+1], depth+1)
+		}
+		return m
+	case yaml.SequenceNode:
+		l := make([]any, 0, len(n.Content))
+		for _, c := range n.Content {
+			l = append(l, nodeTree(c, depth+1))
+		}
+		return l
+	}
+	return n.Value
 }
 
 type sigmaDoc struct {
@@ -73,8 +140,23 @@ type sigmaDoc struct {
 
 func loadSigma(raw []byte) (*Rule, error) {
 	var d sigmaDoc
-	if err := yaml.Unmarshal(raw, &d); err != nil {
-		return nil, err
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	if err := dec.Decode(&d); err != nil {
+		return nil, &SigmaError{err}
+	}
+	// Второй документ — correlation или вариант правила: без него первый значил бы другое.
+	for {
+		var next yaml.Node
+		err := dec.Decode(&next)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, &SigmaError{err}
+		}
+		if len(next.Content) > 0 && next.Content[0].Tag != "!!null" {
+			return nil, &SigmaError{errors.New("несколько документов в одном файле не поддержаны")}
+		}
 	}
 	r, err := compileSigma(&d)
 	if err != nil {
@@ -102,7 +184,6 @@ func compileSigma(d *sigmaDoc) (*Rule, error) {
 	if category == "" && product == "" && service == "" {
 		return nil, errors.New("пустой logsource: правило проверялось бы на всех событиях")
 	}
-	web := webCategory(category)
 	named := map[string]sigmaMatcher{}
 	var cond string
 	for name, v := range d.Detection {
@@ -130,8 +211,11 @@ func compileSigma(d *sigmaDoc) (*Rule, error) {
 	r := &Rule{Title: d.Title, ID: d.ID, Level: level, Tags: d.Tags, Sigma: true}
 	r.Detection.Condition = cond
 	r.Detection.GroupBy = "node"
-	if web {
+	switch category {
+	case "webserver":
 		r.Detection.GroupBy = "http.client_ip, node"
+	case "proxy": // Squid: http.client_ip есть только у HTTP-событий
+		r.Detection.GroupBy = "src.ip, node"
 	}
 	r.Analyst.Profile = "on-prem-strict" // как у поставляемых: события хоста не уходят в облако
 	r.sigma = &sigmaRule{key: category + "\x00" + product + "\x00" + service, source: sigmaSource(category, product, service), match: match}
@@ -191,8 +275,6 @@ var winChannels = map[string][]string{
 	"certificateservicesclient-lifecycle-system": {"microsoft-windows-certificateservicesclient-lifecycle-system/operational"},
 	"microsoft-servicebus-client":                {"microsoft-servicebus-client/operational", "microsoft-servicebus-client/admin"},
 }
-
-func webCategory(c string) bool { return c == "webserver" || c == "proxy" }
 
 // sigmaSource — событие относится к logsource правила. Источник может назвать себя
 // сам (attrs.category / attrs.service с именами Sigma), остальное выводится: журнал и
@@ -310,11 +392,41 @@ var sigmaAlias = map[string][]string{
 	"cs-referer":      {"attrs.referer"},
 	"sc-status":       {"attrs.status"},
 	"cs-host":         {"attrs.host"},
-	"c-uri":           {"object"},
-	"cs-uri":          {"object"},
-	"cs-uri-query":    {"object"}, // в правилах webserver это путь вместе со строкой запроса
+	"action":          {"action"},
+	"c-uri":           {sigmaURIField},
+	"cs-uri":          {sigmaURIField},
+	"cs-uri-query":    {sigmaURIField}, // в правилах webserver это путь вместе со строкой запроса
 	"cs-uri-stem":     {"http.path"},
 	"eventSource":     {"attrs.eventSource"},
+}
+
+const sigmaURIField = "sigma.uri"
+
+// sigmaURI — путь со строкой запроса. object у HTTP-событий — «узел/путь» или
+// «МЕТОД /путь», правила же сравнивают адрес с начала; у Squid адрес остаётся целым.
+func sigmaURI(e *model.Event) string {
+	if !httpAction(e.Action) {
+		return e.Object
+	}
+	target := strings.TrimSpace(e.Object)
+	if method, rest, ok := strings.Cut(target, " "); ok && !strings.Contains(method, "/") {
+		target = strings.TrimSpace(rest)
+	}
+	if strings.HasPrefix(target, "/") {
+		return target
+	}
+	host := target
+	if end := strings.IndexAny(host, "?#"); end >= 0 {
+		host = host[:end]
+	}
+	start := 0
+	if i := strings.Index(host, "://"); i >= 0 {
+		start = i + 3
+	}
+	if i := strings.IndexByte(host[start:], '/'); i >= 0 {
+		return target[start+i:]
+	}
+	return target
 }
 
 type fieldGetter func(*model.Event) (string, bool)
@@ -370,13 +482,10 @@ func (v *sigmaVal) dashed() string {
 
 func (e *sigmaView) texts() []string {
 	if e.text == nil {
-		if e.e.Raw != "" {
-			e.text = []string{strings.ToLower(e.e.Raw)}
-		} else {
-			e.text = append(make([]string, 0, len(e.e.Attrs)+1), strings.ToLower(e.e.Object))
-			for _, a := range e.e.Attrs {
-				e.text = append(e.text, strings.ToLower(a))
-			}
+		// Не Raw: живой движок его не читает, replay дал бы другой ответ.
+		e.text = append(make([]string, 0, len(e.e.Attrs)+1), strings.ToLower(e.e.Object))
+		for _, a := range e.e.Attrs {
+			e.text = append(e.text, strings.ToLower(a))
 		}
 	}
 	return e.text
@@ -457,6 +566,9 @@ func newSigmaField(name string) (*sigmaField, error) {
 	gets := make([]func(*model.Event) string, 0, len(alias))
 	for _, a := range alias {
 		g := Getter(a)
+		if a == sigmaURIField {
+			g = sigmaURI
+		}
 		if g == nil {
 			return nil, fmt.Errorf("неизвестное поле %q", a)
 		}
@@ -558,10 +670,19 @@ func sigmaMap(m map[string]any) (sigmaMatcher, error) {
 	return allOf(ms), nil
 }
 
+// sigmaScalar — значение текстом; дата без кавычек или карта сравнивалась бы не с тем.
+func sigmaScalar(v any) (string, error) {
+	switch v.(type) {
+	case string, bool, int, int64, uint64, float64:
+		return fmt.Sprint(v), nil
+	}
+	return "", fmt.Errorf("значение типа %T не поддержано — возьмите его в кавычки", v)
+}
+
 func keyword(v any) (sigmaMatcher, error) {
-	s, ok := v.(string)
-	if !ok {
-		s = fmt.Sprint(v)
+	s, err := sigmaScalar(v)
+	if err != nil {
+		return nil, err
 	}
 	f := patternMatcher("contains", strings.ToLower(s))
 	return func(e *sigmaView) bool {
@@ -604,6 +725,12 @@ func sigmaItem(key string, v any) (sigmaMatcher, error) {
 	}
 	if op != "re" && (has["i"] || has["m"] || has["s"]) {
 		return nil, errors.New("i, m, s — только после re")
+	}
+	switch op {
+	case "re", "cidr", "lt", "lte", "gt", "gte", "exists", "fieldref":
+		if len(encode) > 0 || has["cased"] || has["windash"] {
+			return nil, fmt.Errorf("%s с cased, windash или кодированием не поддержан", op)
+		}
 	}
 	if name == "" { // '|all': [слова] — ключевые слова, все сразу
 		if op != "" || len(encode) > 0 || !has["all"] {
@@ -657,7 +784,10 @@ func sigmaTest(get *sigmaField, op string, has map[string]bool, encode []string,
 	if _, nested := val.(map[string]any); nested {
 		return nil, errors.New("вложенная карта вместо значения")
 	}
-	s := fmt.Sprint(val)
+	s, err := sigmaScalar(val)
+	if err != nil {
+		return nil, err
+	}
 	switch op {
 	case "exists":
 		want, ok := val.(bool)

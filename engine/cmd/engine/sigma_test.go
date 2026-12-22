@@ -34,9 +34,10 @@ func TestSigmaUserRules(t *testing.T) {
 	}
 	write(shipped, "a.yml", "title: a\nid: a-1\nlevel: low\ndetection:\n  selection:\n    action: x\n")
 	write(user, "ok.yml", sigmaWhoami)
+	write(user, "tags.yml", sigmaWhoami+"tags: attack.t1033\n")
 	write(user, "bad.yml", "title: b\nid: b-1\nlogsource:\n  product: windows\ndetection:\n  s:\n    X|re: '(?!a)'\n  condition: s\n")
 	rs, rejected, err := ruleSet{shipped: shipped, user: user}.load()
-	if err != nil || len(rs) != 2 || len(rejected) != 1 || rejected[0].Reason != rules.ReasonSigma || rejectKey(rejected[0]) != "user/bad.yml" {
+	if err != nil || len(rs) != 2 || len(rejected) != 2 || rejected[0].Reason != rules.ReasonSigma || rejected[1].Reason != rules.ReasonSigma || rejectKey(rejected[0]) != "user/bad.yml" {
 		t.Fatalf("набор: %d правил, отказы %v, %v", len(rs), rejected, err)
 	}
 	ev := func(image string) *model.Event {

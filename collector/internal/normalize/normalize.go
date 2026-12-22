@@ -433,7 +433,7 @@ func pickTime(vals ...any) (time.Time, string) {
 			if len(x) > 64 {
 				continue
 			}
-			for _, layout := range []string{time.RFC3339Nano, "Jan 02 2006 15:04:05", "2006-01-02 15:04:05", "Jan 02 2006 15:04:05 MST"} {
+			for _, layout := range []string{time.RFC3339Nano, "Jan 02 2006 15:04:05", "2006-01-02 15:04:05", "2006-01-02 15:04:05 -0700", "Jan 02 2006 15:04:05 MST"} {
 				if t, err := time.Parse(layout, x); err == nil {
 					return t, x
 				}

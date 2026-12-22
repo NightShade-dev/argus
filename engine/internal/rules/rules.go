@@ -681,8 +681,7 @@ func LoadFile(path string) (*Rule, error) {
 	if err != nil {
 		return nil, err
 	}
-	var tree map[string]any
-	if yaml.Unmarshal(raw, &tree) == nil && isSigma(tree) { // ошибку разбора вернёт checkFields
+	if looksSigma(raw) { // ошибку разбора правила ARGUS вернёт checkFields
 		r, err := loadSigma(raw)
 		if err != nil {
 			return nil, err

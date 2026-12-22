@@ -133,7 +133,7 @@ sigma_install() {
   echo "$version $set" >"$tmp/sigma/.argus-sigma"
   chmod -R u=rwX,go=rX "$tmp/sigma"   # движок в контейнере работает не от владельца
   if [ -e "$root/sigma" ]; then mv "$root/sigma" "$tmp/old"; fi
-  mv "$tmp/sigma" "$root/sigma"
+  mv "$tmp/sigma" "$root/sigma" || { [ ! -e "$tmp/old" ] || mv "$tmp/old" "$root/sigma"; echo "rules sigma: набор не заменён" >&2; exit 1; }
   echo "rules sigma: $version, набор $set — $n правил в $root/sigma; движок подхватит их сам"
 }
 

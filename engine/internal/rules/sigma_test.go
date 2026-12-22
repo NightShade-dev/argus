@@ -116,6 +116,14 @@ func TestSigmaRejectsWhatItCannotRun(t *testing.T) {
 		"незакрытая скобка": sigmaYAML("product: windows", ok+"    condition: (s\n"),
 		"пустой condition":  sigmaYAML("product: windows", ok),
 		"пустой logsource":  sigmaYAML("definition: x", ok+"    condition: s\n"),
+		"второй документ":   sigmaYAML("product: windows", ok+"    condition: s\n") + "---\ntitle: c\ncorrelation:\n    type: event_count\n",
+		"tags строкой":      sigmaYAML("product: windows", ok+"    condition: s\n") + "tags: attack.t1033\n",
+		"повтор ключа":      sigmaYAML("product: windows", "    s:\n        X: 1\n        X: 2\n    condition: s\n"),
+		"action: global":    "action: global\ntitle: g\nid: g-1\n---\nlogsource:\n    product: windows\n",
+		"base64|re":         sigmaYAML("product: windows", "    s:\n        X|base64|re: 'foo'\n    condition: s\n"),
+		"fieldref|cased":    sigmaYAML("product: windows", "    s:\n        X|fieldref|cased: Y\n    condition: s\n"),
+		"дата без кавычек":  sigmaYAML("product: windows", "    s:\n        X: 2026-01-02\n    condition: s\n"),
+		"ключ-число":        sigmaYAML("product: windows", "    s:\n        1: a\n    condition: s\n"),
 		"correlation":       "title: c\nid: c-1\ncorrelation:\n    type: event_count\n",
 	} {
 		p := filepath.Join(t.TempDir(), "r.yml")
@@ -134,5 +142,42 @@ func TestLogsourceWithThresholdIsArgusRule(t *testing.T) {
 	r := load(t, "title: t\nid: a-1\nlevel: low\nlogsource:\n    product: windows\ndetection:\n    selection:\n        action: x\n    threshold:\n        count: 2\n        window: 1m\n    condition: selection and threshold\n")
 	if r.Sigma || !r.UsesThreshold() {
 		t.Fatalf("%+v", r)
+	}
+}
+
+// Поля схемы ARGUS в selection — правило ARGUS, logsource в нём пояснение.
+func TestLogsourceWithArgusFieldsIsArgusRule(t *testing.T) {
+	r := load(t, sigmaYAML("product: linux", "    selection:\n        action: auth.login\n        outcome: failure\n    condition: selection\n"))
+	if r.Sigma || !r.Match(&model.Event{Action: "auth.login", Outcome: "failure"}) {
+		t.Fatalf("правило ARGUS перестало срабатывать: %+v", r)
+	}
+}
+
+// Адрес сравнивается с начала пути, как в SigmaHQ, у всех видов HTTP-событий.
+func TestSigmaWebURI(t *testing.T) {
+	r := load(t, sigmaYAML("category: webserver", "    s:\n        cs-uri-query: '/ui/upload?x=1'\n    condition: s\n"))
+	for _, e := range []*model.Event{
+		{Action: "proxy.access", Object: "vc.example/ui/upload?x=1"},
+		{Action: "http.attack", Object: "POST /ui/upload?x=1"},
+		{Action: "http.request", Object: "https://vc.example/ui/upload?x=1"},
+	} {
+		if !r.Match(e) {
+			t.Errorf("нет совпадения: %s", e.Object)
+		}
+	}
+}
+
+// Два клиента одного Squid — два инцидента.
+func TestSigmaProxyGroupsByClient(t *testing.T) {
+	r := load(t, sigmaYAML("category: proxy", "    s:\n        c-uri|contains: 'evil'\n    condition: s\n"))
+	key := func(ip string) string {
+		e := &model.Event{Action: "session.allow", SourceClass: "ngfw", Product: "squid", Node: "px", Object: "http://evil.example/a", SrcIP: ip}
+		if !r.Match(e) {
+			t.Fatal("правило не сработало")
+		}
+		return Getter(r.GroupBy())(e)
+	}
+	if a, b := key("10.0.0.5"), key("10.0.0.6"); a == b || !strings.Contains(a, "10.0.0.5") {
+		t.Fatalf("ключи: %q и %q", a, b)
 	}
 }

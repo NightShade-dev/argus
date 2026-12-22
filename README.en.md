@@ -12,19 +12,19 @@ incident until it is closed.
 
 ## Try it
 
-You need Docker with Compose, 8 GB of RAM, and ports 8443, 8089, 5514 and 2055 free.
+You need Docker with Compose, 8 GB of RAM, and python3. The command tells you if a port it needs is taken.
 
 ```sh
 git clone https://github.com/k1dory/argus && cd argus
 ./scripts/argus quickstart
 ```
 
-The command pulls prebuilt images, replays recorded attack traffic, and prints the URL and password.
+The command pulls prebuilt images (or builds them in a few minutes if there are none for this code or CPU), replays recorded attack traffic, and prints the URL and password.
 Incidents show up within a minute.
 
 ## What is different
 
-- **3,300+ Sigma rules, no conversion.** Run `./scripts/argus rules sigma` and the
+- **3,300+ Sigma rules, no conversion.** Run `./scripts/argus rules sigma all` and the
   [SigmaHQ](https://github.com/SigmaHQ/sigma) set is live. All 197 attack recordings that ship with
   SigmaHQ trigger the rule they were recorded for.
 - **One language for security and operations.** "20 failed SSH logins in 30 minutes" and "disk above

@@ -131,11 +131,11 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: общий тег версии и latest
+      - name: общий тег версии
         id: manifest
         run: |
           image="$PREFIX/$SERVICE"
-          docker buildx imagetools create -t "$image:$VERSION" -t "$image:latest" "$image:$VERSION-amd64" "$image:$VERSION-arm64"
+          docker buildx imagetools create -t "$image:$VERSION" "$image:$VERSION-amd64" "$image:$VERSION-arm64"
           digest="$(docker buildx imagetools inspect "$image:$VERSION" --format '{{json .Manifest}}' | jq -er .digest)"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
       # Подпись по digest общего манифеста (если задан ключ) и вложенных образов (--recursive).
@@ -149,6 +149,11 @@ jobs:
         run: |
           if [ -z "$COSIGN_PRIVATE_KEY" ]; then echo "COSIGN_PRIVATE_KEY не задан — образ не подписан"; exit 0; fi
           cosign sign --yes --recursive --key env://COSIGN_PRIVATE_KEY "$PREFIX/$SERVICE@$DIGEST"
+      # latest — последним: неподписанный образ под ним не появляется.
+      - name: latest
+        env:
+          DIGEST: ${{ steps.manifest.outputs.digest }}
+        run: docker buildx imagetools create -t "$PREFIX/$SERVICE:latest" "$PREFIX/$SERVICE@$DIGEST"
 
   mcp-binaries:
     runs-on: ubuntu-latest

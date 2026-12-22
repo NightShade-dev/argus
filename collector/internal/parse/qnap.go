@@ -8,7 +8,7 @@ import (
 )
 
 /* ===== QNAP QTS / QuTS hero (QuLog Center → «Отправить серверу Syslog») =====
-   <30>Oct 31 00:42:55 QNAP-2 qulogd[16075]: conn log: Users: erp_read, Source IP: 192.168.0.254,
+   <30>Oct 31 00:42:55 QNAP-2 qulogd[16075]: conn log: Users: ftp_reader, Source IP: 192.168.0.254,
    Computer name: localhost, Connection type: FTP, Accessed resources: erp/2026/a.jpg, Action: Read
    <30>Oct 31 00:43:18 QNAP-2 qulogd[16075]: event log: Users: admin, Source IP: 192.168.0.108,
    Computer name: ---, Application: Users, Category: General, Content: [Users] Created user "bkp".

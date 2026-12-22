@@ -3,6 +3,7 @@ package normalize
 import (
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"strconv"
 	"strings"
 
@@ -75,6 +76,9 @@ func (n *Normalizer) FromWinlog(raw json.RawMessage) (model.Event, bool) {
 		ts = str(doc, "timestamp")
 		winFields(a, obj(doc, "user_data"))
 		winFields(a, obj(doc, "event_data"))
+		if l, ok := doc["string_inserts"].([]any); ok && len(obj(doc, "event_data")) == 0 {
+			winFields(a, map[string]any{"Data": l})
+		}
 	default:
 		id, channel, computer = str(doc, "EventID"), str(doc, "Channel"), str(doc, "Computer", "Hostname")
 		provider, ts = str(doc, "ProviderName", "SourceName"), str(doc, "TimeCreated", "EventTime")
@@ -84,6 +88,15 @@ func (n *Normalizer) FromWinlog(raw json.RawMessage) (model.Event, bool) {
 		return model.Event{}, false
 	}
 	a["EventID"], a["Channel"] = id, channel
+	if a["Data"] == "" { // безымянные поля: у Winlogbeat — param1…, правила ищут их в Data
+		var parts []string
+		for i := 1; a["param"+strconv.Itoa(i)] != ""; i++ {
+			parts = append(parts, a["param"+strconv.Itoa(i)])
+		}
+		if len(parts) > 0 {
+			a["Data"] = strings.Join(parts, "\n")
+		}
+	}
 	if provider != "" {
 		a["Provider_Name"] = provider
 	}
@@ -117,8 +130,8 @@ func (n *Normalizer) FromWinlog(raw json.RawMessage) (model.Event, bool) {
 	} else {
 		e.ActorName = pick("User", "SourceUser", "SubjectUserName")
 	}
-	e.SrcIP, e.SrcPort = pick("SourceIp", "IpAddress"), port(pick("SourcePort", "IpPort"))
-	e.DstIP, e.DstPort = a["DestinationIp"], port(a["DestinationPort"])
+	e.SrcIP, e.SrcPort = winAddr(pick("SourceIp", "IpAddress")), port(pick("SourcePort", "IpPort"))
+	e.DstIP, e.DstPort = winAddr(a["DestinationIp"]), port(a["DestinationPort"])
 	e.Proto = a["Protocol"]
 	e.Object = pick("CommandLine", "ProcessCommandLine", "TargetFilename", "TargetObject", "QueryName", "ImageLoaded", "Image", "NewProcessName", "SourceImage")
 	if e.Action == "process.access" { // процесс-цель — в attrs.name, как у EDR (правило lsass-access)
@@ -126,11 +139,20 @@ func (n *Normalizer) FromWinlog(raw json.RawMessage) (model.Event, bool) {
 	}
 	t, rawTS := pickTime(ts)
 	e.SetTS(t, rawTS)
-	if HasPII(e.Object) {
+	if HasPII(e.Object) || HasPII(e.ActorName) || HasPII(a["TargetUserName"]) || HasPII(a["ScriptBlockText"]) || n.detectPII(a) {
 		e.PII = 1
 	}
 	e.Ensure()
 	return e, true
+}
+
+// winAddr — адрес или пусто: Windows пишет «-», «LOCAL» и IPv4 в виде ::ffff:10.0.0.1.
+func winAddr(s string) string {
+	ip, err := netip.ParseAddr(s)
+	if err != nil {
+		return ""
+	}
+	return ip.Unmap().WithZone("").String()
 }
 
 // winFields — скалярные поля в attrs; вложенные (UserData) раскрываются. Пробелы в
@@ -140,7 +162,9 @@ func winFields(a map[string]string, m map[string]any) {
 		switch x := v.(type) {
 		case nil:
 		case map[string]any:
-			if k != "#attributes" {
+			if t, ok := x["#text"]; ok { // <Data Name="…">текст</Data>
+				winFields(a, map[string]any{k: t})
+			} else if k != "#attributes" {
 				winFields(a, x)
 			}
 		case []any:

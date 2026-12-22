@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"strings"
@@ -173,6 +174,9 @@ func (h *HTTPHandlers) Mux() http.Handler {
 		if len(events) == 0 && len(objs) > 0 {
 			http.Error(w, "winlog: ни одной записи с EventID и Channel", http.StatusBadRequest)
 			return
+		}
+		if n := len(objs) - len(events); n > 0 {
+			slog.Warn("winlog: записи без EventID и Channel пропущены", "skipped", n, "accepted", len(events))
 		}
 		h.acceptEvents(w, r, events)
 	}))

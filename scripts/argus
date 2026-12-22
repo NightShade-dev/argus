@@ -240,7 +240,7 @@ case "${1:-}" in
     fi
     if [ -z "$(docker ps -q --filter label=com.docker.compose.project=argus-demo)" ]; then
       busy=""
-      for port in 8443 8089 8088 8090 5514 6514 3001 6060; do
+      for port in 8443 8445 8089 8088 8090 5514 6514 3001 6060; do
         if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then busy="$busy $port"; fi
       done
       [ -z "$busy" ] || { echo "quickstart: заняты порты:$busy — освободите их (возможно, ARGUS уже запущен)" >&2; exit 1; }
@@ -257,7 +257,7 @@ case "${1:-}" in
     # Код новее выпуска — образы выпуска ему не соответствуют.
     newer=0
     if git rev-parse -q --verify "v$APP_VERSION^{commit}" >/dev/null 2>&1 &&
-      ! git diff --quiet "v$APP_VERSION" -- caddy collector engine web clickhouse docker-compose.yml; then newer=1; fi
+      ! git diff --quiet "v$APP_VERSION" -- caddy collector engine web rules clickhouse docker-compose.yml; then newer=1; fi
     echo "→ образы $APP_VERSION"
     # Нет образа под эту версию или архитектуру — up соберёт его из исходников.
     if [ "$newer" = 1 ]; then docker compose pull --quiet clickhouse || true

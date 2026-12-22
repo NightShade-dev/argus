@@ -229,6 +229,8 @@ jobs:
       # Все образы стека, и сторонние: до 2026-12-22 trivy видел только шесть своих, а
       # готовый Caddy на входе нёс 105 HIGH/CRITICAL.
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0
       - name: trivy, HIGH/CRITICAL без исключений (блокирующий)
         run: APP_VERSION=ci ./scripts/trivy-images.sh
       - name: mcp без compose — как в release.yml (именованный контекст triage)

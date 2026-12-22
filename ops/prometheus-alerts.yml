@@ -9,14 +9,14 @@ groups:
         labels: { severity: critical }
         annotations:
           summary: "Движок ARGUS не завершал цикл 5 минут"
-          runbook: "README — «Эксплуатация»: лог движка (docker compose logs engine), ClickHouse доступен?"
+          runbook: "docs/manual.md — «Эксплуатация»: лог движка (docker compose logs engine), ClickHouse доступен?"
       - alert: ArgusCollectorDrops
         expr: increase(argus_collector_events_dropped_total[5m]) > 0
         for: 5m
         labels: { severity: warning }
         annotations:
           summary: "Коллектор отбрасывает события (очередь полна или ClickHouse не принимает)"
-          runbook: "README — «Эксплуатация»: SINK_PENDING_ROWS/SINK_SPOOL_BYTES, место на диске ClickHouse, argus.ingest_rejects"
+          runbook: "docs/manual.md — «Эксплуатация»: SINK_PENDING_ROWS/SINK_SPOOL_BYTES, место на диске ClickHouse, argus.ingest_rejects"
       - alert: ArgusCollectorSpoolFilling
         expr: argus_collector_spool_capacity_bytes > 0 and argus_collector_spool_bytes / argus_collector_spool_capacity_bytes > 0.8
         for: 5m
@@ -28,7 +28,7 @@ groups:
         labels: { severity: warning }
         annotations:
           summary: "Вебхук {{ $labels.target }} не доставлен: инцидент не дошёл до внешнего приёмника"
-          runbook: "README — «Исходящие вебхуки»; лог движка, webhook:"
+          runbook: "docs/manual.md — «Исходящие вебхуки»; лог движка, webhook:"
       - alert: ArgusIncidentStateWriteFailed
         expr: increase(argus_engine_incident_state_write_errors_total[5m]) > 0
         labels: { severity: critical }
@@ -40,7 +40,7 @@ groups:
         labels: { severity: warning }
         annotations:
           summary: "На диске ClickHouse меньше 15 % места (правило a41c-ops-062 заведёт инцидент при занятости ≥ 90 %)"
-          runbook: "README: «Хранилище: отдельный диск»"
+          runbook: "docs/manual.md: «Хранилище: отдельный диск»"
       - alert: ArgusSourceSilent
         expr: argus_collector_source_last_seen_seconds > 900
         for: 15m

@@ -52,7 +52,7 @@ ansible-playbook -i inventory.yml deploy/ansible/argus.yml -l argus1
 
 После прогона: пароль `admin` — `docker compose --project-directory /opt/argus exec web cat
 /data/admin-password.txt`; первая проверка — `./scripts/api-smoke.sh` на хосте; источники — раздел
-«Коллекторы и правила» в корневом README.
+«Коллекторы и правила» в `docs/manual.md`.
 
 ## Правила движка
 

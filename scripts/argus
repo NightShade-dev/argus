@@ -2,6 +2,7 @@
 # argus — обёртка над стеком, как на лендинге:
 #   argus init [--analyst PROFILE] [--with-wazuh|--without-wazuh] [--no-up]
 #                                              → .env (600) со всеми секретами + make up
+#   argus quickstart                           → демо одной командой: готовые образы, данные, пароль
 #   argus rules test [--replay FILE [--decisions|--summary]] → тесты правил / replay
 #   argus rules list
 #   argus rules sigma [core|core+|core++|all]  → правила SigmaHQ в rules.d/sigma (обновить — та же команда)
@@ -14,7 +15,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-usage() { sed -n '2,12p' "$0"; exit 2; }
+usage() { sed -n '2,13p' "$0"; exit 2; }
 
 # set_var KEY VALUE — заменить первую строку KEY= или #KEY= в .env, иначе дописать.
 # Значение — без спецсимволов awk (0/1, имена профилей через запятую).
@@ -59,13 +60,31 @@ profiles_without() {
   printf '%s' "$out"
 }
 
+# user_rules_dir — каталог пользовательских правил: окружение, .env, ./rules.d.
+user_rules_dir() {
+  local dir="${ARGUS_USER_RULES_DIR:-}"
+  if [ -z "$dir" ] && [ -f .env ]; then dir="$(grep -E '^ARGUS_USER_RULES_DIR=' .env | head -1 | cut -d= -f2- | sed 's/[[:space:]]*#.*$//' || true)"; fi
+  dir="${dir:-./rules.d}"
+  printf '%s' "${dir%/}"
+}
+
 engine() {
+  # Прогон своей записи (--replay) — вместе со своими правилами; тесты репозитория — без них.
+  local user="" arg
+  if [ "${1:-} ${2:-}" = "rules test" ]; then
+    for arg in "$@"; do
+      if [ "$arg" = --replay ]; then user="$(user_rules_dir)"; fi
+    done
+    if [ -n "$user" ] && [ -d "$user" ]; then user="$(cd "$user" && pwd)"; else user=""; fi
+  fi
   if command -v go >/dev/null 2>&1; then
+    if [ -n "$user" ]; then export RULES_USER_DIR="$user"; fi
     (cd engine && RULES_DIR="$ROOT/rules" ARGUS_SHIPPED_DIR="${ARGUS_SHIPPED_DIR:-$ROOT}" go run ./cmd/engine "$@")
   else
     if [ "${1:-} ${2:-}" = "rules test" ]; then
       # тесты правил — по checkout (правила и фикстуры этой рабочей копии)
-      docker compose run --rm -T -e RULES_DIR=/rules -e RULES_USER_DIR= -e ARGUS_SHIPPED_DIR=/ -v "$ROOT/rules:/rules:ro" -v "$ROOT/fixtures:/fixtures:ro" engine "$@"
+      docker compose run --rm -T -e RULES_DIR=/rules -e RULES_USER_DIR="${user:+/user-rules}" -e ARGUS_SHIPPED_DIR=/ \
+        ${user:+-v "$user:/user-rules:ro"} -v "$ROOT/rules:/rules:ro" -v "$ROOT/fixtures:/fixtures:ro" engine "$@"
     else
       # rules list и прочее — тот же набор, что у работающего движка: образ + RULES_USER_DIR
       docker compose run --rm engine "$@"
@@ -112,9 +131,7 @@ sigma_install() {
   esac
   if [ -n "${SIGMA_VERSION:-}" ]; then sha="${SIGMA_SHA256:?SIGMA_SHA256 — контрольная сумма архива выпуска $version}"; fi
   command -v unzip >/dev/null || { echo "rules sigma: нужен unzip" >&2; exit 1; }
-  root="${ARGUS_USER_RULES_DIR:-}"
-  if [ -z "$root" ] && [ -f .env ]; then root="$(grep -E '^ARGUS_USER_RULES_DIR=' .env | head -1 | cut -d= -f2- | sed 's/[[:space:]]*#.*$//' || true)"; fi
-  root="${root:-./rules.d}"; root="${root%/}"
+  root="$(user_rules_dir)"
   [ -d "$root" ] || { echo "rules sigma: нет каталога $root" >&2; exit 1; }
   if [ -e "$root/sigma" ] && [ ! -f "$root/sigma/.argus-sigma" ]; then
     echo "rules sigma: $root/sigma создан не этой командой — переименуйте его" >&2; exit 1
@@ -200,8 +217,93 @@ case "${1:-}" in
       echo "init: модуль Wazuh выключен (ARGUS_INTEGRATION_WAZUH=0, WAZUH_* не требуются); включить позже — ./scripts/argus init --with-wazuh --no-up"
     fi
     chmod 600 .env
-    echo "init: .env готов (права 600). Пароль admin консоли после старта: docker compose exec web cat /data/admin-password.txt"
+    echo "init: .env готов (права 600). Пароль admin появится после первого открытия страницы входа: docker compose exec web cat /data/admin-password.txt"
     if [ "$up" = 1 ]; then make up; fi
+    ;;
+  quickstart)
+    # Только для демо: боевую установку записанный трафик засорил бы.
+    if [ -f .env ] && ! grep -qE '^ARGUS_QUICKSTART=1' .env; then
+      echo "quickstart: .env уже настроен — это не демо. Запуск: make up или make deploy" >&2; exit 1
+    fi
+    for c in docker curl openssl python3; do
+      command -v "$c" >/dev/null || { echo "quickstart: нужен $c" >&2; exit 1; }
+    done
+    docker info >/dev/null 2>&1 || { echo "quickstart: Docker не запущен или недоступен" >&2; exit 1; }
+    case "${DOCKER_HOST:-$(docker context inspect --format '{{.Endpoints.docker.Host}}')}" in
+      ssh://*|tcp://*) echo "quickstart: Docker на другой машине — запустите команду там" >&2; exit 1 ;;
+    esac
+    # Свой проект compose: рабочая установка из каталога argus — это проект argus, и без
+    # отдельного имени демо пересоздало бы её контейнеры на её же томах.
+    export COMPOSE_PROJECT_NAME=argus-demo
+    if [ ! -f .env ] && [ -n "$(docker volume ls -q --filter label=com.docker.compose.project=argus-demo)" ]; then
+      echo "quickstart: остались данные прежнего демо, пароли к ним потеряны. Удалить: docker compose -p argus-demo down -v" >&2; exit 1
+    fi
+    if [ -z "$(docker ps -q --filter label=com.docker.compose.project=argus-demo)" ]; then
+      busy=""
+      for port in 8443 8445 8089 8088 8090 5514 6514 3001 6060; do
+        if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then busy="$busy $port"; fi
+      done
+      [ -z "$busy" ] || { echo "quickstart: заняты порты:$busy — освободите их (возможно, ARGUS уже запущен)" >&2; exit 1; }
+    fi
+    # Отметка — до секретов: прерванный первый запуск можно повторить.
+    if [ ! -f .env ]; then (umask 077; cp .env.example .env); fi
+    set_var ARGUS_QUICKSTART 1
+    set_var COMPOSE_PROJECT_NAME argus-demo
+    "$ROOT/scripts/argus" init --no-up --without-wazuh >/dev/null
+    set_var CONSOLE_HOST localhost
+    grep -qE '^ARGUS_IMAGE_PREFIX=.' .env || set_var ARGUS_IMAGE_PREFIX ghcr.io/k1dory/argus
+    chmod 600 .env
+    APP_VERSION="$(cat VERSION)"; export APP_VERSION
+    # Код новее выпуска — образы выпуска ему не соответствуют.
+    newer=0
+    if git rev-parse -q --verify "v$APP_VERSION^{commit}" >/dev/null 2>&1 &&
+      ! git diff --quiet "v$APP_VERSION" -- caddy collector engine web rules clickhouse docker-compose.yml; then newer=1; fi
+    echo "→ образы $APP_VERSION"
+    # Нет образа под эту версию или архитектуру — up соберёт его из исходников.
+    if [ "$newer" = 1 ]; then docker compose pull --quiet clickhouse || true
+    else docker compose pull --quiet --ignore-pull-failures || true; fi
+    # Образ чужой архитектуры Docker скачивает молча, но под эмуляцией движок падает
+    # (Apple Silicon; релизы по 1.0.0-rc45 — только amd64): такие собираются здесь.
+    arch="$(docker version --format '{{.Server.Arch}}')"
+    build=()
+    for svc in $(docker compose config --services); do
+      img="$(docker compose config --images "$svc" | grep "/$svc:" || true)"
+      [ -n "$img" ] || continue
+      have="$(docker image inspect --format '{{.Architecture}}' "$img" 2>/dev/null || true)"
+      if [ "$svc" != clickhouse ] && { [ "$newer" = 1 ] || [ "$have" != "$arch" ]; }; then build+=("$svc"); fi
+    done
+    if [ "${#build[@]}" -gt 0 ]; then
+      echo "→ нет готовых образов этого кода под $arch: ${build[*]} — собираю из исходников, это несколько минут"
+      docker compose build --quiet "${build[@]}"
+    fi
+    docker compose up -d
+    echo "→ жду консоль и движок"
+    ready=0
+    for _ in $(seq 1 90); do
+      # Консоль открывается и без движка, но инцидентов тогда не будет.
+      if curl -kfsS --max-time 3 https://localhost:8443/api/version >/dev/null 2>&1 &&
+        curl -fsS --max-time 3 http://localhost:8090/healthz >/dev/null 2>&1 &&
+        curl -fsS --max-time 3 http://localhost:8088/healthz >/dev/null 2>&1; then ready=1; break; fi
+      sleep 2
+    done
+    [ "$ready" = 1 ] || { docker compose ps; echo "quickstart: сервисы не ответили за 3 минуты — docker compose -p argus-demo logs web engine collector caddy" >&2; exit 1; }
+    echo "→ демо-данные"
+    for f in august identity; do
+      answer="$("$ROOT/scripts/argus" replay "fixtures/events/$f.ndjson")" || answer="коллектор не ответил"
+      case "$answer" in
+        *'"accepted"'*) ;;
+        *) echo "quickstart: события $f не приняты: $answer" >&2; exit 1 ;;
+      esac
+    done
+    # Учётку admin консоль создаёт при первом обращении к странице входа.
+    pass=""; i=0
+    while [ -z "$pass" ] && [ "$i" -lt 15 ]; do
+      curl -ksSo /dev/null --max-time 10 https://localhost:8443/login 2>/dev/null || true
+      pass="$(docker compose exec -T web cat /data/admin-password.txt 2>/dev/null || true)"
+      [ -n "$pass" ] || sleep 1
+      i=$((i + 1))
+    done
+    printf '\nГотово: https://localhost:8443 (сертификат самоподписанный)\n  логин:  admin\n  пароль: %s\nИнциденты появятся в течение минуты. Удалить всё: docker compose -p argus-demo down -v && rm .env\n' "${pass:-тот, что вы задали}"
     ;;
   rules)
     shift

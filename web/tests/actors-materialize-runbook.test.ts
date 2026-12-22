@@ -8,7 +8,7 @@ import path from "node:path";
 import { ch, liveSkip as skip } from "./_ch-live";
 
 function runbookQueries() {
-  const readme = readFileSync(path.resolve(__dirname, "../../README.md"), "utf8");
+  const readme = readFileSync(path.resolve(__dirname, "../../docs/manual.md"), "utf8");
   const section = readme.split(/^## /m).find((part) => part.startsWith("Паспорт сотрудника\n"));
   assert.ok(section, "в README есть раздел «Паспорт сотрудника»");
   // Извлекается SQL внутри --query, включая многострочные команды.

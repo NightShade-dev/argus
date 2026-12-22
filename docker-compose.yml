@@ -591,7 +591,7 @@ services:
   # MCP-сервер для агентов (Claude Code, Cursor): поиск, инциденты, источники.
   # Профиль mcp: HTTP — `docker compose --profile mcp up -d mcp` (127.0.0.1:18095).
   # stdio через compose не работает: `compose run` наследует command → тот же HTTP;
-  # для stdio (Claude Code, Cursor) — локальный бинарник `make mcp` → bin/argus-mcp, см. README.
+  # для stdio (Claude Code, Cursor) — локальный бинарник `make mcp` → bin/argus-mcp, см. docs/manual.md.
   mcp:
     image: ${ARGUS_IMAGE_PREFIX:-argus}/mcp:${APP_VERSION:-dev}
     build:

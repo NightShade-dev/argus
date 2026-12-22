@@ -3,6 +3,7 @@
 // пользователя argus_ro: readonly=1 и лимиты заданы в его профиле, — оператор
 // пишет любой SELECT, но ничего кроме SELECT выполнить не может.
 import { tr } from "./i18n";
+import { localizeDashboard } from "./i18n/dashboards";
 import "server-only";
 import { promises as fs } from "fs";
 import path from "path";
@@ -414,7 +415,7 @@ async function doSeed(): Promise<void> {
       const full = path.join(DASHBOARDS_DIR, f);
       const stat = await fs.stat(full);
       if (stat.size > SPEC_LIMITS.maxJsonBytes) throw new Error(tr("файл больше {0} байт", SPEC_LIMITS.maxJsonBytes));
-      const spec = normalizeSpec(JSON.parse(await fs.readFile(full, "utf8")));
+      const spec = normalizeSpec(localizeDashboard(JSON.parse(await fs.readFile(full, "utf8"))));
       const ex = byId.get(spec.id);
       const fileTime = stat.mtime.getTime();
       const rowTime = ex ? new Date(ex.updated_max.replace(" ", "T") + "Z").getTime() : 0;

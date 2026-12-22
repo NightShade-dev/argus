@@ -39,7 +39,7 @@ const KIND_LABEL: Record<string, string> = { take: tr("взял в работу"
 // В карточке сводка уже показана рядом с цепочкой. Сравниваем всю строку:
 // старая оценка модели может относиться к другому окну событий.
 function evidenceForCard(item: string, incident: WikiIncident, profile: string) {
-  if (item.startsWith("Репутация IP · ") && incident.enrichment?.includes(item)) {
+  if (/^(?:Репутация IP|IP reputation) · /.test(item) && incident.enrichment?.includes(item)) {
     return tr("Репутация IP приведена в разделе «Контекст из внешних систем»");
   }
   if (profile === "laya") {

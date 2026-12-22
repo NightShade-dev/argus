@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/devitex-soft/argus/engine/internal/i18n"
 	"github.com/devitex-soft/argus/engine/internal/registry"
 	"log/slog"
 	"os"
@@ -712,7 +713,7 @@ func (e *engine) pollEvents(ctx context.Context, cursor store.Cursor, handle fun
 		confirmed, reactions := e.saveCycle(ctx, nil, nil, nil, map[string]bool{}, now)
 		e.dispatchConfirmed(ctx, confirmed, reactions, now)
 		if e.incidentBacklogFull() {
-			return cursor, fmt.Errorf("приостановлен опрос: %d инцидентов ждут записи в ClickHouse", len(e.pendingWrites))
+			return cursor, fmt.Errorf(i18n.T("приостановлен опрос: %d инцидентов ждут записи в ClickHouse"), len(e.pendingWrites))
 		}
 	}
 	for page := 0; page < pollMaxPages; page++ {
@@ -765,14 +766,14 @@ func (e *engine) cycle(ctx context.Context, rs []*rules.Rule, buffer []*model.Ev
 	engineClosed := map[string]bool{}
 	toWrite = append(toWrite, updated...)
 	for _, c := range closers {
-		note := "закрыт автоматикой: событие " + c.Event.Action + " по " + c.Key
+		note := i18n.T("закрыт автоматикой: событие ") + c.Event.Action + i18n.T(" по ") + c.Key
 		var closed []*incidents.Incident
 		if len(c.Rule.CloseMatch) > 0 {
 			// Ротация/отзыв того же секрета в том же проекте позже последней
 			// утечки; закрывает только отзыв доказанно того же токена, иначе —
 			// эскалация с пометкой «нужна проверка».
 			var review []*incidents.Incident
-			closed, review = e.reg.CloseMatched(c.Rule.ID, c.Event, c.Rule, note+" ("+strings.Join(c.Rule.CloseMatch, ", ")+" совпали)", now)
+			closed, review = e.reg.CloseMatched(c.Rule.ID, c.Event, c.Rule, note+" ("+strings.Join(c.Rule.CloseMatch, ", ")+i18n.T(" совпали)"), now)
 			for _, inc := range review {
 				engineClosed[inc.IncidentID] = true // статус движка: Reconcile не откатит escalated на new
 				toWrite = append(toWrite, inc)
@@ -891,9 +892,9 @@ func wazuhPlaceholderPassword(w *respond.WazuhAR, envURL, envPass string) string
 	placeholder := func(p string) bool { return strings.HasPrefix(strings.TrimSpace(p), "change-me") }
 	switch {
 	case strings.TrimSpace(envURL) != "" && placeholder(envPass):
-		return "WAZUH_API_PASSWORD — заглушка change-me при заданном WAZUH_API_URL: впишите пароль API менеджера Wazuh в .env (или ARGUS_DEV=1 для стенда)"
+		return i18n.T("WAZUH_API_PASSWORD — заглушка change-me при заданном WAZUH_API_URL: впишите пароль API менеджера Wazuh в .env (или ARGUS_DEV=1 для стенда)")
 	case w != nil && strings.TrimSpace(w.APIURL) != "" && placeholder(w.Password):
-		return "respond.wazuh_active_response.password — заглушка change-me при заданном api_url: впишите пароль API менеджера Wazuh (или ARGUS_DEV=1 для стенда)"
+		return i18n.T("respond.wazuh_active_response.password — заглушка change-me при заданном api_url: впишите пароль API менеджера Wazuh (или ARGUS_DEV=1 для стенда)")
 	}
 	return ""
 }
@@ -950,7 +951,7 @@ func (e *engine) flushDigests(ctx context.Context) {
 			e.sendTelegram(ctx, msg)
 		}
 		if e.mail != nil {
-			e.sendMail(ctx, "[ARGUS] шторм инцидентов", msg)
+			e.sendMail(ctx, i18n.T("[ARGUS] шторм инцидентов"), msg)
 		}
 	}
 }

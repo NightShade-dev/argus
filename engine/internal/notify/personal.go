@@ -2,6 +2,7 @@ package notify
 
 import (
 	"fmt"
+	"github.com/devitex-soft/argus/engine/internal/i18n"
 	"sort"
 	"strings"
 	"sync"
@@ -207,10 +208,10 @@ func (b *personalBox) message(rcpt, consoleURL string) PersonalMessage {
 		it := b.items[b.order[0]]
 		subject = fmt.Sprintf("[ARGUS] %s: %s", it.id, strings.Join(it.what, ", "))
 	} else {
-		subject = fmt.Sprintf("[ARGUS] изменения по %d инцидентам, где вы ответственный", total)
+		subject = fmt.Sprintf(i18n.T("[ARGUS] изменения по %d инцидентам, где вы ответственный"), total)
 	}
 	var sb strings.Builder
-	sb.WriteString("Изменения по инцидентам, где вы ответственный (или были им до изменения).\n")
+	sb.WriteString(i18n.T("Изменения по инцидентам, где вы ответственный (или были им до изменения).\n"))
 	for i, id := range b.order {
 		if i == personalShown {
 			break
@@ -223,14 +224,14 @@ func (b *personalBox) message(rcpt, consoleURL string) PersonalMessage {
 		}
 		sb.WriteString("\n  " + strings.Join(it.what, "; "))
 		if it.events > 0 {
-			fmt.Fprintf(&sb, "; событий всего: %d", it.events)
+			fmt.Fprintf(&sb, i18n.T("; событий всего: %d"), it.events)
 		}
 		sb.WriteString("\n")
 		if it.status != "" {
-			sb.WriteString("  статус: " + StatusText(it.status))
+			sb.WriteString(i18n.T("  статус: ") + StatusText(it.status))
 		}
 		if len(it.by) > 0 {
-			sb.WriteString(" · изменил: " + strings.Join(it.by, ", "))
+			sb.WriteString(i18n.T(" · изменил: ") + strings.Join(it.by, ", "))
 		}
 		sb.WriteString("\n")
 		if consoleURL != "" {
@@ -238,15 +239,15 @@ func (b *personalBox) message(rcpt, consoleURL string) PersonalMessage {
 		}
 	}
 	if rest := total - min(len(b.order), personalShown); rest > 0 {
-		fmt.Fprintf(&sb, "\nи ещё %d — откройте очередь «Мои» в консоли.\n", rest)
+		fmt.Fprintf(&sb, i18n.T("\nи ещё %d — откройте очередь «Мои» в консоли.\n"), rest)
 	}
 	return PersonalMessage{Recipient: rcpt, Subject: subject, Body: sb.String(), box: b}
 }
 
 var statusText = map[string]string{
-	"new": "новый", "in_progress": "в работе", "waiting_owner": "ждёт ответственного",
-	"escalated": "эскалирован", "observing": "наблюдение", "closed": "закрыт",
-	"false_positive": "ложное срабатывание",
+	"new": i18n.T("новый"), "in_progress": i18n.T("в работе"), "waiting_owner": i18n.T("ждёт ответственного"),
+	"escalated": i18n.T("эскалирован"), "observing": i18n.T("наблюдение"), "closed": i18n.T("закрыт"),
+	"false_positive": i18n.T("ложное срабатывание"),
 }
 
 // StatusText — подпись статуса для письма; неизвестный код — как есть.

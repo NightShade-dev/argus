@@ -43,6 +43,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/devitex-soft/argus/engine/internal/i18n"
 	"hash/fnv"
 	"io"
 	"net"
@@ -247,16 +248,16 @@ func New(cfg Config) *Responder {
 		switch {
 		case strings.TrimSpace(w.APIURL) == "":
 			r.cfg.WazuhAR = nil
-			r.cfgErrors = append(r.cfgErrors, "wazuh_active_response: api_url пуст — исполнитель выключен")
+			r.cfgErrors = append(r.cfgErrors, i18n.T("wazuh_active_response: api_url пуст — исполнитель выключен"))
 		case w.Agents == "":
 			r.cfg.WazuhAR = nil
-			r.cfgErrors = append(r.cfgErrors, "wazuh_active_response: agents не задан (список id через запятую) — исполнитель выключен; all — все агенты, только осознанно")
+			r.cfgErrors = append(r.cfgErrors, i18n.T("wazuh_active_response: agents не задан (список id через запятую) — исполнитель выключен; all — все агенты, только осознанно"))
 		default:
 			if strings.EqualFold(w.Agents, "all") {
-				r.cfgErrors = append(r.cfgErrors, "wazuh_active_response: agents: all — команда уйдёт на все агенты, включая узлы без iptables; укажите список id")
+				r.cfgErrors = append(r.cfgErrors, i18n.T("wazuh_active_response: agents: all — команда уйдёт на все агенты, включая узлы без iptables; укажите список id"))
 			}
 			if w.Timeout <= 0 && w.UnblockCommand == "" {
-				r.cfgErrors = append(r.cfgErrors, "wazuh_active_response: не заданы timeout (значение <timeout> из ossec.conf) и unblock_command — снятие по TTL не подтверждается")
+				r.cfgErrors = append(r.cfgErrors, i18n.T("wazuh_active_response: не заданы timeout (значение <timeout> из ossec.conf) и unblock_command — снятие по TTL не подтверждается"))
 			}
 		}
 	}
@@ -264,7 +265,7 @@ func New(cfg Config) *Responder {
 	noUnblock := false
 	for _, h := range r.cfg.HTTP {
 		if strings.TrimSpace(h.URL) == "" {
-			r.cfgErrors = append(r.cfgErrors, "http "+orDefault(h.Name, "?")+": url пуст — исполнитель выключен")
+			r.cfgErrors = append(r.cfgErrors, "http "+orDefault(h.Name, "?")+i18n.T(": url пуст — исполнитель выключен"))
 			continue
 		}
 		if h.Unblock != nil && strings.TrimSpace(h.Unblock.URL) == "" {
@@ -276,11 +277,11 @@ func New(cfg Config) *Responder {
 		if strings.TrimSpace(h.Expect) != "" {
 			re, err := regexp.Compile(h.Expect)
 			if err != nil {
-				r.cfgErrors = append(r.cfgErrors, "http "+h.Name+": expect не разбирается как регулярное выражение — исполнитель выключен: "+err.Error())
+				r.cfgErrors = append(r.cfgErrors, "http "+h.Name+i18n.T(": expect не разбирается как регулярное выражение — исполнитель выключен: ")+err.Error())
 				continue
 			}
 			if !strings.HasPrefix(h.Expect, "^") && !strings.HasSuffix(h.Expect, "$") {
-				r.cfgErrors = append(r.cfgErrors, "http "+h.Name+": expect без якорей ^/$ — подстрока совпадёт и с {\"success\": false}")
+				r.cfgErrors = append(r.cfgErrors, "http "+h.Name+i18n.T(": expect без якорей ^/$ — подстрока совпадёт и с {\"success\": false}"))
 			}
 			h.expectRe = re
 		}
@@ -298,10 +299,10 @@ func New(cfg Config) *Responder {
 	if r.mode == ModeIPS {
 		switch {
 		case badAllow || badNever:
-			r.cfgErrors = append(r.cfgErrors, "режим ips заменён на simulate: allowlist/never_block не разбирается")
+			r.cfgErrors = append(r.cfgErrors, i18n.T("режим ips заменён на simulate: allowlist/never_block не разбирается"))
 			r.mode = ModeSimulate
 		case noUnblock:
-			r.cfgErrors = append(r.cfgErrors, "режим ips заменён на simulate: у HTTP-исполнителя нет unblock — блок нельзя было бы снять по TTL")
+			r.cfgErrors = append(r.cfgErrors, i18n.T("режим ips заменён на simulate: у HTTP-исполнителя нет unblock — блок нельзя было бы снять по TTL"))
 			r.mode = ModeSimulate
 		}
 	}
@@ -321,10 +322,10 @@ func parseManualTTL(s string, warn func(string)) time.Duration {
 	d, err := time.ParseDuration(s)
 	switch {
 	case err != nil:
-		warn("manual_ttl: " + s + " не разбирается — взято 24h")
+		warn("manual_ttl: " + s + i18n.T(" не разбирается — взято 24h"))
 		return defaultManualTTL
 	case d < 0:
-		warn("manual_ttl: " + s + " отрицательный — взято 24h")
+		warn("manual_ttl: " + s + i18n.T(" отрицательный — взято 24h"))
 		return defaultManualTTL
 	}
 	return d
@@ -413,19 +414,19 @@ var cgnat = &net.IPNet{IP: net.IPv4(100, 64, 0, 0), Mask: net.CIDRMask(10, 32)}
 func (r *Responder) Check(ip string) error {
 	p := net.ParseIP(ip)
 	if p == nil || p.IsUnspecified() {
-		return fmt.Errorf("адрес %q не разбирается", ip)
+		return fmt.Errorf(i18n.T("адрес %q не разбирается"), ip)
 	}
 	if p.IsPrivate() || p.IsLoopback() || p.IsLinkLocalUnicast() || p.IsMulticast() || !p.IsGlobalUnicast() || cgnat.Contains(p) {
-		return fmt.Errorf("адрес %s внутренний/служебный — не блокируется", ip)
+		return fmt.Errorf(i18n.T("адрес %s внутренний/служебный — не блокируется"), ip)
 	}
 	for _, n := range r.never {
 		if n.Contains(p) {
-			return fmt.Errorf("адрес %s в never_block (%s) — инфраструктура, не блокируется", ip, n)
+			return fmt.Errorf(i18n.T("адрес %s в never_block (%s) — инфраструктура, не блокируется"), ip, n)
 		}
 	}
 	for _, n := range r.allow {
 		if n.Contains(p) {
-			return fmt.Errorf("адрес %s в allowlist (%s) — не блокируется", ip, n)
+			return fmt.Errorf(i18n.T("адрес %s в allowlist (%s) — не блокируется"), ip, n)
 		}
 	}
 	return nil
@@ -492,10 +493,10 @@ func (r *Responder) BlockIP(ctx context.Context, ip, incident, reason string) ([
 	unlock := r.lockIP(ip)
 	defer unlock()
 	if !r.Enabled() {
-		return nil, errors.New("обратный канал не настроен (respond в argus.analyst.yml)")
+		return nil, errors.New(i18n.T("обратный канал не настроен (respond в argus.analyst.yml)"))
 	}
 	if strings.TrimSpace(reason) == "" {
-		return nil, errors.New("нужна причина блокировки (reason)")
+		return nil, errors.New(i18n.T("нужна причина блокировки (reason)"))
 	}
 	if err := r.Check(ip); err != nil {
 		return nil, err
@@ -532,7 +533,7 @@ func canonicalIP(ip string) string {
 }
 
 // ErrNotBlocked — Unblock: активной блокировки адреса нет (и в очереди повторов тоже).
-var ErrNotBlocked = errors.New("не найдена")
+var ErrNotBlocked = errors.New(i18n.T("не найдена"))
 
 // CanonicalIP — единственная запись адреса для ключей блокировки, журнала и
 // очереди: netip, IPv4 из ::ffff:… — как IPv4, без зоны. Строка из события
@@ -579,10 +580,10 @@ func (r *Responder) Attempt(ctx context.Context, mode, ip, incident, reason stri
 	switch mode {
 	case ModeSimulate, ModeIPS:
 	default:
-		return nil, 0, fmt.Errorf("режим %q: попытка блокировки не выполняется", mode)
+		return nil, 0, fmt.Errorf(i18n.T("режим %q: попытка блокировки не выполняется"), mode)
 	}
 	if !r.Enabled() {
-		return nil, 0, errors.New("обратный канал не настроен (respond в argus.analyst.yml)")
+		return nil, 0, errors.New(i18n.T("обратный канал не настроен (respond в argus.analyst.yml)"))
 	}
 	if err := r.Check(ip); err != nil {
 		return []Result{{Executor: "argus", OK: true, IP: ip, Incident: incident, Detail: err.Error()}}, OutcomeRefused, nil
@@ -593,21 +594,21 @@ func (r *Responder) Attempt(ctx context.Context, mode, ip, incident, reason stri
 	if mode == ModeSimulate {
 		var results []Result
 		for _, name := range r.executors() {
-			results = append(results, Result{Executor: name, OK: true, DryRun: true, IP: ip, Incident: incident, Detail: fmt.Sprintf("симуляция: заблокировал бы %s на %s", ip, ttl)})
+			results = append(results, Result{Executor: name, OK: true, DryRun: true, IP: ip, Incident: incident, Detail: fmt.Sprintf(i18n.T("симуляция: заблокировал бы %s на %s"), ip, ttl)})
 		}
 		return results, OutcomeSimulated, nil
 	}
 	r.mu.Lock()
 	if b, ok := r.active[ip]; ok && (b.Until.IsZero() || b.Until.After(r.nowFn())) {
 		r.mu.Unlock()
-		until := "постоянно (снятие не настроено)"
+		until := i18n.T("постоянно (снятие не настроено)")
 		if !b.Until.IsZero() {
-			until = "до " + b.Until.Format(time.RFC3339)
+			until = i18n.T("до ") + b.Until.Format(time.RFC3339)
 			if b.Manual {
-				until += " (оператор)"
+				until += i18n.T(" (оператор)")
 			}
 		}
-		return []Result{{Executor: "argus", OK: true, Noop: true, IP: ip, Incident: incident, Detail: "уже заблокирован " + until}}, OutcomeNoop, nil
+		return []Result{{Executor: "argus", OK: true, Noop: true, IP: ip, Incident: incident, Detail: i18n.T("уже заблокирован ") + until}}, OutcomeNoop, nil
 	}
 	r.mu.Unlock()
 	if reserve != nil {
@@ -643,7 +644,7 @@ func (r *Responder) auto(ctx context.Context, ip, incident, reason string, ttl t
 		return nil, false, nil
 	}
 	if !r.Enabled() {
-		return nil, false, errors.New("обратный канал не настроен (respond в argus.analyst.yml)")
+		return nil, false, errors.New(i18n.T("обратный канал не настроен (respond в argus.analyst.yml)"))
 	}
 	if err := r.Check(ip); err != nil {
 		return nil, false, err
@@ -653,21 +654,21 @@ func (r *Responder) auto(ctx context.Context, ip, incident, reason string, ttl t
 	}
 	if mode == ModeSimulate {
 		for _, name := range r.executors() {
-			results = append(results, Result{Executor: name, OK: true, DryRun: true, IP: ip, Incident: incident, Detail: fmt.Sprintf("симуляция: заблокировал бы %s на %s", ip, ttl)})
+			results = append(results, Result{Executor: name, OK: true, DryRun: true, IP: ip, Incident: incident, Detail: fmt.Sprintf(i18n.T("симуляция: заблокировал бы %s на %s"), ip, ttl)})
 		}
 		return results, false, nil
 	}
 	r.mu.Lock()
 	if b, ok := r.active[ip]; ok && (b.Until.IsZero() || b.Until.After(r.nowFn())) {
 		r.mu.Unlock()
-		until := "постоянно (снятие не настроено)"
+		until := i18n.T("постоянно (снятие не настроено)")
 		if !b.Until.IsZero() {
-			until = "до " + b.Until.Format(time.RFC3339)
+			until = i18n.T("до ") + b.Until.Format(time.RFC3339)
 			if b.Manual {
-				until += " (оператор)"
+				until += i18n.T(" (оператор)")
 			}
 		}
-		return []Result{{Executor: "argus", OK: true, Noop: true, IP: ip, Incident: incident, Detail: "уже заблокирован " + until}}, false, nil
+		return []Result{{Executor: "argus", OK: true, Noop: true, IP: ip, Incident: incident, Detail: i18n.T("уже заблокирован ") + until}}, false, nil
 	}
 	r.mu.Unlock()
 	results = r.execute(ctx, ip, incident, reason)
@@ -683,10 +684,10 @@ func (r *Responder) auto(ctx context.Context, ip, incident, reason string, ttl t
 		if p.attempts < maxRetries {
 			p.next = r.nowFn().Add(retryBackoff[min(p.attempts, len(retryBackoff)-1)])
 			p.attempts++
-			results = append(results, Result{Executor: "argus", OK: false, IP: ip, Incident: incident, Detail: fmt.Sprintf("все исполнители отказали — повтор №%d в %s", p.attempts, p.next.Format("15:04:05"))})
+			results = append(results, Result{Executor: "argus", OK: false, IP: ip, Incident: incident, Detail: fmt.Sprintf(i18n.T("все исполнители отказали — повтор №%d в %s"), p.attempts, p.next.Format("15:04:05"))})
 		} else {
 			delete(r.retry, ip)
-			results = append(results, Result{Executor: "argus", OK: false, IP: ip, Incident: incident, Detail: "все исполнители отказали, попытки исчерпаны — заблокируйте вручную"})
+			results = append(results, Result{Executor: "argus", OK: false, IP: ip, Incident: incident, Detail: i18n.T("все исполнители отказали, попытки исчерпаны — заблокируйте вручную")})
 		}
 		return results, false, nil
 	}
@@ -748,37 +749,37 @@ func (r *Responder) release(ctx context.Context, name string, b Block, reason st
 		w := r.cfg.WazuhAR
 		switch {
 		case w == nil:
-			res.Detail = "исполнитель Wazuh выключен в конфиге — снимите блок на агентах вручную"
+			res.Detail = i18n.T("исполнитель Wazuh выключен в конфиге — снимите блок на агентах вручную")
 			return res, unsupported
 		case w.UnblockCommand != "":
 			if err := r.wazuh(ctx, w, w.UnblockCommand, b.IP); err != nil {
-				res.Detail = err.Error() + " — повтор через 5 мин"
+				res.Detail = err.Error() + i18n.T(" — повтор через 5 мин")
 				return res, releaseFail
 			}
-			res.OK, res.Detail = true, w.UnblockCommand+" → агенты "+w.Agents+": разблокирован "+b.IP
+			res.OK, res.Detail = true, w.UnblockCommand+i18n.T(" → агенты ")+w.Agents+i18n.T(": разблокирован ")+b.IP
 			return res, released
 		case !manual && w.Timeout > 0:
-			res.OK, res.Detail = true, fmt.Sprintf("TTL истёк для %s: снят таймаутом <timeout>=%d с на менеджере Wazuh", b.IP, w.Timeout)
+			res.OK, res.Detail = true, fmt.Sprintf(i18n.T("TTL истёк для %s: снят таймаутом <timeout>=%d с на менеджере Wazuh"), b.IP, w.Timeout)
 			return res, released
 		case !manual:
-			res.Detail = "TTL не подтверждён: API Wazuh не принимает срок, задайте <timeout> в ossec.conf менеджера и wazuh_active_response.timeout — блок остаётся в списке"
+			res.Detail = i18n.T("TTL не подтверждён: API Wazuh не принимает срок, задайте <timeout> в ossec.conf менеджера и wazuh_active_response.timeout — блок остаётся в списке")
 			return res, unsupported
 		default:
-			res.Detail = "досрочное снятие через API Wazuh невозможно (firewall-drop снимается только таймаутом менеджера); задайте unblock_command"
+			res.Detail = i18n.T("досрочное снятие через API Wazuh невозможно (firewall-drop снимается только таймаутом менеджера); задайте unblock_command")
 			return res, unsupported
 		}
 	}
 	h, found := r.httpByName(name)
 	if !found || h.Unblock == nil {
-		res.Detail = "снятие не настроено (unblock) — блок остаётся постоянным, снимите на NGFW вручную"
+		res.Detail = i18n.T("снятие не настроено (unblock) — блок остаётся постоянным, снимите на NGFW вручную")
 		return res, unsupported
 	}
 	call := HTTPAction{Name: h.Name, Method: h.Unblock.Method, URL: h.Unblock.URL, Body: h.Unblock.Body, Headers: h.Headers, Insecure: h.Insecure}
 	if err := r.httpCall(ctx, call, b.IP, b.Incident, reason); err != nil {
-		res.Detail = err.Error() + " — повтор через 5 мин"
+		res.Detail = err.Error() + i18n.T(" — повтор через 5 мин")
 		return res, releaseFail
 	}
-	res.OK, res.Detail = true, "разблокирован "+b.IP
+	res.OK, res.Detail = true, i18n.T("разблокирован ")+b.IP
 	return res, released
 }
 
@@ -818,7 +819,7 @@ func (r *Responder) expireBlock(ctx context.Context, b Block, now time.Time) []R
 	var failed, permanent bool
 	var remaining []string
 	for _, name := range b.Executors {
-		res, st := r.release(ctx, name, b, "TTL истёк", false)
+		res, st := r.release(ctx, name, b, i18n.T("TTL истёк"), false)
 		out = append(out, res)
 		switch st {
 		case releaseFail:
@@ -851,7 +852,7 @@ func (r *Responder) Unblock(ctx context.Context, ip, reason string) ([]Result, e
 	unlock := r.lockIP(ip)
 	defer unlock()
 	if strings.TrimSpace(reason) == "" {
-		return nil, errors.New("нужна причина снятия (reason)")
+		return nil, errors.New(i18n.T("нужна причина снятия (reason)"))
 	}
 	r.mu.Lock()
 	b, ok := r.active[ip]
@@ -860,9 +861,9 @@ func (r *Responder) Unblock(ctx context.Context, ip, reason string) ([]Result, e
 		delete(r.retry, ip)
 		r.mu.Unlock()
 		if queued {
-			return []Result{{Executor: "argus", OK: true, IP: ip, Detail: "адрес был только в очереди повторов — убран из неё"}}, nil
+			return []Result{{Executor: "argus", OK: true, IP: ip, Detail: i18n.T("адрес был только в очереди повторов — убран из неё")}}, nil
 		}
-		return nil, fmt.Errorf("блокировка %s %w", ip, ErrNotBlocked)
+		return nil, fmt.Errorf(i18n.T("блокировка %s %w"), ip, ErrNotBlocked)
 	}
 	r.mu.Unlock()
 	var out []Result
@@ -891,7 +892,7 @@ func (r *Responder) Unblock(ctx context.Context, ip, reason string) ([]Result, e
 	}
 	r.mu.Unlock()
 	if supported == 0 {
-		return out, fmt.Errorf("снятие блокировки %s не настроено ни у одного исполнителя (%s)", ip, strings.Join(b.Executors, ", "))
+		return out, fmt.Errorf(i18n.T("снятие блокировки %s не настроено ни у одного исполнителя (%s)"), ip, strings.Join(b.Executors, ", "))
 	}
 	return out, nil
 }
@@ -934,7 +935,7 @@ func (r *Responder) execute(ctx context.Context, ip, incident, reason string) []
 		if err := r.wazuh(ctx, w, cmd, ip); err != nil {
 			res.Detail = err.Error()
 		} else {
-			res.OK, res.Detail = true, cmd+" → агенты "+w.Agents
+			res.OK, res.Detail = true, cmd+i18n.T(" → агенты ")+w.Agents
 		}
 		out = append(out, res)
 	}
@@ -1015,10 +1016,10 @@ func (r *Responder) wazuh(ctx context.Context, w *WazuhAR, command, ip string) e
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(out, &ar); err != nil {
-		return fmt.Errorf("active-response: ответ 2xx не разбирается: %s", strings.TrimSpace(string(out[:min(len(out), 200)])))
+		return fmt.Errorf(i18n.T("active-response: ответ 2xx не разбирается: %s"), strings.TrimSpace(string(out[:min(len(out), 200)])))
 	}
 	if ar.Data.TotalAffected <= 0 {
-		return fmt.Errorf("active-response: ни один агент не принял команду %s (affected=0, failed=%d)", command, ar.Data.TotalFailed)
+		return fmt.Errorf(i18n.T("active-response: ни один агент не принял команду %s (affected=0, failed=%d)"), command, ar.Data.TotalFailed)
 	}
 	return nil
 }
@@ -1064,7 +1065,7 @@ func (r *Responder) httpCall(ctx context.Context, h HTTPAction, ip, incident, re
 		return fmt.Errorf("%s %s: %s", h.Name, resp.Status, strings.TrimSpace(string(out[:min(len(out), 200)])))
 	}
 	if h.expectRe != nil && !h.expectRe.Match(out) {
-		return fmt.Errorf("%s: ответ 2xx не совпал с expect %q: %s", h.Name, h.Expect, strings.TrimSpace(string(out[:min(len(out), 200)])))
+		return fmt.Errorf(i18n.T("%s: ответ 2xx не совпал с expect %q: %s"), h.Name, h.Expect, strings.TrimSpace(string(out[:min(len(out), 200)])))
 	}
 	if len(h.ExpectJSON) > 0 {
 		if err := expectJSON(out, h.ExpectJSON); err != nil {
@@ -1079,7 +1080,7 @@ func (r *Responder) httpCall(ctx context.Context, h HTTPAction, ip, incident, re
 func expectJSON(body []byte, want map[string]any) error {
 	var doc any
 	if err := json.Unmarshal(body, &doc); err != nil {
-		return errors.New("ответ 2xx не JSON, expect_json не проверить")
+		return errors.New(i18n.T("ответ 2xx не JSON, expect_json не проверить"))
 	}
 	keys := make([]string, 0, len(want))
 	for k := range want {
@@ -1091,14 +1092,14 @@ func expectJSON(body []byte, want map[string]any) error {
 		for _, part := range strings.Split(k, ".") {
 			m, ok := cur.(map[string]any)
 			if !ok {
-				return fmt.Errorf("expect_json: ключа %q нет в ответе", k)
+				return fmt.Errorf(i18n.T("expect_json: ключа %q нет в ответе"), k)
 			}
 			if cur, ok = m[part]; !ok {
-				return fmt.Errorf("expect_json: ключа %q нет в ответе", k)
+				return fmt.Errorf(i18n.T("expect_json: ключа %q нет в ответе"), k)
 			}
 		}
 		if !jsonEqual(cur, want[k]) {
-			return fmt.Errorf("expect_json: %s = %v, ожидалось %v", k, cur, want[k])
+			return fmt.Errorf(i18n.T("expect_json: %s = %v, ожидалось %v"), k, cur, want[k])
 		}
 	}
 	return nil

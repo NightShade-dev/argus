@@ -4,6 +4,7 @@ package incidents
 
 import (
 	"fmt"
+	"github.com/devitex-soft/argus/engine/internal/i18n"
 	"slices"
 	"sort"
 	"strconv"
@@ -683,7 +684,7 @@ func (r *Registry) CloseMatched(ruleID string, ev *model.Event, rule *rules.Rule
 			continue // буфер прогоняется заново каждый цикл — пометка одна
 		}
 		inc.reviewNoted = true
-		inc.Review = "закрыт автоматикой, нужна проверка: " + note + ", но не доказано, что отозван именно утёкший токен (тот же token_id у того же провайдера и экземпляра) — секрет может действовать"
+		inc.Review = i18n.T("закрыт автоматикой, нужна проверка: ") + note + i18n.T(", но не доказано, что отозван именно утёкший токен (тот же token_id у того же провайдера и экземпляра) — секрет может действовать")
 		inc.Note = strings.TrimSpace(inc.Note + "\n" + inc.Review)
 		if !slices.Contains(inc.Tags, NeedsReviewTag) {
 			inc.Tags = append(slices.Clip(inc.Tags), NeedsReviewTag) // Tags делит массив с правилом
@@ -761,14 +762,14 @@ func (r *Registry) Sweep(policy func(ruleID string) AutoClose, now time.Time) (c
 				continue // уже у дежурного или под наблюдением
 			}
 			inc.Status = StatusEscalated
-			inc.Note = strings.TrimSpace(inc.Note + "\nэскалирован автоматикой: новых событий нет " + d.String() + ", но отзыва или ротации секрета не было — тишина не значит устранение")
+			inc.Note = strings.TrimSpace(inc.Note + i18n.T("\nэскалирован автоматикой: новых событий нет ") + d.String() + i18n.T(", но отзыва или ротации секрета не было — тишина не значит устранение"))
 			inc.UpdatedAt = model.FormatTS(now)[:19]
 			escalated = append(escalated, inc)
 			continue
 		}
 		inc.Status = StatusClosed
 		inc.timerClose = true
-		inc.Note = strings.TrimSpace(inc.Note + "\nзакрыт автоматикой: новых событий нет " + d.String())
+		inc.Note = strings.TrimSpace(inc.Note + i18n.T("\nзакрыт автоматикой: новых событий нет ") + d.String())
 		inc.UpdatedAt = model.FormatTS(now)[:19]
 		closed = append(closed, inc)
 	}
@@ -873,7 +874,7 @@ func cut(s string, n int) string {
 
 // Summary — короткое описание для уведомления/лога.
 func (i *Incident) Summary() string {
-	return fmt.Sprintf("%s · %s · %s · %s · %d событий", i.IncidentID, strings.ToUpper(i.Level), i.RuleTitle, i.ActorName, i.EventCount)
+	return fmt.Sprintf(i18n.T("%s · %s · %s · %s · %d событий"), i.IncidentID, strings.ToUpper(i.Level), i.RuleTitle, i.ActorName, i.EventCount)
 }
 
 // explicitGroup — group_by правила задан явно и не совпадает с тем, что уже

@@ -132,17 +132,17 @@ export function responseView(r: ResponseRowLike): ResponseView {
         ? { title: tr("Снятие блокировки {0}", ip), tone: "neutral", flagged: false, note: d, kind: "unblock" }
         : { title: tr("Не удалось снять блокировку {0}", ip), tone: "err", flagged: true, note: d, kind: "unblock" };
     }
-    if (/^решение оператора: адрес исключён/.test(d)) return { title: tr("{0} исключён из автоблокировки", ip), tone: "neutral", flagged: false, note: d.replace(/^решение оператора: адрес исключён из автоблокировки\s*/, ""), kind: "engine" };
-    if (/^решение оператора: исключение .*отозвано/.test(d)) return { title: tr("Исключение {0} из автоблокировки отозвано", ip), tone: "neutral", flagged: false, note: "", kind: "engine" };
-    if (/^ожидание/.test(d)) return { title: r.ip ? tr("Блокировка {0} отложена", r.ip) : tr("Блокировка отложена"), tone: "warn", flagged: false, note: d, kind: "engine" };
-    if (/^уже заблокирован/.test(d)) return { title: tr("{0} уже заблокирован", ip), tone: "neutral", flagged: false, note: d.replace(/^уже заблокирован\s*/, ""), kind: "engine" };
+    if (/^(?:решение оператора: адрес исключён|operator decision: address exempted)/.test(d)) return { title: tr("{0} исключён из автоблокировки", ip), tone: "neutral", flagged: false, note: d.replace(/^(?:решение оператора: адрес исключён из автоблокировки|operator decision: address exempted from auto-blocking)\s*/, ""), kind: "engine" };
+    if (/^(?:решение оператора: исключение .*отозвано|operator decision: auto-blocking exemption revoked)/.test(d)) return { title: tr("Исключение {0} из автоблокировки отозвано", ip), tone: "neutral", flagged: false, note: "", kind: "engine" };
+    if (/^(?:ожидание|waiting)/.test(d)) return { title: r.ip ? tr("Блокировка {0} отложена", r.ip) : tr("Блокировка отложена"), tone: "warn", flagged: false, note: d, kind: "engine" };
+    if (/^(?:уже заблокирован|already blocked)/.test(d)) return { title: tr("{0} уже заблокирован", ip), tone: "neutral", flagged: false, note: d.replace(/^(?:уже заблокирован|already blocked)\s*/, ""), kind: "engine" };
     if (!r.ok) return { title: r.ip ? tr("Не удалось заблокировать {0}", r.ip) : tr("Не удалось заблокировать адрес"), tone: "err", flagged: true, note: d, kind: "engine" };
     return { title: r.ip ? tr("Решение движка по {0}", r.ip) : tr("Решение движка"), tone: "neutral", flagged: false, note: d, kind: "engine" };
   }
   if (unblock) {
     const where = r.executor.endsWith(".unblock") ? r.executor.slice(0, -".unblock".length) : r.executor;
     return r.ok
-      ? { title: tr("Разблокирован {0} на {1}", ip, where), tone: "ok", flagged: false, note: /^разблокирован/.test(note) ? "" : note, kind: "unblock" }
+      ? { title: tr("Разблокирован {0} на {1}", ip, where), tone: "ok", flagged: false, note: /^(?:разблокирован|unblocked)/.test(note) ? "" : note, kind: "unblock" }
       : { title: tr("Не удалось разблокировать {0} на {1}", ip, where), tone: "err", flagged: true, note, kind: "unblock" };
   }
   if (simulated) return { title: tr("Симуляция: заблокировал бы {0} на {1}", ip, r.executor), tone: "neutral", flagged: false, note, kind: "simulate" };

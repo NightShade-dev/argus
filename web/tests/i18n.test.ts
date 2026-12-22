@@ -8,6 +8,7 @@ import path from "node:path";
 import ts from "typescript";
 import en from "../src/lib/i18n/en.json";
 import { translate } from "../src/lib/i18n";
+import { localizeDashboard } from "../src/lib/i18n/dashboards";
 
 const ROOT = path.join(__dirname, "../src");
 const CYR = /[А-Яа-яЁё]/;
@@ -56,6 +57,21 @@ test("i18n: подстановки, пробелы по краям, неизве
   assert.equal(translate("ru", "на {0}||dst", ["a"]), "на a");
   assert.equal(translate("en", "на {0}||dst", ["a"]), "to a");
   assert.equal(translate("en", "нет такого ключа"), "нет такого ключа");
+});
+
+test("i18n: встроенные дашборды переводятся целиком, SQL остаётся рабочим", async () => {
+  const dir = path.join(__dirname, "../../dashboards");
+  for (const f of readdirSync(dir).filter((x) => x.endsWith(".json"))) {
+    const src = JSON.parse(readFileSync(path.join(dir, f), "utf8"));
+    assert.deepEqual(localizeDashboard(src, "ru"), src);
+    const text = JSON.stringify(localizeDashboard(src, "en"));
+    assert.deepEqual(text.match(/[^"`]*[А-Яа-яЁё][^"`]*/g) ?? [], [], f);
+    // Две колонки одной панели не должны слиться в одно имя.
+    for (const p of src.panels as { sql: string }[]) {
+      const cols = [...new Set(p.sql.match(/`[^`]+`/g) ?? [])];
+      assert.equal(new Set(cols.map((c) => localizeDashboard(c, "en"))).size, cols.length, `${f}: ${p.sql}`);
+    }
+  }
 });
 
 test("i18n: ARGUS_LANG=en переключает общие модули, числа и множественное число", () => {

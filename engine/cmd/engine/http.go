@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/devitex-soft/argus/engine/internal/i18n"
 	"io"
 	"log/slog"
 	"net/http"
@@ -43,7 +44,7 @@ func requireToken(want string, next http.HandlerFunc) http.HandlerFunc {
 		if !tokenOK(r, want) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusUnauthorized)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": "нужен X-Argus-Token (ENGINE_TOKEN)"})
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": i18n.T("нужен X-Argus-Token (ENGINE_TOKEN)")})
 			return
 		}
 		next(w, r)
@@ -141,7 +142,7 @@ func (e *engine) handler() http.Handler {
 				list = append(list, map[string]string{"file": re.File, "error": re.Err.Error()})
 			}
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
-				"error": "правила отвергнуты — для них оставлен прежний набор", "rejected": list, "rules": len(e.current()),
+				"error": i18n.T("правила отвергнуты — для них оставлен прежний набор"), "rejected": list, "rules": len(e.current()),
 			})
 			return
 		}
@@ -151,7 +152,7 @@ func (e *engine) handler() http.Handler {
 	mux.HandleFunc("POST /incidents/{id}/workflow", requireToken(e.token, func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		if !incidentIDRe.MatchString(id) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "некорректный идентификатор инцидента"})
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T("некорректный идентификатор инцидента")})
 			return
 		}
 		var in workflowRequest
@@ -160,7 +161,7 @@ func (e *engine) handler() http.Handler {
 		dec := json.NewDecoder(io.LimitReader(r.Body, 32<<10))
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&in); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "некорректная операция"})
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T("некорректная операция")})
 			return
 		}
 		ctx, cancel := context.WithTimeout(telemetry.WithSpanOf(context.WithoutCancel(e.ctx), r.Context()), 30*time.Second)
@@ -179,7 +180,7 @@ func (e *engine) handler() http.Handler {
 			}
 			message := err.Error()
 			if code == http.StatusBadGateway {
-				message = "хранилище недоступно"
+				message = i18n.T("хранилище недоступно")
 			}
 			writeJSON(w, code, map[string]string{"error": message})
 			return
@@ -190,22 +191,22 @@ func (e *engine) handler() http.Handler {
 	mux.HandleFunc("POST /incidents/{id}/respond", requireToken(e.token, func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		if !incidentIDRe.MatchString(id) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "некорректный идентификатор инцидента"})
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T("некорректный идентификатор инцидента")})
 			return
 		}
 		var in struct{ Action, IP, Reason, User string }
 		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&in); err != nil || in.Action != "block_ip" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ожидается {\"action\":\"block_ip\",\"ip\":...,\"reason\":...,\"user\":...}"})
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T("ожидается {\"action\":\"block_ip\",\"ip\":...,\"reason\":...,\"user\":...}")})
 			return
 		}
 		if strings.TrimSpace(in.Reason) == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "нужна причина блокировки (reason)"})
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T("нужна причина блокировки (reason)")})
 			return
 		}
 		// Обрыв клиента не должен оборвать запрос к NGFW на середине и потерять запись в журнале.
 		ctx, cancel := context.WithTimeout(telemetry.WithSpanOf(context.WithoutCancel(e.ctx), r.Context()), 60*time.Second)
 		defer cancel()
-		actor := orDefault(strings.TrimSpace(in.User), "оператор")
+		actor := orDefault(strings.TrimSpace(in.User), i18n.T("оператор"))
 		res, err := e.resp.BlockIP(ctx, in.IP, id, in.Reason)
 		now := time.Now()
 		ts := model.FormatTS(now)[:19]
@@ -244,11 +245,11 @@ func (e *engine) handler() http.Handler {
 			e.applyKeys(keys, now, false)
 		} else {
 			// Ключи адреса из журнала ещё не прочитаны: блок стоит, их повторы дадут noop.
-			out["warning"] = "блок поставлен, но журнал реагирования не прочитан: ожидающие автоблокировки адреса не отменены"
+			out["warning"] = i18n.T("блок поставлен, но журнал реагирования не прочитан: ожидающие автоблокировки адреса не отменены")
 		}
 		if err := e.ch.InsertResponses(ctx, append(rows, override...)); err != nil {
 			slog.Error("response_log: ручной блок не записан", "ip", in.IP, "err", err)
-			out["warning"] = "блок поставлен, но журнал реагирования недоступен: решение оператора не сохранится после рестарта движка — повторите, когда журнал вернётся"
+			out["warning"] = i18n.T("блок поставлен, но журнал реагирования недоступен: решение оператора не сохранится после рестарта движка — повторите, когда журнал вернётся")
 		} else {
 			e.markSaved(keys)
 		}
@@ -259,16 +260,16 @@ func (e *engine) handler() http.Handler {
 	mux.HandleFunc("POST /respond/unblock", requireToken(e.token, func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ IP, User, Reason string }
 		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&in); err != nil || strings.TrimSpace(in.IP) == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ожидается {\"ip\":...,\"user\":...,\"reason\":...}"})
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T("ожидается {\"ip\":...,\"user\":...,\"reason\":...}")})
 			return
 		}
 		if strings.TrimSpace(in.Reason) == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "нужна причина снятия (reason)"})
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T("нужна причина снятия (reason)")})
 			return
 		}
 		ctx, cancel := context.WithTimeout(telemetry.WithSpanOf(context.WithoutCancel(e.ctx), r.Context()), 60*time.Second)
 		defer cancel()
-		actor := orDefault(strings.TrimSpace(in.User), "оператор")
+		actor := orDefault(strings.TrimSpace(in.User), i18n.T("оператор"))
 		now := time.Now()
 		ts := model.FormatTS(now)[:19]
 		ip := strings.TrimSpace(in.IP)
@@ -281,7 +282,7 @@ func (e *engine) handler() http.Handler {
 		// Решение — по ключам адреса, поэтому они должны быть известны: при старте
 		// журнал читается до решения, иначе повтор из журнала вернул бы снятый блок.
 		if !e.respReady(ctx, now) {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "журнал реагирования не прочитан — снятие не выполнено, повторите позже"})
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": i18n.T("журнал реагирования не прочитан — снятие не выполнено, повторите позже")})
 			return
 		}
 		retried, restored := e.unsavedKeys(ip), len(e.doneKeys(ip))
@@ -289,7 +290,7 @@ func (e *engine) handler() http.Handler {
 		if len(keys) > 0 {
 			if err := e.ch.InsertResponses(ctx, override); err != nil {
 				slog.Error("response_log: решение оператора не записано — снятие не выполнено", "ip", ip, "err", err)
-				writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "журнал реагирования недоступен — снятие не выполнено, повторите позже"})
+				writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": i18n.T("журнал реагирования недоступен — снятие не выполнено, повторите позже")})
 				return
 			}
 			e.applyKeys(keys, now, true)
@@ -303,7 +304,7 @@ func (e *engine) handler() http.Handler {
 			e.applyKeys(lateKeys, time.Now(), false)
 			if werr := e.ch.InsertResponses(ctx, late); werr != nil {
 				slog.Error("response_log: решение оператора по новым ключам не записано", "ip", ip, "keys", len(lateKeys), "err", werr)
-				out["warning"] = "блок снят, но журнал реагирования недоступен: решение по инцидентам, появившимся во время снятия, не сохранится после рестарта движка — повторите снятие, когда журнал вернётся"
+				out["warning"] = i18n.T("блок снят, но журнал реагирования недоступен: решение по инцидентам, появившимся во время снятия, не сохранится после рестарта движка — повторите снятие, когда журнал вернётся")
 			} else {
 				e.markSaved(lateKeys)
 			}
@@ -316,17 +317,17 @@ func (e *engine) handler() http.Handler {
 			// заодно отменены ожидающие попытки. Проверяется первым.
 			detail := ""
 			if pending > 0 {
-				detail = fmt.Sprintf("; ожидающих автоблокировок отменено: %d", pending)
+				detail = fmt.Sprintf(i18n.T("; ожидающих автоблокировок отменено: %d"), pending)
 			}
-			err = fmt.Errorf("%w: движок перезапускался и не знает исполнителей этого блока (по журналу — %d инцидент(ов)); автоблокировка по ним отменена%s, сам блок снимите на NGFW вручную или дождитесь TTL", err, restored, detail)
+			err = fmt.Errorf(i18n.T("%w: движок перезапускался и не знает исполнителей этого блока (по журналу — %d инцидент(ов)); автоблокировка по ним отменена%s, сам блок снимите на NGFW вручную или дождитесь TTL"), err, restored, detail)
 		case pending > 0:
 			res, err = []respond.Result{{Executor: "argus", OK: true, IP: ip,
-				Detail: fmt.Sprintf("блокировки ещё не было — ожидающая автоблокировка отменена (%d)", pending)}}, nil
+				Detail: fmt.Sprintf(i18n.T("блокировки ещё не было — ожидающая автоблокировка отменена (%d)"), pending)}}, nil
 		case len(keys) > 0 && retried == len(keys):
 			// Повтор после предупреждения: блок уже снят этим же оператором, недописанное
 			// решение записано. Только для ключей, отменённых без записи, — не для done.
 			res, err = []respond.Result{{Executor: "argus", OK: true, IP: ip,
-				Detail: fmt.Sprintf("блок уже снят — решение оператора записано в журнал (%d)", len(keys))}}, nil
+				Detail: fmt.Sprintf(i18n.T("блок уже снят — решение оператора записано в журнал (%d)"), len(keys))}}, nil
 		}
 		rows := make([]store.ResponseRow, 0, len(res)+len(override)+1)
 		for _, x := range res {
@@ -350,31 +351,31 @@ func (e *engine) handler() http.Handler {
 	mux.HandleFunc("POST /respond/exclude", requireToken(e.token, func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ IP, TTL, User, Reason string }
 		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&in); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ожидается {\"ip\":...,\"ttl\":\"24h\",\"user\":...,\"reason\":...}"})
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T("ожидается {\"ip\":...,\"ttl\":\"24h\",\"user\":...,\"reason\":...}")})
 			return
 		}
 		ip, ok := respond.CanonicalIP(strings.TrimSpace(in.IP))
 		if !ok {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "некорректный адрес"})
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T("некорректный адрес")})
 			return
 		}
 		ttl, err := time.ParseDuration(strings.TrimSpace(in.TTL))
 		if err != nil || ttl < time.Minute || ttl > excludeMaxTTL {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ttl — срок исключения от 1m до " + excludeMaxTTL.String() + " (например 24h)"})
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T("ttl — срок исключения от 1m до ") + excludeMaxTTL.String() + i18n.T(" (например 24h)")})
 			return
 		}
 		if strings.TrimSpace(in.Reason) == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "нужна причина исключения (reason)"})
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T("нужна причина исключения (reason)")})
 			return
 		}
 		ctx, cancel := context.WithTimeout(telemetry.WithSpanOf(context.WithoutCancel(e.ctx), r.Context()), 30*time.Second)
 		defer cancel()
-		actor := orDefault(strings.TrimSpace(in.User), "оператор")
+		actor := orDefault(strings.TrimSpace(in.User), i18n.T("оператор"))
 		now := time.Now().UTC().Truncate(time.Second)
 		x := exclusion{at: now, until: now.Add(ttl), actor: actor, reason: in.Reason}
 		if err := e.ch.InsertResponses(ctx, []store.ResponseRow{excludeRow(ip, actor, in.Reason, now, x.until)}); err != nil {
 			slog.Error("response_log: исключение адреса не записано", "ip", ip, "err", err)
-			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "журнал реагирования недоступен — исключение не применено, повторите позже"})
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": i18n.T("журнал реагирования недоступен — исключение не применено, повторите позже")})
 			return
 		}
 		e.setExclusion(ip, x)
@@ -385,16 +386,16 @@ func (e *engine) handler() http.Handler {
 	mux.HandleFunc("POST /respond/exclude/revoke", requireToken(e.token, func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ IP, User, Reason string }
 		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&in); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ожидается {\"ip\":...,\"user\":...,\"reason\":...}"})
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T("ожидается {\"ip\":...,\"user\":...,\"reason\":...}")})
 			return
 		}
 		ip, ok := respond.CanonicalIP(strings.TrimSpace(in.IP))
 		if !ok {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "некорректный адрес"})
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T("некорректный адрес")})
 			return
 		}
 		if strings.TrimSpace(in.Reason) == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "нужна причина отзыва (reason)"})
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T("нужна причина отзыва (reason)")})
 			return
 		}
 		now := time.Now().UTC().Truncate(time.Second)
@@ -402,19 +403,19 @@ func (e *engine) handler() http.Handler {
 		defer cancelRead()
 		// Исключения из журнала при старте ещё не прочитаны — 503, а не «не исключён».
 		if !e.respReady(ctxRead, now) {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "журнал реагирования не прочитан — исключение не отозвано, повторите позже"})
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": i18n.T("журнал реагирования не прочитан — исключение не отозвано, повторите позже")})
 			return
 		}
 		if _, excluded := e.excludedUntil(ip, now); !excluded {
-			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "адрес не исключён из автоблокировки"})
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": i18n.T("адрес не исключён из автоблокировки")})
 			return
 		}
 		ctx, cancel := context.WithTimeout(telemetry.WithSpanOf(context.WithoutCancel(e.ctx), r.Context()), 30*time.Second)
 		defer cancel()
-		actor := orDefault(strings.TrimSpace(in.User), "оператор")
+		actor := orDefault(strings.TrimSpace(in.User), i18n.T("оператор"))
 		if err := e.ch.InsertResponses(ctx, []store.ResponseRow{excludeRow(ip, actor, in.Reason, now, now)}); err != nil {
 			slog.Error("response_log: отзыв исключения не записан", "ip", ip, "err", err)
-			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "журнал реагирования недоступен — исключение не отозвано, повторите позже"})
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": i18n.T("журнал реагирования недоступен — исключение не отозвано, повторите позже")})
 			return
 		}
 		e.setExclusion(ip, exclusion{at: now, until: now})
@@ -437,7 +438,7 @@ func (e *engine) handler() http.Handler {
 	mux.HandleFunc("POST /incidents/{id}/analyze", requireToken(e.token, func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		if !incidentIDRe.MatchString(id) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "некорректный идентификатор инцидента"})
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T("некорректный идентификатор инцидента")})
 			return
 		}
 		inc, err := e.ch.GetIncident(r.Context(), id)
@@ -446,7 +447,7 @@ func (e *engine) handler() http.Handler {
 			return
 		}
 		if inc == nil {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "инцидент не найден"})
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": i18n.T("инцидент не найден")})
 			return
 		}
 		if ok, why := e.scheduleAnalyze(inc, e.ruleFor(inc.RuleID)); !ok {

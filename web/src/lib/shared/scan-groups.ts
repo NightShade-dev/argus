@@ -70,10 +70,10 @@ export function blockState(row: BlockRow | undefined): BlockState {
     if (!row.ok) return "failed";
     return row.dry_run || row.mode === "simulate" ? "simulated" : "blocked";
   }
-  if (row.detail.startsWith("режим IDS")) return "ids";
-  if (row.detail.startsWith("ожидание:")) return "waiting";
-  if (row.detail.startsWith("уже заблокирован")) return "blocked";
-  if (row.detail.startsWith("все исполнители отказали")) return "failed";
+  if (/^(?:режим IDS|IDS mode)/.test(row.detail)) return "ids";
+  if (/^(?:ожидание|waiting):/.test(row.detail)) return "waiting";
+  if (/^(?:уже заблокирован|already blocked)/.test(row.detail)) return "blocked";
+  if (/^(?:все исполнители отказали|all responders failed)/.test(row.detail)) return "failed";
   return "refused";
 }
 

@@ -314,9 +314,9 @@ func (p *Pseudonyms) chainLine(line string) (string, bool) {
 }
 
 var (
-	enrichHeadRe = regexp.MustCompile(`^(edr\.process_tree|ngfw\.sessions): (\d+ событий за окно|событий в окне нет|ошибка запроса)`)
+	enrichHeadRe = regexp.MustCompile(`^(edr\.process_tree|ngfw\.sessions): (\d+ событий за окно|событий в окне нет|ошибка запроса|\d+ events in the window|no events in the window|query failed)`)
 	// Ленивые группы: критичность — первая после шаблона, а не слово из заметки.
-	cmdbCritRe = regexp.MustCompile(`^cmdb: .*? — владелец .*?, команда .*?, критичность (\S+)`)
+	cmdbCritRe = regexp.MustCompile(`^cmdb: .*?(?: — владелец .*?, команда .*?, критичность|: owner .*?, team .*?, criticality) (\S+)`)
 )
 
 // enrichLine — заголовки и события enrich.events («  ts  источник(14)
@@ -335,7 +335,8 @@ func (p *Pseudonyms) enrichLine(line string) (string, bool) {
 		}
 		return "cmdb: criticality " + crit, true
 	}
-	if strings.HasPrefix(line, "cmdb: узел ") && strings.HasSuffix(line, " в CMDB не найден") {
+	if (strings.HasPrefix(line, "cmdb: узел ") && strings.HasSuffix(line, " в CMDB не найден")) ||
+		(strings.HasPrefix(line, "cmdb: host ") && strings.HasSuffix(line, " not found in the CMDB")) {
 		return "cmdb: node not in CMDB", true
 	}
 	r := []rune(line)

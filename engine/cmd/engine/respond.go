@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/devitex-soft/argus/engine/internal/i18n"
 	"log/slog"
 	"strings"
 	"time"
@@ -116,7 +117,7 @@ func (e *engine) splitTrusted(inc *incidents.Incident) (trusted []*model.Event, 
 		}
 		untrusted++
 		if len(why) < 3 {
-			why = append(why, fmt.Sprintf("событие %s от %s: transport=%q peer=%q — не file/http/tls/pull и не из trusted_sources",
+			why = append(why, fmt.Sprintf(i18n.T("событие %s от %s: transport=%q peer=%q — не file/http/tls/pull и не из trusted_sources"),
 				ev.TS, orDefault(ev.Source, "?"), transport, peer))
 		}
 	}
@@ -174,14 +175,14 @@ func (e *engine) autoRespond(ctx context.Context, incs []*incidents.Incident, no
 		if need := r.RespondMinEvents(); len(trusted) < need {
 			if state != "waiting" {
 				e.setRespStatus(inc.IncidentID, "waiting", now)
-				detail := fmt.Sprintf("ожидание: доверенных событий %d из %d (respond.min_events) — блокировка после следующего доверенного события в окне", len(trusted), need)
+				detail := fmt.Sprintf(i18n.T("ожидание: доверенных событий %d из %d (respond.min_events) — блокировка после следующего доверенного события в окне"), len(trusted), need)
 				if untrusted > 0 {
 					// событий хватило бы, но часть — с недоверенного транспорта: это и есть «не заблокирован по недоверию»
 					e.m.untrustedSkips.Add(1)
-					detail += fmt.Sprintf("; не учтено недоверенных: %d — %s", untrusted, strings.Join(why, "; "))
+					detail += fmt.Sprintf(i18n.T("; не учтено недоверенных: %d — %s"), untrusted, strings.Join(why, "; "))
 					slog.Warn("ips: не заблокирован — недоверенный источник", "incident", inc.IncidentID, "rule", inc.RuleID, "trusted", len(trusted), "untrusted", untrusted, "why", why[0])
 				} else if len(inc.Events) == 0 {
-					detail += "; в инциденте нет событий с транспортом (восстановлен из базы?)"
+					detail += i18n.T("; в инциденте нет событий с транспортом (восстановлен из базы?)")
 				}
 				rows = append(rows, respRow(ts, mode, "argus-engine", respond.Result{Executor: "argus", OK: untrusted == 0, Incident: inc.IncidentID, Detail: detail}, inc.RuleID, reason))
 			}
@@ -190,24 +191,24 @@ func (e *engine) autoRespond(ctx context.Context, incs []*incidents.Incident, no
 		e.setRespStatus(inc.IncidentID, "done", now)
 		if untrusted > 0 {
 			rows = append(rows, respRow(ts, mode, "argus-engine", respond.Result{Executor: "argus", OK: true, Incident: inc.IncidentID,
-				Detail: fmt.Sprintf("предупреждение: %d недоверенных событий не учтены (адреса и порог — только по %d доверенным) — %s", untrusted, len(trusted), strings.Join(why, "; "))}, inc.RuleID, reason))
+				Detail: fmt.Sprintf(i18n.T("предупреждение: %d недоверенных событий не учтены (адреса и порог — только по %d доверенным) — %s"), untrusted, len(trusted), strings.Join(why, "; "))}, inc.RuleID, reason))
 		}
 		ttl, _ := time.ParseDuration(r.Respond.TTL)
 		targets, truncated := r.RespondTargets(trusted)
 		if len(targets) == 0 {
 			rows = append(rows, respRow(ts, mode, "argus-engine", respond.Result{Executor: "argus", OK: true, Incident: inc.IncidentID,
-				Detail: "адрес не найден в поле " + orDefault(r.Respond.Target, "src.ip") + " — блокировать нечего"}, inc.RuleID, reason))
+				Detail: i18n.T("адрес не найден в поле ") + orDefault(r.Respond.Target, "src.ip") + i18n.T(" — блокировать нечего")}, inc.RuleID, reason))
 			continue
 		}
 		if truncated > 0 {
 			rows = append(rows, respRow(ts, mode, "argus-engine", respond.Result{Executor: "argus", OK: true, Incident: inc.IncidentID,
-				Detail: fmt.Sprintf("адресов больше max_targets: %d отброшено", truncated)}, inc.RuleID, reason))
+				Detail: fmt.Sprintf(i18n.T("адресов больше max_targets: %d отброшено"), truncated)}, inc.RuleID, reason))
 		}
 		for _, target := range targets {
 			ip, ok := respond.CanonicalIP(target)
 			if !ok {
 				rows = append(rows, respRow(ts, mode, "argus-engine", respond.Result{Executor: "argus", OK: true, IP: target, Incident: inc.IncidentID,
-					Detail: fmt.Sprintf("адрес %q не разбирается — не блокируется", target)}, inc.RuleID, reason))
+					Detail: fmt.Sprintf(i18n.T("адрес %q не разбирается — не блокируется"), target)}, inc.RuleID, reason))
 				continue
 			}
 			rows = append(rows, e.attemptKey(ctx, respKey{incident: inc.IncidentID, ip: ip, ruleID: inc.RuleID, reason: reason, ttl: ttl}, now)...)
@@ -226,7 +227,7 @@ func (e *engine) expireBlocks(ctx context.Context, now time.Time) {
 	ts := model.FormatTS(now)[:19]
 	var rows []store.ResponseRow
 	for _, res := range e.resp.Expire(ctx) {
-		rows = append(rows, respRow(ts, "ips", "argus-engine", res, "", "TTL истёк"))
+		rows = append(rows, respRow(ts, "ips", "argus-engine", res, "", i18n.T("TTL истёк")))
 	}
 	if e.respReady(ctx, now) {
 		if deferred := e.takeDeferred(); len(deferred) > 0 {

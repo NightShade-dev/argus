@@ -5,6 +5,7 @@ package rules
 import (
 	"errors"
 	"fmt"
+	"github.com/devitex-soft/argus/engine/internal/i18n"
 	"io/fs"
 	"log/slog"
 	"net/netip"
@@ -51,6 +52,7 @@ type Analyst struct {
 
 type Rule struct {
 	Title     string   `yaml:"title"`
+	TitleEN   string   `yaml:"title_en"` // заголовок для установки с ARGUS_LANG=en
 	ID        string   `yaml:"id"`
 	Level     string   `yaml:"level"` // low | medium | high | critical
 	Tags      []string `yaml:"tags"`
@@ -733,6 +735,9 @@ func LoadFile(path string) (*Rule, error) {
 		}
 	}
 	r.File = filepath.Base(path)
+	if i18n.English() && r.TitleEN != "" {
+		r.Title = r.TitleEN
+	}
 	if r.ID == "" || r.Title == "" {
 		return nil, fmt.Errorf("нужны id и title")
 	}

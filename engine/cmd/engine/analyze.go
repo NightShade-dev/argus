@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/devitex-soft/argus/engine/internal/i18n"
 	"log/slog"
 	"sync"
 	"time"
@@ -87,7 +88,7 @@ func (s *scheduler) admit(incidentID string, cloud bool) (ok bool, why string, l
 	defer s.mu.Unlock()
 	now := s.nowFn()
 	if t, seen := s.last[incidentID]; seen && now.Sub(t) < s.cooldown {
-		return false, fmt.Sprintf("cooldown: разбор %s был %s назад, минимум %s", incidentID, now.Sub(t).Truncate(time.Second), s.cooldown), false
+		return false, fmt.Sprintf(i18n.T("cooldown: разбор %s был %s назад, минимум %s"), incidentID, now.Sub(t).Truncate(time.Second), s.cooldown), false
 	}
 	if day := now.UTC().Format("2006-01-02"); day != s.day {
 		s.day, s.dayCount, s.notified = day, 0, false
@@ -95,7 +96,7 @@ func (s *scheduler) admit(incidentID string, cloud bool) (ok bool, why string, l
 	if cloud && s.limit > 0 && s.dayCount >= s.limit {
 		hit := !s.notified
 		s.notified = true
-		return false, fmt.Sprintf("суточный лимит облачных разборов %d исчерпан (%s)", s.limit, s.day), hit
+		return false, fmt.Sprintf(i18n.T("суточный лимит облачных разборов %d исчерпан (%s)"), s.limit, s.day), hit
 	}
 	if cloud {
 		s.dayCount++
@@ -202,11 +203,11 @@ func (e *engine) analystLimitIncident(ctx context.Context, why string) {
 	id, _ := e.reg.NextID()
 	inc := &incidents.Incident{
 		IncidentID: id, UpdatedAt: ts, CreatedAt: ts, RuleID: analystLimitRuleID,
-		RuleTitle: "Суточный лимит облачных LLM-разборов исчерпан", Level: "medium", Tags: []string{"argus.system", "ops.analyst"},
+		RuleTitle: i18n.T("Суточный лимит облачных LLM-разборов исчерпан"), Level: "medium", Tags: []string{"argus.system", "ops.analyst"},
 		Status: incidents.StatusNew, ActorName: "argus-engine", Node: "argus-engine", Sources: []string{"argus.system"},
 		EventCount: 1, FirstTS: ts, LastTS: ts,
 		Chain: []string{ts + " · " + why},
-		Note:  "Системный инцидент движка. До конца суток (UTC) облачный профиль не вызывается; локальные и mock-профили работают. Поднять предел — ANALYST_DAILY_LIMIT.",
+		Note:  i18n.T("Системный инцидент движка. До конца суток (UTC) облачный профиль не вызывается; локальные и mock-профили работают. Поднять предел — ANALYST_DAILY_LIMIT."),
 	}
 	if err := e.ch.InsertIncidents(ctx, []*incidents.Incident{inc}); err != nil {
 		slog.Warn("analyst limit incident insert", "err", err)

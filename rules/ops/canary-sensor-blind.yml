@@ -4,6 +4,7 @@
 # запись приманок не детектируются. Смотрите `canary status` (local_files[].armed)
 # и `docker logs canary-watch` на узле.
 title: "Canary: датчик приманок не наблюдает"
+title_en: "Canary: decoy sensor is not watching"
 id: a41c-ops-095
 level: medium
 tags: [argus.deception, ops.availability]

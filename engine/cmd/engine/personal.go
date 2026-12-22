@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"github.com/devitex-soft/argus/engine/internal/i18n"
 	"log/slog"
 	"net/mail"
 	"strings"
@@ -90,20 +91,20 @@ func (e *engine) personalTransition(prev *incidents.Incident, in workflowRequest
 	if old != "" && old != in.Actor && old != owner {
 		c := base
 		if owner == "" {
-			c.What = "вы сняты с инцидента"
+			c.What = i18n.T("вы сняты с инцидента")
 		} else {
-			c.What = "инцидент передан " + owner
+			c.What = i18n.T("инцидент передан ") + owner
 		}
 		e.personal.digest.Add(old, c)
 	}
 	if owner != "" && owner != in.Actor && owner != old {
 		c := base
-		c.What = "вам назначен инцидент"
+		c.What = i18n.T("вам назначен инцидент")
 		e.personal.digest.Add(owner, c)
 	}
 	if owner != "" && owner == old && owner != in.Actor && status != prev.Status {
 		c := base
-		c.What = "статус изменён"
+		c.What = i18n.T("статус изменён")
 		e.personal.digest.Add(owner, c)
 	}
 }

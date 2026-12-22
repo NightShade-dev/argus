@@ -2,6 +2,7 @@ package incidents
 
 import (
 	"fmt"
+	"github.com/devitex-soft/argus/engine/internal/i18n"
 	"net/netip"
 	"regexp"
 	"strings"
@@ -27,7 +28,11 @@ const networkFormat = NetworkPrefix + "проверено событий %d из
 	"Страна сети не определяет местоположение человека. Отсутствие совпадений не гарантирует безопасность."
 
 func (n networkCounts) line() string {
-	return fmt.Sprintf(networkFormat, n.checked, n.total, n.listed, n.notListed, n.stale, n.missing,
+	return n.format(i18n.T(networkFormat))
+}
+
+func (n networkCounts) format(layout string) string {
+	return fmt.Sprintf(layout, n.checked, n.total, n.listed, n.notListed, n.stale, n.missing,
 		n.allowed, n.denied, n.success, n.failure, n.unknown, n.asCountry, n.proxyCountry)
 }
 
@@ -95,15 +100,15 @@ func (inc *Incident) ruleSignal() string {
 	var reason string
 	switch inc.RuleID {
 	case "a41c-net-079":
-		reason = "В начале User-Agent указан продукт artex-enrich с версией. Заголовок задаёт клиент, принадлежность запроса к ARTEX не подтверждена."
+		reason = i18n.T("В начале User-Agent указан продукт artex-enrich с версией. Заголовок задаёт клиент, принадлежность запроса к ARTEX не подтверждена.")
 	case "a41c-net-080":
-		reason = "Клиент Norma получил ответы 401, 403 или 404 на разных путях. Библиотека используется и вне ARTEX."
+		reason = i18n.T("Клиент Norma получил ответы 401, 403 или 404 на разных путях. Библиотека используется и вне ARTEX.")
 	case "a41c-net-081":
-		reason = "Один адрес получил ответы 401, 403 или 404 с несколькими семействами HTTP-клиентов. Учитывайте общий выход через NAT."
+		reason = i18n.T("Один адрес получил ответы 401, 403 или 404 с несколькими семействами HTTP-клиентов. Учитывайте общий выход через NAT.")
 	case "a41c-net-082":
-		reason = "User-Agent содержит метку ARTEX-Assessment. Сверьте ID запроса, источник, сервис, время UTC, метод и путь с независимой записью работ. Заголовок не подтверждает разрешение."
+		reason = i18n.T("User-Agent содержит метку ARTEX-Assessment. Сверьте ID запроса, источник, сервис, время UTC, метод и путь с независимой записью работ. Заголовок не подтверждает разрешение.")
 	case "a41c-file-091":
-		reason = "Успешная запись или создание файла с префиксом artex-probe- и пятизначным номером. Проверьте владельца операции и согласованные работы."
+		reason = i18n.T("Успешная запись или создание файла с префиксом artex-probe- и пятизначным номером. Проверьте владельца операции и согласованные работы.")
 	default:
 		return ""
 	}
@@ -111,7 +116,7 @@ func (inc *Incident) ruleSignal() string {
 		return ""
 	}
 	if inc.RuleID == "a41c-file-091" {
-		return signalPrefix + reason
+		return i18n.T(signalPrefix) + reason
 	}
 	var allow, deny, challenge, success, failure, other int
 	for _, ev := range inc.Events {
@@ -134,8 +139,8 @@ func (inc *Incident) ruleSignal() string {
 			other++
 		}
 	}
-	return fmt.Sprintf("%s%s В текущем окне WAF пропустил %d, отклонил %d, запросил проверку %d. Прокси сообщил об успехе %d, об отказе %d. Прочие исходы %d.",
-		signalPrefix, reason, allow, deny, challenge, success, failure, other)
+	return fmt.Sprintf(i18n.T("%s%s В текущем окне WAF пропустил %d, отклонил %d, запросил проверку %d. Прокси сообщил об успехе %d, об отказе %d. Прочие исходы %d."),
+		i18n.T(signalPrefix), reason, allow, deny, challenge, success, failure, other)
 }
 
 // При склейке меняется окно событий. Заменяем только свою сводку, сохраняя
@@ -150,7 +155,7 @@ func (inc *Incident) refreshContext() {
 	}
 	lines = append(lines, eventMeasurements(inc.Events)...)
 	for _, line := range inc.Enrichment {
-		if !strings.HasPrefix(line, NetworkPrefix) && !strings.HasPrefix(line, signalPrefix) && !strings.HasPrefix(line, measurementPrefix) {
+		if !i18n.HasPrefix(line, NetworkPrefix) && !i18n.HasPrefix(line, signalPrefix) && !i18n.HasPrefix(line, measurementPrefix) {
 			lines = append(lines, line)
 		}
 	}
@@ -166,14 +171,18 @@ func (inc *Incident) NetworkContext() string {
 	}
 	var summary string
 	for _, line := range inc.Enrichment {
-		if !strings.HasPrefix(line, NetworkPrefix) {
+		if !i18n.HasPrefix(line, NetworkPrefix) {
 			continue
 		}
 		if summary != "" || len(line) > 1024 {
 			return ""
 		}
+		layout := networkFormat
+		if !strings.HasPrefix(line, NetworkPrefix) {
+			layout = i18n.EN(networkFormat)
+		}
 		var n networkCounts
-		_, err := fmt.Sscanf(line, networkFormat, &n.checked, &n.total, &n.listed, &n.notListed, &n.stale, &n.missing,
+		_, err := fmt.Sscanf(line, layout, &n.checked, &n.total, &n.listed, &n.notListed, &n.stale, &n.missing,
 			&n.allowed, &n.denied, &n.success, &n.failure, &n.unknown, &n.asCountry, &n.proxyCountry)
 		if err != nil || n.total == 0 || n.total > inc.EventCount || n.asCountry > n.total || n.proxyCountry > n.total ||
 			uint64(n.listed)+uint64(n.notListed) != uint64(n.checked) ||
@@ -181,7 +190,7 @@ func (inc *Incident) NetworkContext() string {
 			uint64(n.allowed)+uint64(n.denied)+uint64(n.success)+uint64(n.failure)+uint64(n.unknown) != uint64(n.listed) {
 			return ""
 		}
-		summary = n.line()
+		summary = n.format(layout)
 		if summary != line {
 			return ""
 		}

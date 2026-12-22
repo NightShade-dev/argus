@@ -11,7 +11,10 @@ COPY main.go ./
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /caddy .
 
 # busybox, а не distroless: entrypoint.sh нужны sh, awk, tr, cut, grep.
-FROM ${REGISTRY}/library/busybox:1.37-musl@sha256:fc6dddc4c44b1bfe37f41cae8e67d1693828e8f42a91862816d7953e2c9d3f23
+# Chainguard, а не library/busybox: в том нет базы пакетов, и trivy о его уязвимостях молчит.
+FROM cgr.dev/chainguard/busybox@sha256:582144840f2aa2fb7462e7e9c9cd61850bf2d1fd2f2b5c4a1f96728e02617f79
+# В основе — nonroot; тома /data и /config прежних установок принадлежат root.
+USER 0:0
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /caddy /usr/bin/caddy
 # Как в официальном образе: CA и сертификаты — в /data, autosave.json — в /config.

@@ -51,7 +51,7 @@ func TestBackupCursorsBeforeSpool(t *testing.T) {
 	mock := strings.Replace(fakeDocker, `*" tar "*)`, `*" tar "*)
  case "$*" in
    *collector-state*)
-     shift 5
+     shift 7
      if [ "$1" = sh ]; then
         sh -ec "$3" sh "$HOME/state" || exit 1
      else

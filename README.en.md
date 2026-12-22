@@ -55,6 +55,8 @@ Then ask: â€œFind the most critical open incident and tell me what to do first.â
 What the agent reads goes to its model provider. For real data, use a local model or the `triage`
 profile, which redacts and pseudonymizes personal data.
 
+![Incident page](docs/img/incident.en.png)
+
 ## Connect your sources
 
 | Source | Endpoint |

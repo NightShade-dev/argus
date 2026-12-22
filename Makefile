@@ -38,7 +38,7 @@ check: ## Валидность compose и скриптов: docker compose confi
 	@if command -v shellcheck >/dev/null; then shellcheck -S warning scripts/*.sh scripts/argus; else echo "shellcheck не установлен — пропуск"; fi
 
 lint: ## То же, что CI: gofmt/vet, eslint, cargo fmt/clippy
-	@for m in collector engine policyd mcp triage; do (cd $$m && test -z "$$(gofmt -l .)" && go vet ./...) || exit 1; done
+	@for m in collector engine policyd mcp triage caddy; do (cd $$m && test -z "$$(gofmt -l .)" && go vet ./...) || exit 1; done
 	cd web && npx eslint src
 	cd shipper && cargo fmt --check && cargo clippy --all-targets -- -D warnings
 

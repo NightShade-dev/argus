@@ -9,7 +9,7 @@ ENV_DIR="${BACKUP_DIR-}"
 [ -f .env ] && set -a && . ./.env && set +a
 BACKUP_DIR="${ENV_DIR:-${BACKUP_DIR:-/var/backups/argus}}"
 NAME="${1:?имя бэкапа, например argus-20260906T100000Z}"
-ALPINE="${REGISTRY_MIRROR:-docker.io}/library/alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc"
+ALPINE="${REGISTRY_MIRROR:-docker.io}/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf"
 die() { echo "restore: $*" >&2; exit 1; }
 [[ $NAME =~ ^argus-[0-9]{8}T[0-9]{6}Z$ ]] || die "некорректное имя набора"
 base="$BACKUP_DIR/$NAME"

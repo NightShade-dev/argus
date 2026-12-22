@@ -9,7 +9,7 @@ ENV_DIR="${BACKUP_DIR-}"
 [ -f .env ] && set -a && . ./.env && set +a
 BACKUP_DIR="${ENV_DIR:-${BACKUP_DIR:-/var/backups/argus}}"
 NAME="${1:?имя бэкапа, например argus-20260906T100000Z}"
-ALPINE="${REGISTRY_MIRROR:-docker.io}/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf"
+HELPER="${REGISTRY_MIRROR:-docker.io}/library/busybox:1.37-musl@sha256:fc6dddc4c44b1bfe37f41cae8e67d1693828e8f42a91862816d7953e2c9d3f23"
 die() { echo "restore: $*" >&2; exit 1; }
 [[ $NAME =~ ^argus-[0-9]{8}T[0-9]{6}Z$ ]] || die "некорректное имя набора"
 base="$BACKUP_DIR/$NAME"
@@ -65,7 +65,7 @@ check_empty() {
   [ "$services" = clickhouse ] || die "должен работать только clickhouse"
   tables="$(q "SELECT count() FROM system.tables WHERE database = 'argus' FORMAT TSVRaw")"
   [ "$tables" = 0 ] || die "для восстановления требуется пустая база argus"
-  docker run --rm --network none "${targets[@]}" "$ALPINE" sh -ec '
+  docker run --rm --network none "${targets[@]}" "$HELPER" sh -ec '
     for dir in /dest/*; do
       entries=$(ls -A "$dir")
       [ -z "$entries" ] || { echo "restore: том ${dir##*/} не пуст" >&2; exit 1; }
@@ -90,7 +90,7 @@ stage="$(docker volume create)"
 [ -n "$stage" ] || die "не создан временный том"
 for i in "${!VOLUMES[@]}"; do
   # Дочитываем gzip до конца, даже если tar остановился на конце архива.
-  decrypt "${archives[$i]}" | docker run --rm -i --network none -v "$stage:/stage" "$ALPINE" sh -eo pipefail -c '
+  decrypt "${archives[$i]}" | docker run --rm -i --network none -v "$stage:/stage" "$HELPER" sh -eo pipefail -c '
     mkdir "/stage/$1"
     gzip -dc | { tar xf - -C "/stage/$1" && cat >/dev/null; }
   ' sh "${VOLUMES[$i]}"
@@ -103,7 +103,7 @@ docker compose cp "$base.zip" "clickhouse:$staged_zip"
 echo "restore clickhouse ← $NAME.zip"
 q "RESTORE DATABASE argus FROM Disk('backups', '$file')" >/dev/null
 
-docker run --rm --network none -v "$stage:/stage:ro" "${targets[@]}" "$ALPINE" sh -ec '
+docker run --rm --network none -v "$stage:/stage:ro" "${targets[@]}" "$HELPER" sh -ec '
   for dir in /dest/*; do
     entries=$(ls -A "$dir")
     [ -z "$entries" ] || exit 1

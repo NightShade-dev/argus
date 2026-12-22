@@ -50,7 +50,7 @@ RESERVE_MB="$(num BACKUP_RESERVE_MB "${BACKUP_RESERVE_MB:-10240}" 0 9999999)"
 RESERVE=$((RESERVE_MB * 1048576))
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 NAME="argus-$STAMP"
-ALPINE="${REGISTRY_MIRROR:-docker.io}/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf"
+HELPER="${REGISTRY_MIRROR:-docker.io}/library/busybox:1.37-musl@sha256:fc6dddc4c44b1bfe37f41cae8e67d1693828e8f42a91862816d7953e2c9d3f23"
 # Файлы набора — только такие имена; всё прочее в каталоге скрипт не трогает.
 # Пока набор пишется, его файлы называются *.part: оборванный запуск (в т.ч. kill -9)
 # не оставит набор, похожий на полный старого формата.
@@ -202,7 +202,7 @@ num_or_fail() { [[ $2 =~ ^[0-9]+$ ]] || { say_err "$1: не число ($2)"; re
 vol_bytes() { # оценка архива тома: размер содержимого + 1 МиБ на tar/gzip/шифрование
   local kb
   # du печатает частичный итог и при ошибке обхода — код проверяем явно.
-  kb="$(docker run --rm -v "${PROJECT}_$1:/v:ro" "$ALPINE" du -sk /v | awk 'NR==1 {print $1}')" ||
+  kb="$(docker run --rm --network none -v "${PROJECT}_$1:/v:ro" "$HELPER" du -sk /v | awk 'NR==1 {print $1}')" ||
     { say_err "оценка тома $1: du завершился с ошибкой"; return 1; }
   num_or_fail "оценка тома $1" "$kb" >/dev/null || return 1
   echo $((kb * 1024 + 1048576))
@@ -229,13 +229,13 @@ fi
 FINAL=()
 tarvol() { # имя тома → tar.gz в stdout
   if [ "$1" != collector-state ]; then
-    docker run --rm -v "${PROJECT}_$1:/v:ro" "$ALPINE" tar czf - -C /v .
+    docker run --rm --network none -v "${PROJECT}_$1:/v:ro" "$HELPER" tar czf - -C /v .
     return
   fi
   # В Compose очередь лежит в /state/spool. S3 двигает курсор после
   # записи батча. Сначала архивируем все курсоры, затем обходим spool:
   # иначе в середине tar курсор мог бы обогнать уже снятую очередь.
-  docker run --rm -v "${PROJECT}_$1:/v:ro" "$ALPINE" sh -ec '
+  docker run --rm --network none -v "${PROJECT}_$1:/v:ro" "$HELPER" sh -ec '
     cd "$1"
     set --
     for f in ./* ./.[!.]* ./..?*; do

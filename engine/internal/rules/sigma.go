@@ -59,12 +59,19 @@ func isSigma(tree map[string]any) bool {
 			return false
 		}
 	}
-	for _, block := range det {
-		if argusFields(block) {
-			return false
+	// Имена с точкой (event.action, source.ip) есть и в ECS: правило ARGUS — только если
+	// и сами блоки названы, как в его схеме.
+	argus := false
+	for name, block := range det {
+		switch name {
+		case "selection", "filter":
+			argus = argus || argusFields(block)
+		case "condition":
+		default:
+			return true
 		}
 	}
-	return true
+	return !argus
 }
 
 // argusFields — в блоке есть поля схемы ARGUS (src.ip, attrs.x, outcome): правило

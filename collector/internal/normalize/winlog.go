@@ -90,8 +90,12 @@ func (n *Normalizer) FromWinlog(raw json.RawMessage) (model.Event, bool) {
 	a["EventID"], a["Channel"] = id, channel
 	if a["Data"] == "" { // безымянные поля: у Winlogbeat — param1…, правила ищут их в Data
 		var parts []string
-		for i := 1; a["param"+strconv.Itoa(i)] != ""; i++ {
-			parts = append(parts, a["param"+strconv.Itoa(i)])
+		for i := 1; ; i++ {
+			p, ok := a["param"+strconv.Itoa(i)]
+			if !ok {
+				break
+			}
+			parts = append(parts, p)
 		}
 		if len(parts) > 0 {
 			a["Data"] = strings.Join(parts, "\n")
@@ -170,11 +174,22 @@ func winFields(a map[string]string, m map[string]any) {
 		case []any:
 			parts := make([]string, 0, len(x))
 			for _, p := range x {
-				if _, nested := p.(map[string]any); !nested {
+				item, nested := p.(map[string]any)
+				if !nested {
 					parts = append(parts, fmt.Sprint(p))
+					continue
+				}
+				// [{"#attributes":{"Name":"Image"},"#text":"a.exe"}, …]
+				attr, _ := item["#attributes"].(map[string]any)
+				if name, _ := attr["Name"].(string); name != "" {
+					winFields(a, map[string]any{name: item["#text"]})
+				} else if t, ok := item["#text"]; ok {
+					parts = append(parts, fmt.Sprint(t))
 				}
 			}
-			a[strings.ReplaceAll(k, " ", "")] = strings.Join(parts, "\n")
+			if len(parts) > 0 || len(x) == 0 {
+				a[strings.ReplaceAll(k, " ", "")] = strings.Join(parts, "\n")
+			}
 		default:
 			a[strings.ReplaceAll(k, " ", "")] = fmt.Sprint(x)
 		}

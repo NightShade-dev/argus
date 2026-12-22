@@ -181,3 +181,11 @@ func TestSigmaProxyGroupsByClient(t *testing.T) {
 		t.Fatalf("ключи: %q и %q", a, b)
 	}
 }
+
+// Имена полей ECS совпадают с полями ARGUS, но блоки названы по-сигмовски — это Sigma.
+func TestSigmaWithECSFields(t *testing.T) {
+	r := load(t, sigmaYAML("product: okta", "    selection:\n        event.action: user.login\n    filter_main:\n        source.ip: 10.0.0.1\n    condition: selection and not filter_main\n"))
+	if !r.Sigma || !r.Match(&model.Event{Product: "okta", Attrs: map[string]string{"event.action": "user.login"}}) {
+		t.Fatalf("%+v", r)
+	}
+}

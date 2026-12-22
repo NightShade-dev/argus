@@ -38,6 +38,11 @@ set_var() {
   fi
 }
 
+# Язык новой установки: ARGUS_LANG из окружения, иначе язык системы.
+system_lang() { case "${ARGUS_LANG:-${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}}" in ru*) echo ru ;; *) echo en ;; esac; }
+# say РУССКИЙ АНГЛИЙСКИЙ — сообщение на языке установки ($lang).
+say() { if [ "${lang:-ru}" = en ]; then printf '%s\n' "$2"; else printf '%s\n' "$1"; fi; }
+
 # profiles_with NAME — текущий COMPOSE_PROFILES из .env плюс NAME (без дублей);
 # profiles_without NAME — без него. Печатают новый список через запятую.
 current_profiles() { grep -E '^COMPOSE_PROFILES=' .env | head -1 | cut -d= -f2- | sed 's/[[:space:]]*#.*$//' | tr -d '[:space:]' || true; }
@@ -171,10 +176,9 @@ case "${1:-}" in
     umask 077
     fresh=0
     [ -f .env ] || { cp .env.example .env; fresh=1; echo "init: создан .env из .env.example"; }
-    if grep -qE '^ARGUS_QUICKSTART=1' .env; then fresh=1; fi
     # Язык консоли — по языку системы, только в новой установке: готовую не переключаем.
     if [ "$fresh" = 1 ] && ! grep -qE '^ARGUS_LANG=' .env; then
-      case "${ARGUS_LANG:-${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}}" in ru*) set_var ARGUS_LANG ru ;; *) set_var ARGUS_LANG en ;; esac
+      set_var ARGUS_LANG "$(system_lang)"
     fi
     chmod 600 .env
     for k in CLICKHOUSE_PASSWORD CLICKHOUSE_RO_PASSWORD CLICKHOUSE_CONSOLE_PASSWORD \
@@ -227,32 +231,41 @@ case "${1:-}" in
     if [ "$up" = 1 ]; then make up; fi
     ;;
   quickstart)
+    lang="$(sed -nE 's/^ARGUS_LANG=(ru|en).*/\1/p' .env 2>/dev/null | head -1)"; # Демо без ARGUS_LANG поставлено до появления английского — оно русское.
+    if [ -z "$lang" ]; then if [ -f .env ]; then lang=ru; else lang="$(system_lang)"; fi; fi
     # Только для демо: боевую установку записанный трафик засорил бы.
     if [ -f .env ] && ! grep -qE '^ARGUS_QUICKSTART=1' .env; then
-      echo "quickstart: .env уже настроен — это не демо. Запуск: make up или make deploy" >&2; exit 1
+      say "quickstart: .env уже настроен — это не демо. Запуск: make up или make deploy" "quickstart: .env already belongs to a real installation, not a demo. Start it with make up or make deploy" >&2; exit 1
     fi
     for c in docker curl openssl python3; do
-      command -v "$c" >/dev/null || { echo "quickstart: нужен $c" >&2; exit 1; }
+      command -v "$c" >/dev/null || { say "quickstart: нужен $c" "quickstart: $c is required" >&2; exit 1; }
     done
-    docker info >/dev/null 2>&1 || { echo "quickstart: Docker не запущен или недоступен" >&2; exit 1; }
+    docker info >/dev/null 2>&1 || { say "quickstart: Docker не запущен или недоступен" "quickstart: Docker is not running or not reachable" >&2; exit 1; }
     case "${DOCKER_HOST:-$(docker context inspect --format '{{.Endpoints.docker.Host}}')}" in
-      ssh://*|tcp://*) echo "quickstart: Docker на другой машине — запустите команду там" >&2; exit 1 ;;
+      ssh://*|tcp://*) say "quickstart: Docker на другой машине — запустите команду там" "quickstart: Docker runs on another machine; run this command there" >&2; exit 1 ;;
     esac
     # Свой проект compose: рабочая установка из каталога argus — это проект argus, и без
     # отдельного имени демо пересоздало бы её контейнеры на её же томах.
     export COMPOSE_PROJECT_NAME=argus-demo
     if [ ! -f .env ] && [ -n "$(docker volume ls -q --filter label=com.docker.compose.project=argus-demo)" ]; then
-      echo "quickstart: остались данные прежнего демо, пароли к ним потеряны. Удалить: docker compose -p argus-demo down -v" >&2; exit 1
+      say "quickstart: остались данные прежнего демо, пароли к ним потеряны. Удалить: docker compose -p argus-demo down -v" "quickstart: data from a previous demo is still here and its passwords are lost. Remove it: docker compose -p argus-demo down -v" >&2; exit 1
     fi
     if [ -z "$(docker ps -q --filter label=com.docker.compose.project=argus-demo)" ]; then
       busy=""
       for port in 8443 8445 8089 8088 8090 5514 6514 3001 6060; do
         if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then busy="$busy $port"; fi
       done
-      [ -z "$busy" ] || { echo "quickstart: заняты порты:$busy — освободите их (возможно, ARGUS уже запущен)" >&2; exit 1; }
+      [ -z "$busy" ] || { say "quickstart: заняты порты:$busy — освободите их (возможно, ARGUS уже запущен)" "quickstart: ports in use:$busy. Free them first (is ARGUS already running?)" >&2; exit 1; }
     fi
     # Отметка — до секретов: прерванный первый запуск можно повторить.
-    if [ ! -f .env ]; then (umask 077; cp .env.example .env); fi
+    if [ ! -f .env ]; then
+      (umask 077; cp .env.example .env)
+      set_var ARGUS_LANG "$lang"
+      if [ "$lang" = en ]; then
+        set_var ARGUS_CMDB_FILE ./fixtures/demo/cmdb.en.yml
+        set_var ARGUS_IDENTITIES_FILE ./fixtures/demo/identities.en.yml
+      fi
+    fi
     set_var ARGUS_QUICKSTART 1
     set_var COMPOSE_PROJECT_NAME argus-demo
     "$ROOT/scripts/argus" init --no-up --without-wazuh >/dev/null
@@ -264,7 +277,7 @@ case "${1:-}" in
     newer=0
     if git rev-parse -q --verify "v$APP_VERSION^{commit}" >/dev/null 2>&1 &&
       ! git diff --quiet "v$APP_VERSION" -- caddy collector engine web rules clickhouse docker-compose.yml; then newer=1; fi
-    echo "→ образы $APP_VERSION"
+    say "→ образы $APP_VERSION" "→ images $APP_VERSION"
     # Нет образа под эту версию или архитектуру — up соберёт его из исходников.
     if [ "$newer" = 1 ]; then docker compose pull --quiet clickhouse || true
     else docker compose pull --quiet --ignore-pull-failures || true; fi
@@ -279,11 +292,11 @@ case "${1:-}" in
       if [ "$svc" != clickhouse ] && { [ "$newer" = 1 ] || [ "$have" != "$arch" ]; }; then build+=("$svc"); fi
     done
     if [ "${#build[@]}" -gt 0 ]; then
-      echo "→ нет готовых образов этого кода под $arch: ${build[*]} — собираю из исходников, это несколько минут"
+      say "→ нет готовых образов этого кода под $arch: ${build[*]} — собираю из исходников, это несколько минут" "→ no prebuilt images of this code for $arch: ${build[*]}. Building from source, this takes a few minutes"
       docker compose build --quiet "${build[@]}"
     fi
     docker compose up -d
-    echo "→ жду консоль и движок"
+    say "→ жду консоль и движок" "→ waiting for the console and the engine"
     ready=0
     for _ in $(seq 1 90); do
       # Консоль открывается и без движка, но инцидентов тогда не будет.
@@ -292,13 +305,13 @@ case "${1:-}" in
         curl -fsS --max-time 3 http://localhost:8088/healthz >/dev/null 2>&1; then ready=1; break; fi
       sleep 2
     done
-    [ "$ready" = 1 ] || { docker compose ps; echo "quickstart: сервисы не ответили за 3 минуты — docker compose -p argus-demo logs web engine collector caddy" >&2; exit 1; }
-    echo "→ демо-данные"
+    [ "$ready" = 1 ] || { docker compose ps; say "quickstart: сервисы не ответили за 3 минуты — docker compose -p argus-demo logs web engine collector caddy" "quickstart: services did not respond within 3 minutes. See docker compose -p argus-demo logs web engine collector caddy" >&2; exit 1; }
+    say "→ демо-данные" "→ demo data"
     for f in august identity; do
       answer="$("$ROOT/scripts/argus" replay "fixtures/events/$f.ndjson")" || answer="коллектор не ответил"
       case "$answer" in
         *'"accepted"'*) ;;
-        *) echo "quickstart: события $f не приняты: $answer" >&2; exit 1 ;;
+        *) say "quickstart: события $f не приняты: $answer" "quickstart: events from $f were not accepted: $answer" >&2; exit 1 ;;
       esac
     done
     # Учётку admin консоль создаёт при первом обращении к странице входа.
@@ -309,7 +322,16 @@ case "${1:-}" in
       [ -n "$pass" ] || sleep 1
       i=$((i + 1))
     done
-    printf '\nГотово: https://localhost:8443 (сертификат самоподписанный)\n  логин:  admin\n  пароль: %s\nИнциденты появятся в течение минуты. Удалить всё: docker compose -p argus-demo down -v && rm .env\n' "${pass:-тот, что вы задали}"
+    pass="${pass:-$(say "тот, что вы задали" "the one you set")}"
+    say "
+Готово: https://localhost:8443 (сертификат самоподписанный)
+  логин:  admin
+  пароль: $pass
+Инциденты появятся в течение минуты. Удалить всё: docker compose -p argus-demo down -v && rm .env" "
+Ready: https://localhost:8443 (self-signed certificate)
+  user:     admin
+  password: $pass
+Incidents show up within a minute. Remove everything: docker compose -p argus-demo down -v && rm .env"
     ;;
   rules)
     shift

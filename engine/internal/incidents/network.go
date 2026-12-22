@@ -42,7 +42,13 @@ var (
 )
 
 func networkSummary(events []*model.Event) string {
-	var n networkCounts
+	if n := countNetwork(events); n.total != 0 {
+		return n.line()
+	}
+	return ""
+}
+
+func countNetwork(events []*model.Event) (n networkCounts) {
 	for _, ev := range events {
 		if ev == nil || (ev.Action != "proxy.access" && ev.Action != "http.attack" && ev.Action != "http.request") {
 			continue
@@ -85,10 +91,7 @@ func networkSummary(events []*model.Event) string {
 			n.missing++
 		}
 	}
-	if n.total == 0 {
-		return ""
-	}
-	return n.line()
+	return n
 }
 
 // Keep a human-readable basis after the events have left memory. No
@@ -112,7 +115,7 @@ func (inc *Incident) ruleSignal() string {
 	default:
 		return ""
 	}
-	if shipped, ok := registry.LookupRule(inc.RuleID); !ok || shipped.Title != inc.RuleTitle {
+	if shipped, ok := registry.LookupRule(inc.RuleID); !ok || !shipped.HasTitle(inc.RuleTitle) {
 		return ""
 	}
 	if inc.RuleID == "a41c-file-091" {
@@ -165,35 +168,61 @@ func (inc *Incident) refreshContext() {
 // NetworkContext строит сводку из событий, а при повторном чтении допускает
 // только одну каноническую строку со сходящимися счётчиками. Произвольный
 // текст обогащения, коды стран и исходные атрибуты в модель не передаются.
+// Текст всегда по-русски: вход классификатора и датасета не зависит от языка
+// установки.
 func (inc *Incident) NetworkContext() string {
 	if len(inc.Events) != 0 {
-		return networkSummary(inc.Events)
+		if n := countNetwork(inc.Events); n.total != 0 {
+			return n.format(networkFormat)
+		}
+		return ""
 	}
 	var summary string
 	for _, line := range inc.Enrichment {
 		if !i18n.HasPrefix(line, NetworkPrefix) {
 			continue
 		}
-		if summary != "" || len(line) > 1024 {
+		n, ok := parseNetwork(line)
+		if summary != "" || !ok || n.total > inc.EventCount {
 			return ""
 		}
-		layout := networkFormat
-		if !strings.HasPrefix(line, NetworkPrefix) {
-			layout = i18n.EN(networkFormat)
-		}
-		var n networkCounts
-		_, err := fmt.Sscanf(line, layout, &n.checked, &n.total, &n.listed, &n.notListed, &n.stale, &n.missing,
-			&n.allowed, &n.denied, &n.success, &n.failure, &n.unknown, &n.asCountry, &n.proxyCountry)
-		if err != nil || n.total == 0 || n.total > inc.EventCount || n.asCountry > n.total || n.proxyCountry > n.total ||
-			uint64(n.listed)+uint64(n.notListed) != uint64(n.checked) ||
-			uint64(n.checked)+uint64(n.stale)+uint64(n.missing) != uint64(n.total) ||
-			uint64(n.allowed)+uint64(n.denied)+uint64(n.success)+uint64(n.failure)+uint64(n.unknown) != uint64(n.listed) {
-			return ""
-		}
-		summary = n.format(layout)
-		if summary != line {
-			return ""
-		}
+		summary = n.format(networkFormat)
 	}
 	return summary
+}
+
+// parseNetwork читает сводку, записанную на любом из двух языков.
+func parseNetwork(line string) (n networkCounts, ok bool) {
+	if len(line) > 1024 {
+		return n, false
+	}
+	layout := networkFormat
+	if !strings.HasPrefix(line, NetworkPrefix) {
+		layout = i18n.EN(networkFormat)
+	}
+	_, err := fmt.Sscanf(line, layout, &n.checked, &n.total, &n.listed, &n.notListed, &n.stale, &n.missing,
+		&n.allowed, &n.denied, &n.success, &n.failure, &n.unknown, &n.asCountry, &n.proxyCountry)
+	if err != nil || n.total == 0 || n.asCountry > n.total || n.proxyCountry > n.total ||
+		uint64(n.listed)+uint64(n.notListed) != uint64(n.checked) ||
+		uint64(n.checked)+uint64(n.stale)+uint64(n.missing) != uint64(n.total) ||
+		uint64(n.allowed)+uint64(n.denied)+uint64(n.success)+uint64(n.failure)+uint64(n.unknown) != uint64(n.listed) {
+		return n, false
+	}
+	return n, n.format(layout) == line
+}
+
+// CanonicalNetworkLine — сводка по-русски, LocalNetworkLine — на языке
+// установки; строка другого вида возвращается как есть.
+func CanonicalNetworkLine(line string) string {
+	if n, ok := parseNetwork(line); ok {
+		return n.format(networkFormat)
+	}
+	return line
+}
+
+func LocalNetworkLine(line string) string {
+	if n, ok := parseNetwork(line); ok {
+		return n.line()
+	}
+	return line
 }

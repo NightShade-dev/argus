@@ -31,8 +31,16 @@ const DefaultDir = "/usr/share/argus/shipped"
 
 // Rule — поставляемое правило.
 type Rule struct {
-	Title string
-	Tags  []string
+	Title     string // на языке установки
+	TitleBase string // из файла правила, одинаков при любом языке
+	TitleEN   string
+	Tags      []string
+}
+
+// HasTitle — title принадлежит правилу на любом из языков: инцидент хранит
+// заголовок на языке, который действовал при записи.
+func (r Rule) HasTitle(title string) bool {
+	return title != "" && (title == r.TitleBase || title == r.TitleEN)
 }
 
 type snapshot struct {
@@ -86,7 +94,7 @@ func LoadDirs(rulesDir, fixturesDir string) error {
 		if err != nil {
 			return fmt.Errorf("%s: %w", p, err)
 		}
-		s.rules[r.ID] = Rule{Title: r.Title, Tags: r.Tags}
+		s.rules[r.ID] = Rule{Title: r.Title, TitleBase: r.TitleBase, TitleEN: r.TitleEN, Tags: r.Tags}
 		for _, t := range r.Tags {
 			s.tags[t] = true
 		}

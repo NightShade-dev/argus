@@ -7,10 +7,12 @@ import (
 	"github.com/devitex-soft/argus/engine/internal/i18n"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/devitex-soft/argus/engine/internal/incidents"
+	"github.com/devitex-soft/argus/engine/internal/registry"
 	"github.com/devitex-soft/argus/engine/internal/systemone"
 )
 
@@ -90,15 +92,31 @@ func (layaBackend) Analyze(ctx context.Context, p Profile, client *http.Client, 
 	}
 	// Reuse only canonical lines from DecisionState, never text from the server.
 	first, _, _ := strings.Cut(state, "\n")
-	evidence := []string{first}
+	evidence := []string{localRuleLine(first)}
 	for line := range strings.SplitSeq(state, "\n") {
 		if i18n.HasPrefix(line, incidents.NetworkPrefix) || strings.HasPrefix(line, "Duration: ") {
-			evidence = append(evidence, line)
+			evidence = append(evidence, incidents.LocalNetworkLine(line))
 		}
 	}
 	v := Verdict{SummaryRU: fmt.Sprintf(i18n.T("%s Оценка модели %.3f. Это не вероятность взлома."), summary, score),
 		Evidence: evidence, FirstAction: action, Confidence: float32(score), modelRevision: revision, layaPositive: score >= 0.5}
 	return v, 0, nil
+}
+
+var ruleLineRe = regexp.MustCompile(`^Rule: (.*) \(([^()]+)\), level \S+$`)
+
+// localRuleLine shows the shipped rule title in the language of the install:
+// the state itself always carries the title from the rule file.
+func localRuleLine(line string) string {
+	m := ruleLineRe.FindStringSubmatch(line)
+	if m == nil {
+		return line
+	}
+	r, ok := registry.LookupRule(m[2])
+	if !ok || r.TitleBase != m[1] {
+		return line
+	}
+	return "Rule: " + r.Title + strings.TrimPrefix(line, "Rule: "+m[1])
 }
 
 // The model selects urgency, never a command. Offer concrete triage steps

@@ -466,8 +466,8 @@ services:
       RISK_REPORT_INTERVAL: ${RISK_REPORT_INTERVAL:-}
     volumes:
       - ${ARGUS_USER_RULES_DIR:-./rules.d}:/etc/argus/rules.d:ro
-      - ./cmdb.yml:/etc/argus/cmdb.yml:ro
-      - ./identities.yml:/etc/argus/identities.yml:ro
+      - ${ARGUS_CMDB_FILE:-./cmdb.yml}:/etc/argus/cmdb.yml:ro
+      - ${ARGUS_IDENTITIES_FILE:-./identities.yml}:/etc/argus/identities.yml:ro
       - ./caddy/certs:/certs:ro
     ports:
       - "127.0.0.1:8090:8090"   # /metrics и /healthz — только localhost

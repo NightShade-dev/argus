@@ -53,6 +53,7 @@ type Analyst struct {
 type Rule struct {
 	Title     string   `yaml:"title"`
 	TitleEN   string   `yaml:"title_en"` // заголовок для установки с ARGUS_LANG=en
+	TitleBase string   `yaml:"-"`        // title из файла независимо от языка установки
 	ID        string   `yaml:"id"`
 	Level     string   `yaml:"level"` // low | medium | high | critical
 	Tags      []string `yaml:"tags"`
@@ -735,6 +736,7 @@ func LoadFile(path string) (*Rule, error) {
 		}
 	}
 	r.File = filepath.Base(path)
+	r.TitleBase = r.Title
 	if i18n.English() && r.TitleEN != "" {
 		r.Title = r.TitleEN
 	}

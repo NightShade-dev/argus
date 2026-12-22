@@ -315,6 +315,8 @@ func (p *Pseudonyms) chainLine(line string) (string, bool) {
 
 var (
 	enrichHeadRe = regexp.MustCompile(`^(edr\.process_tree|ngfw\.sessions): (\d+ событий за окно|событий в окне нет|ошибка запроса|\d+ events in the window|no events in the window|query failed)`)
+	// Вход моделей не зависит от языка установки.
+	enrichHeadRU = strings.NewReplacer("no events in the window", "событий в окне нет", "events in the window", "событий за окно", "query failed", "ошибка запроса")
 	// Ленивые группы: критичность — первая после шаблона, а не слово из заметки.
 	cmdbCritRe = regexp.MustCompile(`^cmdb: .*?(?: — владелец .*?, команда .*?, критичность|: owner .*?, team .*?, criticality) (\S+)`)
 )
@@ -326,7 +328,7 @@ func (p *Pseudonyms) enrichLine(line string) (string, bool) {
 		return "Measurement: " + value, true
 	}
 	if m := enrichHeadRe.FindStringSubmatch(line); m != nil {
-		return m[1] + ": " + m[2], true
+		return m[1] + ": " + enrichHeadRU.Replace(m[2]), true
 	}
 	if m := cmdbCritRe.FindStringSubmatch(line); m != nil {
 		crit := m[1]
@@ -384,7 +386,7 @@ func Rule(inc *incidents.Incident) (id, title string, tags []string) {
 		}
 	}
 	if shipped {
-		return inc.RuleID, r.Title, tags
+		return inc.RuleID, r.TitleBase, tags
 	}
 	return "[rule]", "[rule]", tags
 }
@@ -437,7 +439,7 @@ func DecisionStateWith(inc *incidents.Incident, p *Pseudonyms) string {
 		enr = append(enr, network)
 	}
 	for _, line := range inc.Enrichment {
-		if network != "" && line == network {
+		if network != "" && incidents.CanonicalNetworkLine(line) == network {
 			continue
 		}
 		if s, ok := p.enrichLine(line); ok {

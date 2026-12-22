@@ -6,9 +6,10 @@
 and CI into ClickHouse, detects attacks and outages with rules kept in git, and tracks each
 incident until it is closed.
 
-> The console UI and the full manual are in Russian only for now. Translations are welcome.
+> The console follows your system language: English, or Russian on Russian systems. Override it with
+> `ARGUS_LANG=en`. The full [manual](docs/manual.md) is in Russian only for now; translations are welcome.
 
-![ARGUS overview](docs/img/overview.png)
+![ARGUS overview](docs/img/overview.en.png)
 
 ## Try it
 
@@ -35,6 +36,22 @@ Incidents show up within a minute.
   server, and signed webhooks for your own agent.
 - **Self-contained.** No telemetry and no required cloud. Images are signed with cosign, and a
   release with a HIGH or CRITICAL vulnerability does not ship.
+
+## Let an AI agent investigate
+
+The MCP server gives an agent read-only access to incidents, events, and person timelines.
+Start it next to the demo:
+
+```sh
+APP_VERSION=$(cat VERSION) docker compose -p argus-demo --profile mcp up -d mcp
+export ARGUS_MCP_HTTP_TOKEN=$(sed -n 's/^ARGUS_MCP_HTTP_TOKEN=//p' .env)
+claude mcp add --transport http argus http://127.0.0.1:18095/mcp \
+  --header "Authorization: Bearer $ARGUS_MCP_HTTP_TOKEN"
+```
+
+Then ask: “Find the most critical open incident and tell me what to do first.” Any MCP client works.
+What the agent reads goes to its model provider. For real data, use a local model or the `triage`
+profile, which redacts and pseudonymizes personal data.
 
 ## Connect your sources
 

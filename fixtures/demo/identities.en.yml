@@ -1,0 +1,51 @@
+# Subject passports for the English demo (argus quickstart): people and their aliases.
+# The format is documented in identities.yml. Same people and aliases as there.
+persons:
+  i.petrov:
+    display: "Ivan Petrov"
+    kind: person
+    team: platform
+    aliases:
+      - {kind: email, value: i.petrov@example.org}
+      - {kind: email, value: i.petrov@corp.local, note: "NGFW email (demo traffic)"}
+      - {kind: login, value: ipetrov}
+      - {kind: login, value: i.petrov, note: "EDR and NGFW login (demo traffic)"}
+      - {kind: uid, value: "oidc:i.petrov", note: "k8s audit subject (demo traffic)"}
+      - {kind: uid, value: "1001", note: "IdP user ID"}
+      - {kind: phone, value: "+7 (999) 123-45-67", note: "work, OTP"}
+      - {kind: ip, value: 10.77.0.11, note: "laptop, permanent VPN address"}
+  a.sidorov:
+    display: "Alexey Sidorov"
+    team: data
+    aliases:
+      - {kind: email, value: a.sidorov@example.org}
+      - {kind: login, value: asidorov}
+      - {kind: login, value: a.sidorov, note: "EDR login (demo traffic)"}
+      - {kind: uid, value: "1002"}
+      - {kind: ip, value: 10.77.0.23, confidence: 0.9, note: "new laptop, VPN"}
+  svc-backup:
+    display: "svc-backup (backups)"
+    kind: service
+    team: infra
+    aliases:
+      - {kind: login, value: svc-backup}
+  project-7-bot:
+    display: "project_7_bot (CI bot, project 7)"
+    kind: service
+    team: platform
+    aliases:
+      - {kind: login, value: project_7_bot}
+  s.ivanova:
+    display: "Svetlana Ivanova"
+    team: infra
+    aliases:
+      - {kind: email, value: s.ivanova@example.org}
+      - {kind: login, value: sivanova}
+      - {kind: uid, value: "1003"}
+      - {kind: ip, value: 10.77.0.31}
+
+policies:
+  ip:    { sources: ["event:vpn.*"], max_open: 3, churn: { max: 20, window: 24h }, on_violation: flag }
+  host:  { sources: ["event:mdm.*"], max_open: 1, churn: { max: 1, window: 30d }, on_violation: hold }
+  email: { sources: ["event:idp.*"], churn: { max: 1, window: 90d }, on_violation: reject }
+  phone: { sources: ["event:idp.*", "event:otp.*"], max_open: 2, on_violation: flag }

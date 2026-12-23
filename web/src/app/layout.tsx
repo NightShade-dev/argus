@@ -1,3 +1,4 @@
+import { LANG, tr } from "@/lib/i18n";
 import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
 import "./globals.css";
@@ -16,7 +17,7 @@ const plexMono = IBM_Plex_Mono({
 
 export const metadata: Metadata = {
   title: { default: "ARGUS SIEM", template: "%s · ARGUS SIEM" },
-  description: "ARGUS SIEM — коллекторы, правила в git, LLM-аналитик, инциденты",
+  description: tr("ARGUS SIEM — коллекторы, правила в git, LLM-аналитик, инциденты"),
   applicationName: "ARGUS SIEM",
   robots: { index: false, follow: false },
 };
@@ -28,7 +29,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="ru" className={`${plexSans.variable} ${plexMono.variable} antialiased`}>
+    <html lang={LANG} className={`${plexSans.variable} ${plexMono.variable} antialiased`}>
       <body>{children}</body>
     </html>
   );

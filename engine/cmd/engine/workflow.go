@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"github.com/devitex-soft/argus/engine/internal/i18n"
 	"log/slog"
 	"strings"
 	"time"
@@ -31,7 +32,7 @@ type workflowResult struct {
 	ConfirmedExceptions []string `json:"confirmed_exceptions,omitzero"`
 }
 
-var errIncidentMissing = errors.New("инцидент не найден")
+var errIncidentMissing = errors.New(i18n.T("инцидент не найден"))
 
 type workflowUserError string
 
@@ -46,22 +47,22 @@ func workflowDecision(inc *incidents.Incident, in workflowRequest) (status, owne
 		return "", "", errIncidentMissing
 	}
 	if in.Actor == "" || len(in.Actor) > 120 || (in.Role != "analyst" && in.Role != "admin") {
-		return "", "", workflowUserError("некорректный пользователь")
+		return "", "", workflowUserError(i18n.T("некорректный пользователь"))
 	}
 	if inc.Status == incidents.StatusClosed || inc.Status == incidents.StatusFalsePositive {
-		return "", "", workflowUserError("инцидент уже завершён")
+		return "", "", workflowUserError(i18n.T("инцидент уже завершён"))
 	}
 	if in.Kind != "status" && in.Label != nil {
-		return "", "", workflowUserError("метка ставится только при завершении")
+		return "", "", workflowUserError(i18n.T("метка ставится только при завершении"))
 	}
 	if len(in.Exceptions) > 0 {
 		if in.Kind != "status" || in.Status != incidents.StatusFalsePositive || inc.RuleID == "" {
-			return "", "", workflowUserError("исключения допустимы только при ложном срабатывании правила")
+			return "", "", workflowUserError(i18n.T("исключения допустимы только при ложном срабатывании правила"))
 		}
 		seen := make(map[string]bool)
 		for _, x := range in.Exceptions {
 			if !eval.ExceptionFieldAllowed(x.Field) || seen[x.Field] || strings.TrimSpace(x.Value) == "" {
-				return "", "", workflowUserError("некорректное исключение")
+				return "", "", workflowUserError(i18n.T("некорректное исключение"))
 			}
 			seen[x.Field] = true
 		}
@@ -69,18 +70,18 @@ func workflowDecision(inc *incidents.Incident, in workflowRequest) (status, owne
 	switch in.Kind {
 	case "take":
 		if inc.Owner != "" && inc.Owner != in.Actor {
-			return "", "", workflowUserError("инцидент назначен другому аналитику")
+			return "", "", workflowUserError(i18n.T("инцидент назначен другому аналитику"))
 		}
 		if inc.Owner == in.Actor && inc.Status == incidents.StatusInProgress {
-			return "", "", workflowUserError("инцидент уже в работе")
+			return "", "", workflowUserError(i18n.T("инцидент уже в работе"))
 		}
 		return incidents.StatusInProgress, in.Actor, nil
 	case "assign":
 		if in.Role != "admin" {
-			return "", "", workflowUserError("назначение доступно администратору")
+			return "", "", workflowUserError(i18n.T("назначение доступно администратору"))
 		}
 		if in.Owner == "" || len(in.Owner) > 120 || in.Owner == inc.Owner || strings.ContainsAny(in.Owner, "\r\n") {
-			return "", "", workflowUserError("некорректный новый ответственный")
+			return "", "", workflowUserError(i18n.T("некорректный новый ответственный"))
 		}
 		if inc.Status == incidents.StatusNew {
 			return incidents.StatusNew, in.Owner, nil
@@ -94,13 +95,13 @@ func workflowDecision(inc *incidents.Incident, in workflowRequest) (status, owne
 		// важности, а не о том, кто разбирает, и автоматика не должна
 		// эскалировать его повторно (Sweep не трогает escalated).
 		if inc.Owner == "" {
-			return "", "", workflowUserError("у инцидента нет ответственного")
+			return "", "", workflowUserError(i18n.T("у инцидента нет ответственного"))
 		}
 		if in.Role != "admin" && inc.Owner != in.Actor {
-			return "", "", workflowUserError("снять ответственного может администратор или сам ответственный")
+			return "", "", workflowUserError(i18n.T("снять ответственного может администратор или сам ответственный"))
 		}
 		if utf8.RuneCountInString(strings.TrimSpace(in.Reason)) > 2000 {
-			return "", "", workflowUserError("причина длиннее 2000 символов")
+			return "", "", workflowUserError(i18n.T("причина длиннее 2000 символов"))
 		}
 		if inc.Status == incidents.StatusEscalated {
 			return incidents.StatusEscalated, "", nil
@@ -108,28 +109,28 @@ func workflowDecision(inc *incidents.Incident, in workflowRequest) (status, owne
 		return incidents.StatusNew, "", nil
 	case "status":
 		if inc.Owner != in.Actor || inc.Status == incidents.StatusNew || inc.Status == incidents.StatusWaitingOwner {
-			return "", "", workflowUserError("сначала возьмите инцидент на себя")
+			return "", "", workflowUserError(i18n.T("сначала возьмите инцидент на себя"))
 		}
 		switch in.Status {
 		case incidents.StatusEscalated, incidents.StatusInProgress, incidents.StatusObserving, incidents.StatusClosed, incidents.StatusFalsePositive:
 			if in.Status == incidents.StatusClosed || in.Status == incidents.StatusFalsePositive {
 				reason := strings.TrimSpace(in.Reason)
 				if size := utf8.RuneCountInString(reason); size < 10 || size > 2000 {
-					return "", "", workflowUserError("для завершения укажите причину от 10 до 2000 символов")
+					return "", "", workflowUserError(i18n.T("для завершения укажите причину от 10 до 2000 символов"))
 				}
 			}
 			if inc.Status == in.Status {
-				return "", "", workflowUserError("статус не изменился")
+				return "", "", workflowUserError(i18n.T("статус не изменился"))
 			}
 			if err := validateLabel(inc, in.Status, in.Label); err != nil {
 				return "", "", err
 			}
 			return in.Status, in.Actor, nil
 		default:
-			return "", "", workflowUserError("некорректный статус")
+			return "", "", workflowUserError(i18n.T("некорректный статус"))
 		}
 	default:
-		return "", "", workflowUserError("неизвестная операция")
+		return "", "", workflowUserError(i18n.T("неизвестная операция"))
 	}
 }
 

@@ -1,5 +1,7 @@
 // Спецификация дашборда: чистая нормализация без server-only, чтобы одна и та
 // же функция проверяла JSON и в редакторе (клиент), и при сохранении (сервер).
+import { tr } from "../i18n";
+
 
 export type PanelType = "timeseries" | "bar" | "stat" | "table";
 
@@ -48,11 +50,11 @@ function num(v: unknown, min: number, max: number, dflt: number): number {
 
 /** Строгая нормализация: лишние поля отбрасываются, лимиты — ошибкой, а не молча. */
 export function normalizeSpec(input: unknown, id?: string): DashboardSpec {
-  if (!input || typeof input !== "object" || Array.isArray(input)) throw new SpecError("Спецификация должна быть JSON-объектом");
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new SpecError(tr("Спецификация должна быть JSON-объектом"));
   const spec = input as Record<string, unknown>;
   const rawPanels = spec.panels ?? [];
-  if (!Array.isArray(rawPanels)) throw new SpecError("Поле panels должно быть массивом");
-  if (rawPanels.length > SPEC_LIMITS.maxPanels) throw new SpecError(`Не больше ${SPEC_LIMITS.maxPanels} панелей на дашборд`);
+  if (!Array.isArray(rawPanels)) throw new SpecError(tr("Поле panels должно быть массивом"));
+  if (rawPanels.length > SPEC_LIMITS.maxPanels) throw new SpecError(tr("Не больше {0} панелей на дашборд", SPEC_LIMITS.maxPanels));
   const seen = new Set<string>();
   const panels: Panel[] = rawPanels.map((raw, i) => {
     const p = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
@@ -61,7 +63,7 @@ export function normalizeSpec(input: unknown, id?: string): DashboardSpec {
     while (seen.has(pid)) pid = `${pid}-${i + 1}`;
     seen.add(pid);
     const sql = str(p.sql, SPEC_LIMITS.maxSqlLen + 1);
-    if (sql.length > SPEC_LIMITS.maxSqlLen) throw new SpecError(`Панель ${i + 1}: запрос длиннее ${SPEC_LIMITS.maxSqlLen} символов`);
+    if (sql.length > SPEC_LIMITS.maxSqlLen) throw new SpecError(tr("Панель {0}: запрос длиннее {1} символов", i + 1, SPEC_LIMITS.maxSqlLen));
     const type = PANEL_TYPES.includes(p.type as PanelType) ? (p.type as PanelType) : "table";
     const series = str(p.series, 64).trim();
     const unit = str(p.unit, 16).trim();
@@ -80,12 +82,12 @@ export function normalizeSpec(input: unknown, id?: string): DashboardSpec {
   const rawRefresh = spec.refresh == null ? "" : String(spec.refresh).trim();
   if (rawRefresh) {
     const m = /^(\d{1,4})s$/.exec(rawRefresh);
-    if (!m) throw new SpecError("Автообновление: число секунд и «s», например 30s");
+    if (!m) throw new SpecError(tr("Автообновление: число секунд и «s», например 30s"));
     const sec = Number(m[1]);
-    if (sec < SPEC_LIMITS.minRefreshSec) throw new SpecError(`Автообновление не чаще ${SPEC_LIMITS.minRefreshSec}s`);
+    if (sec < SPEC_LIMITS.minRefreshSec) throw new SpecError(tr("Автообновление не чаще {0}s", SPEC_LIMITS.minRefreshSec));
     refresh = `${sec}s`;
   }
-  const title = str(spec.title, 120).trim() || "Без названия";
+  const title = str(spec.title, 120).trim() || tr("Без названия");
   const description = str(spec.description, 500).trim();
   return {
     id: id ?? str(spec.id, 64),
@@ -105,17 +107,17 @@ export function refreshSeconds(spec: Pick<DashboardSpec, "refresh">): number {
 /** Импорт JSON из редактора: размер, разбор, нормализация — ошибка человеку, не исключение. */
 export function parseDashboardJson(text: string, id?: string): { ok: true; spec: DashboardSpec; error: null } | { ok: false; spec: null; error: string } {
   const bytes = new TextEncoder().encode(text).length;
-  if (bytes > SPEC_LIMITS.maxJsonBytes) return { ok: false, spec: null, error: `JSON больше ${Math.round(SPEC_LIMITS.maxJsonBytes / 1024)} КБ` };
+  if (bytes > SPEC_LIMITS.maxJsonBytes) return { ok: false, spec: null, error: tr("JSON больше {0} КБ", Math.round(SPEC_LIMITS.maxJsonBytes / 1024)) };
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch (e) {
-    return { ok: false, spec: null, error: `JSON не разбирается: ${e instanceof Error ? e.message.slice(0, 120) : "синтаксис"}` };
+    return { ok: false, spec: null, error: tr("JSON не разбирается: {0}", e instanceof Error ? e.message.slice(0, 120) : tr("синтаксис")) };
   }
   try {
     return { ok: true, spec: normalizeSpec(parsed, id), error: null };
   } catch (e) {
-    return { ok: false, spec: null, error: e instanceof SpecError ? e.message : "Спецификация не прошла проверку" };
+    return { ok: false, spec: null, error: e instanceof SpecError ? e.message : tr("Спецификация не прошла проверку") };
   }
 }
 

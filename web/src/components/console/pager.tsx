@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import Link from "@/components/console/link";
 import { Button } from "@/components/ui/button";
 import { fmtNum } from "@/lib/shared/time";
@@ -24,28 +25,28 @@ export function Pager({
   const from = pageSize ? (page - 1) * pageSize + 1 : null;
   const to = pageSize && total != null ? Math.min(total, page * pageSize) : null;
   return (
-    <nav className="mt-4 flex flex-wrap items-center gap-2 font-mono text-xs" aria-label="Страницы">
+    <nav className="mt-4 flex flex-wrap items-center gap-2 font-mono text-xs" aria-label={tr("Страницы")}>
       {page <= 1 ? (
         <Button asChild variant="secondary" size="sm" className="opacity-40">
-          <span aria-disabled="true" aria-label="Предыдущая страница">←</span>
+          <span aria-disabled="true" aria-label={tr("Предыдущая страница")}>←</span>
         </Button>
       ) : (
         <Button asChild variant="secondary" size="sm">
-          <Link href={href(page - 1)} rel="prev" aria-label="Предыдущая страница">←</Link>
+          <Link href={href(page - 1)} rel="prev" aria-label={tr("Предыдущая страница")}>←</Link>
         </Button>
       )}
       <span className="text-muted-foreground">
-        страница {fmtNum(page)} из {fmtNum(pages)}
-        {total != null && from != null && to != null && total > 0 && <> · строки {fmtNum(from)}–{fmtNum(to)} из {fmtNum(total)}</>}
-        {capped && page >= pages && <> · дальше — уточните фильтры</>}
+        {tr("страница ")}{fmtNum(page)}{tr(" из ")}{fmtNum(pages)}
+        {total != null && from != null && to != null && total > 0 && <>{tr(" · строки ")}{fmtNum(from)}–{fmtNum(to)}{tr(" из ")}{fmtNum(total)}</>}
+        {capped && page >= pages && <>{tr(" · дальше — уточните фильтры")}</>}
       </span>
       {page >= pages ? (
         <Button asChild variant="secondary" size="sm" className="opacity-40">
-          <span aria-disabled="true" aria-label="Следующая страница">→</span>
+          <span aria-disabled="true" aria-label={tr("Следующая страница")}>→</span>
         </Button>
       ) : (
         <Button asChild variant="secondary" size="sm">
-          <Link href={href(page + 1)} rel="next" aria-label="Следующая страница">→</Link>
+          <Link href={href(page + 1)} rel="next" aria-label={tr("Следующая страница")}>→</Link>
         </Button>
       )}
     </nav>
@@ -72,7 +73,7 @@ export function SortLink({
     <Link
       href={href(field, nextDir)}
       className={active ? "text-foreground underline decoration-[var(--ring)] underline-offset-4" : "hover:text-foreground"}
-      aria-label={`Сортировать по «${label}» ${nextDir === "asc" ? "по возрастанию" : "по убыванию"}`}
+      aria-label={tr("Сортировать по «{0}» {1}", label, nextDir === "asc" ? tr("по возрастанию") : tr("по убыванию"))}
     >
       {label}
       <span aria-hidden className="ml-1">{active ? (dir === "asc" ? "↑" : "↓") : "↕"}</span>

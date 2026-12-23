@@ -1,5 +1,6 @@
 "use server";
 
+import { tr } from "./i18n";
 import { revalidatePath } from "next/cache";
 import { authorize, createUser, deleteUser, listUsers, resetUserPassword, type Role } from "./auth";
 import type { FormState } from "./actions";
@@ -47,16 +48,16 @@ export async function setUserEmailAction(_prev: FormState, formData: FormData): 
   if (!a.ok) return { error: a.error };
   const name = String(formData.get("name") ?? "");
   const email = parseContactEmail(String(formData.get("email") ?? ""));
-  if (email === null) return { error: "Некорректный адрес почты" };
+  if (email === null) return { error: tr("Некорректный адрес почты") };
   const users = await listUsers();
-  if (!users.some((u) => u.name === name)) return { error: "Пользователь не найден" };
+  if (!users.some((u) => u.name === name)) return { error: tr("Пользователь не найден") };
   try {
     await setUserEmail(name, email, a.session.user);
   } catch (err) {
     console.error("user.email:", err instanceof Error ? err.message : err);
-    return { error: "хранилище недоступно — повторите позже" };
+    return { error: tr("хранилище недоступно — повторите позже") };
   }
-  await audit(a.session.user, "user.email", name, email ? "адрес для уведомлений задан" : "адрес для уведомлений снят");
+  await audit(a.session.user, "user.email", name, email ? tr("адрес для уведомлений задан") : tr("адрес для уведомлений снят"));
   revalidatePath("/settings");
   return { error: null, ok: true };
 }

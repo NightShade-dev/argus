@@ -2,6 +2,7 @@
 
 // Рендер панелей конструктора: timeseries / bar / stat / table на Recharts
 // (shadcn charts). Данные приходят с сервера уже выполненными.
+import { tr } from "@/lib/i18n";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, LabelList, XAxis, YAxis } from "recharts";
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -58,9 +59,9 @@ export function pivotTimeseries(p: PanelSpec, d: PanelData): { data: Record<stri
 export function TimeSeriesPanel({ panel, data, longRange }: { panel: PanelSpec; data: PanelData; longRange: boolean }) {
   const { data: rows, series } = pivotTimeseries(panel, data);
   const config = Object.fromEntries(series.map((s, i) => [s.key, { label: s.label, color: PALETTE[i % PALETTE.length] }])) satisfies ChartConfig;
-  if (rows.length === 0) return <Empty className="text-xs">нет данных за период</Empty>;
+  if (rows.length === 0) return <Empty className="text-xs">{tr("нет данных за период")}</Empty>;
   return (
-    <ChartContainer config={config} className="h-full w-full" role="img" aria-label={panel.title || "временной ряд"}>
+    <ChartContainer config={config} className="h-full w-full" role="img" aria-label={panel.title || tr("временной ряд")}>
       <AreaChart data={rows} margin={{ left: 0, right: 8, top: 8 }}>
         <CartesianGrid vertical={false} stroke="var(--border)" />
         <XAxis dataKey="time" tickLine={false} axisLine={false} tick={tick} tickFormatter={(v: string) => formatAxisTs(v, longRange)} minTickGap={40} />
@@ -76,13 +77,13 @@ export function TimeSeriesPanel({ panel, data, longRange }: { panel: PanelSpec; 
 }
 
 export function BarPanel({ panel, data }: { panel: PanelSpec; data: PanelData }) {
-  if (data.rows.length === 0) return <Empty className="text-xs">нет данных за период</Empty>;
+  if (data.rows.length === 0) return <Empty className="text-xs">{tr("нет данных за период")}</Empty>;
   const cat = data.columns[0];
   const val = numeric(data.rows, data.columns.slice(1))[0] ?? data.columns[1];
   const rows = data.rows.slice(0, 20).map((r) => ({ name: String(r[cat]), value: Number(r[val] ?? 0) }));
   const config = { value: { label: val, color: "var(--chart-3)" } } satisfies ChartConfig;
   return (
-    <ChartContainer config={config} className="h-full w-full" role="img" aria-label={panel.title || "столбцы"}>
+    <ChartContainer config={config} className="h-full w-full" role="img" aria-label={panel.title || tr("столбцы")}>
       <BarChart data={rows} layout="vertical" margin={{ left: 8, right: 44 }}>
         <XAxis type="number" hide />
         <YAxis type="category" dataKey="name" tickLine={false} axisLine={false} tick={tick} width={170} tickFormatter={(v: string) => (v.length > 24 ? v.slice(0, 23) + "…" : v)} />
@@ -96,7 +97,7 @@ export function BarPanel({ panel, data }: { panel: PanelSpec; data: PanelData })
 }
 
 export function StatPanel({ panel, data }: { panel: PanelSpec; data: PanelData }) {
-  if (data.rows.length === 0) return <Empty className="text-xs">нет данных за период</Empty>;
+  if (data.rows.length === 0) return <Empty className="text-xs">{tr("нет данных за период")}</Empty>;
   const row = data.rows[0];
   const cols = data.columns.slice(0, 4);
   return (
@@ -117,7 +118,7 @@ export function StatPanel({ panel, data }: { panel: PanelSpec; data: PanelData }
 const TIME_COL = /^(t|ts|time|timestamp|bucket|date|day|hour|minute|created_at|evaluated_at|first_ts|last_ts)$/i;
 
 export function TablePanel({ data }: { data: PanelData }) {
-  if (data.rows.length === 0) return <Empty className="text-xs">нет данных за период</Empty>;
+  if (data.rows.length === 0) return <Empty className="text-xs">{tr("нет данных за период")}</Empty>;
   return (
     <div className="h-full overflow-auto">
       <Table>
@@ -147,7 +148,7 @@ function PanelError({ data }: { data: PanelData }) {
       <p className="text-destructive" role="alert">{data.error}</p>
       {data.errorDetail && (
         <details>
-          <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Полный ответ хранилища</summary>
+          <summary className="cursor-pointer text-muted-foreground hover:text-foreground">{tr("Полный ответ хранилища")}</summary>
           <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap bg-[var(--surface-deep)] p-2 font-mono text-xs leading-[1.4] text-muted-foreground">{data.errorDetail}</pre>
         </details>
       )}
@@ -169,7 +170,7 @@ export function PanelBody({ panel, data, longRange }: { panel: PanelSpec; data: 
   }
 }
 
-const TYPE_LABEL: Record<PanelSpec["type"], string> = { timeseries: "ряд", bar: "столбцы", stat: "число", table: "таблица" };
+const TYPE_LABEL: Record<PanelSpec["type"], string> = { timeseries: tr("ряд"), bar: tr("столбцы"), stat: tr("число"), table: tr("таблица") };
 
 /**
  * Сетка 24 колонки как в Grafana: w — ширина в колонках, h — высота в строках
@@ -192,7 +193,7 @@ export function DashboardGrid({ panels, data, longRange, collapsed = false, show
             bodyClassName="min-h-0 flex-1"
             style={{ "--w": p.w, "--wm": panelSpanMedium(p.w), "--dash-h": collapsed ? "96px" : `${p.h * 40}px` } as React.CSSProperties}
           >
-            {collapsed ? <Empty className="text-xs">Нет данных — см. сообщение выше</Empty> : <PanelBody panel={p} data={d} longRange={longRange} />}
+            {collapsed ? <Empty className="text-xs">{tr("Нет данных — см. сообщение выше")}</Empty> : <PanelBody panel={p} data={d} longRange={longRange} />}
           </Panel>
         );
       })}
@@ -202,6 +203,6 @@ export function DashboardGrid({ panels, data, longRange, collapsed = false, show
 
 /** Мета панели: у упавшей — «ошибка» (без «0 мс»), иначе время запроса, кэш, обрезка. */
 export function panelMeta(p: PanelSpec, d: PanelData, showType = false): React.ReactNode {
-  if (d.error) return <span className="text-[var(--status-err)]">ошибка</span>;
-  return [showType ? TYPE_LABEL[p.type] : null, fmtMs(d.ms), d.cached ? "кэш" : null, d.truncated ? "обрезано" : null].filter(Boolean).join(" · ");
+  if (d.error) return <span className="text-[var(--status-err)]">{tr("ошибка")}</span>;
+  return [showType ? TYPE_LABEL[p.type] : null, fmtMs(d.ms), d.cached ? tr("кэш") : null, d.truncated ? tr("обрезано") : null].filter(Boolean).join(" · ");
 }

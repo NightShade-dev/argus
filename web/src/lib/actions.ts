@@ -1,5 +1,6 @@
 "use server";
 
+import { tr } from "./i18n";
 import { redirect } from "next/navigation";
 import { safeNextPath } from "./shared/next-path";
 import { revalidatePath } from "next/cache";
@@ -39,22 +40,22 @@ export async function loginAction(_prev: FormState, formData: FormData): Promise
     const challenge = await pendingLoginTotp();
     if (!challenge) {
       await clearLoginTotp();
-      return { error: "Проверка истекла — введите логин и пароль снова" };
+      return { error: tr("Проверка истекла — введите логин и пароль снова") };
     }
     const { user, role } = challenge;
     if (await loginThrottled(user)) {
-      return { error: "Слишком много неудачных попыток — подождите несколько минут", requiresTotp: true, totpUser: user };
+      return { error: tr("Слишком много неудачных попыток — подождите несколько минут"), requiresTotp: true, totpUser: user };
     }
     const totpResult = await verifyLoginTotp(user, String(formData.get("totp") ?? ""));
     if (totpResult === "locked") {
       const min = Math.ceil(totpLockRemainingMs(user) / 60000);
-      await audit(user, "session.login.failed", user, "TOTP заблокирован");
-      return { error: `Слишком много неверных кодов — вход по TOTP заблокирован на ${min} мин`, requiresTotp: true, totpUser: user };
+      await audit(user, "session.login.failed", user, tr("TOTP заблокирован"));
+      return { error: tr("Слишком много неверных кодов — вход по TOTP заблокирован на {0} мин", min), requiresTotp: true, totpUser: user };
     }
     if (totpResult !== "ok") {
       if (totpResult === "invalid") await recordLoginFailure(user);
-      await audit(user, "session.login.failed", user, "неверный код TOTP");
-      return { error: totpResult === "required" ? "Введите код из приложения" : "Неверный код TOTP", requiresTotp: true, totpUser: user };
+      await audit(user, "session.login.failed", user, tr("неверный код TOTP"));
+      return { error: totpResult === "required" ? tr("Введите код из приложения") : tr("Неверный код TOTP"), requiresTotp: true, totpUser: user };
     }
     await clearLoginTotp();
     await createSession(user, role);
@@ -65,14 +66,14 @@ export async function loginAction(_prev: FormState, formData: FormData): Promise
   await clearLoginTotp();
   const user = String(formData.get("user") ?? "").trim().toLowerCase().slice(0, 64);
   if (await loginThrottled(user)) {
-    return { error: "Слишком много неудачных попыток — подождите несколько минут", user };
+    return { error: tr("Слишком много неудачных попыток — подождите несколько минут"), user };
   }
   const password = String(formData.get("password") ?? "");
   const role = await verifyCredentials(user, password);
   if (!role) {
     await recordLoginFailure(user);
-    await audit(user || "-", "session.login.failed", user || "-", "неверный логин или пароль");
-    return { error: "Неверный логин или пароль", user };
+    await audit(user || "-", "session.login.failed", user || "-", tr("неверный логин или пароль"));
+    return { error: tr("Неверный логин или пароль"), user };
   }
   if (await isTotpEnabled(user)) {
     await beginLoginTotp(user);
@@ -93,7 +94,7 @@ export async function logoutAction(): Promise<void> {
 async function requireLocalSession(): Promise<{ session: Session } | { error: string }> {
   const s = await getSession();
   if (!s) redirect("/login");
-  if (s.sso) return { error: "Пароль и 2FA SSO-пользователя управляются в IdP" };
+  if (s.sso) return { error: tr("Пароль и 2FA SSO-пользователя управляются в IdP") };
   return { session: s };
 }
 
@@ -107,14 +108,14 @@ export async function changePasswordAction(
   const next = String(formData.get("next") ?? "");
   const confirm = String(formData.get("confirm") ?? "");
   if (next !== confirm) {
-    return { error: "Новый пароль и подтверждение не совпадают" };
+    return { error: tr("Новый пароль и подтверждение не совпадают") };
   }
   const error = await changePassword(r.session.user, current, next);
   if (error) return { error };
   // Смена пароля инкрементирует tokenVersion (отзыв сессий пользователя) —
   // переоформляем текущую, чтобы не выкинуло.
   await createSession(r.session.user, r.session.role);
-  await audit(r.session.user, "user.password", r.session.user, "смена пароля");
+  await audit(r.session.user, "user.password", r.session.user, tr("смена пароля"));
   revalidatePath("/settings");
   return { error: null, ok: true };
 }
@@ -128,7 +129,7 @@ export type TotpEnrollState = FormState & { secret?: string; qrDataUrl?: string 
 export async function beginTotpAction(_prev: TotpEnrollState, _formData: FormData): Promise<TotpEnrollState> {
   const r = await requireLocalSession();
   if ("error" in r) return { error: r.error };
-  if (r.session.mustChangePassword) return { error: "Сначала смените стартовый пароль" };
+  if (r.session.mustChangePassword) return { error: tr("Сначала смените стартовый пароль") };
   const res = await beginTotpEnrollment(r.session.user);
   if ("error" in res) return { error: res.error };
   const uri = otpauthUri(r.session.user, "ARGUS SIEM", res.secret);
@@ -142,10 +143,10 @@ export async function confirmTotpAction(
 ): Promise<FormState> {
   const r = await requireLocalSession();
   if ("error" in r) return { error: r.error };
-  if (r.session.mustChangePassword) return { error: "Сначала смените стартовый пароль" };
+  if (r.session.mustChangePassword) return { error: tr("Сначала смените стартовый пароль") };
   const error = await confirmTotpEnrollment(r.session.user, String(formData.get("code") ?? ""));
   if (error) return { error };
-  await audit(r.session.user, "user.totp", r.session.user, "включён");
+  await audit(r.session.user, "user.totp", r.session.user, tr("включён"));
   revalidatePath("/settings");
   return { error: null, ok: true };
 }
@@ -156,10 +157,10 @@ export async function disableTotpAction(
 ): Promise<FormState> {
   const r = await requireLocalSession();
   if ("error" in r) return { error: r.error };
-  if (r.session.mustChangePassword) return { error: "Сначала смените стартовый пароль" };
+  if (r.session.mustChangePassword) return { error: tr("Сначала смените стартовый пароль") };
   const error = await disableTotp(r.session.user, String(formData.get("password") ?? ""), String(formData.get("code") ?? ""));
   if (error) return { error };
-  await audit(r.session.user, "user.totp", r.session.user, "отключён");
+  await audit(r.session.user, "user.totp", r.session.user, tr("отключён||totp"));
   revalidatePath("/settings");
   return { error: null, ok: true };
 }

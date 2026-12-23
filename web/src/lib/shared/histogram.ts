@@ -1,6 +1,7 @@
 // Подписи гистограммы по времени: «красивый» верх оси Y, короткая запись
 // больших чисел, деления оси X по календарю (сутки, 3 часа…) и длительность
 // столбика человеческими словами. Чистые функции — общие для журнала и поиска.
+import { tr } from "../i18n";
 import { fmtNum } from "./time";
 import { toDtParam } from "./filters";
 
@@ -17,21 +18,21 @@ export function niceCeil(n: number): number {
 /** Короткая запись: 75 000 → «75 тыс.», 1 200 000 → «1,2 млн», до 10 000 — как есть. */
 export function compactNum(n: number): string {
   const trim = (x: number) => fmtNum(Math.round(x * 10) / 10, Number.isInteger(Math.round(x * 10) / 10) ? 0 : 1);
-  if (n >= 1_000_000) return `${trim(n / 1_000_000)} млн`;
-  if (n >= 10_000) return `${trim(n / 1000)} тыс.`;
+  if (n >= 1_000_000) return tr("{0} млн", trim(n / 1_000_000));
+  if (n >= 10_000) return tr("{0} тыс.", trim(n / 1000));
   return fmtNum(n, Number.isInteger(n) ? 0 : 1);
 }
 
 /** Длительность столбика: 30 → «30 мин», 240 → «4 ч», 1440 → «1 дн.». */
 export function bucketLabel(minutes: number): string {
-  if (minutes < 60) return `${minutes} мин`;
-  if (minutes < 1440) return `${fmtNum(minutes / 60, minutes % 60 ? 1 : 0)} ч`;
-  return `${fmtNum(minutes / 1440, minutes % 1440 ? 1 : 0)} дн.`;
+  if (minutes < 60) return tr("{0} мин", minutes);
+  if (minutes < 1440) return tr("{0} ч", fmtNum(minutes / 60, minutes % 60 ? 1 : 0));
+  return tr("{0} дн.", fmtNum(minutes / 1440, minutes % 1440 ? 1 : 0));
 }
 
 const MIN = 60_000;
 const STEPS = [5, 10, 15, 30, 60, 120, 180, 360, 720, 1440, 2880, 10080].map((m) => m * MIN);
-const WEEKDAYS = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
+const WEEKDAYS = [tr("вс"), tr("пн"), tr("вт"), tr("ср"), tr("чт"), tr("пт"), tr("сб")];
 const pad = (n: number) => String(n).padStart(2, "0");
 
 export type AxisTick = { ms: number; pos: number; label: string };

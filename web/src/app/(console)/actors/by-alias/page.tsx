@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { StorageUnavailable } from "@/components/console/storage-error";
@@ -9,7 +10,7 @@ import { ALIAS_VALUE_MAX, parseActorRange } from "@/lib/shared/actors";
 import { requireActorAccess } from "@/lib/actors-access";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Субъект по алиасу · Субъекты" };
+export const metadata: Metadata = { title: tr("Субъект по алиасу · Субъекты") };
 
 /**
  * /actors/by-alias?v=<actor_name | IP | хост>&range=: точка входа из журнала.
@@ -27,7 +28,7 @@ export default async function ByAliasPage({ searchParams }: PageProps<"/actors/b
   if (!rr.ok) {
     return (
       <>
-        <PageHeader title="Субъекты" back={{ href: `/actors?range=${range}`, label: "К списку" }} />
+        <PageHeader title={tr("Субъекты")} back={{ href: `/actors?range=${range}`, label: tr("К списку") }} />
         <StorageUnavailable reason={rr.error} />
       </>
     );

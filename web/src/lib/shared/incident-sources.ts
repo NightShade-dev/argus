@@ -5,6 +5,7 @@
 // строки сами по себе не годятся: это поле первого события или резервный ключ
 // группы (eval.groupKey → actor, node, src_ip, «-»), и выборка по ним показала бы
 // чужие адреса. Нельзя сузить честно — блок так и говорит. Чистые функции.
+import { tr } from "../i18n";
 import { profileIp } from "./ip-profile";
 import { appendTerm } from "./search-query";
 import { toDate } from "./time";
@@ -52,7 +53,7 @@ export function requestSourceScope(inc: {
   const sources = inc.sources.filter(Boolean);
   const first = toDate(inc.first_ts)?.getTime();
   const last = toDate(inc.last_ts)?.getTime() ?? first;
-  if (!sources.length || first === undefined || last === undefined) return { scope: null, reason: "у инцидента нет источников или времени" };
+  if (!sources.length || first === undefined || last === undefined) return { scope: null, reason: tr("у инцидента нет источников или времени") };
   const window = () => {
     const fromMs = first - SOURCE_PAD_MS;
     const end = last + SOURCE_PAD_MS;
@@ -62,25 +63,25 @@ export function requestSourceScope(inc: {
   const fields = grouping.groupBy.split(",").map((f) => f.trim()).filter(Boolean);
   const node = inc.node.trim();
   if (httpClient.http || fields.includes("http.client_ip")) {
-    if (!httpClient.actorIp) return { scope: null, reason: "адрес клиента в событиях не записан" };
+    if (!httpClient.actorIp) return { scope: null, reason: tr("адрес клиента в событиях не записан") };
     const filters: RequestSourceScope["filters"] = [{ column: "src_ip", value: httpClient.actorIp }];
     // GroupsByHTTPClient — и «http.client_ip,node»: тогда группа — клиент на этом узле.
     if (fields.includes("node")) {
-      if (!node) return { scope: null, reason: "значение группировки в инциденте не записано" };
+      if (!node) return { scope: null, reason: tr("значение группировки в инциденте не записано") };
       filters.push({ column: "node", value: node });
     }
     return { scope: { kind: "client", filters, ...window() } };
   }
-  if (!fields.length) return { scope: null, reason: "группировка правила не записана в инциденте" };
+  if (!fields.length) return { scope: null, reason: tr("группировка правила не записана в инциденте") };
   if (!fields.every((f) => Object.hasOwn(GROUP_COLUMNS, f)) || new Set(fields).size !== fields.length) {
-    return { scope: null, reason: `правило группирует по ${fields.join(", ")} — по этому полю журнал не сузить` };
+    return { scope: null, reason: tr("правило группирует по {0} — по этому полю журнал не сузить", fields.join(", ")) };
   }
   const actor = inc.actor_name.trim();
   // Без субъекта в событиях движок подставляет в actor_name ключ группы: резервный
   // (узел, затем адрес — eval.groupKey) или составной group_key. Такой «субъект» в
   // событиях не встречается — фильтр по нему был бы ложным.
   if (fields.includes("actor.name") && (actor === node || (grouping.groupKey !== "" && actor === grouping.groupKey))) {
-    return { scope: null, reason: "в событиях инцидента нет субъекта" };
+    return { scope: null, reason: tr("в событиях инцидента нет субъекта") };
   }
   const filters: RequestSourceScope["filters"] = [];
   for (const f of fields) {
@@ -90,7 +91,7 @@ export function requestSourceScope(inc: {
     const raw = column === "node" ? node : actor;
     const value = column === "src_ip" || column === "dst_ip" ? profileIp(raw) : raw && raw !== "-" ? raw : null;
     // Ключ не того вида (резервный ключ группы) — сужать нечем, шире не берём.
-    if (!value) return { scope: null, reason: "значение группировки в инциденте не записано" };
+    if (!value) return { scope: null, reason: tr("значение группировки в инциденте не записано") };
     filters.push({ column, value });
   }
   const has = (c: ScopeColumn) => filters.some((x) => x.column === c);
@@ -98,7 +99,7 @@ export function requestSourceScope(inc: {
   if (has("dst_ip") && filters.length === 1) return { scope: { kind: "target", filters, ...window() } };
   if (filters.length === 1) return { scope: { kind: has("node") ? "node" : "actor", filters, ...window() } };
   if (filters.length === 2 && has("actor_name") && has("node")) return { scope: { kind: "actor_node", filters, ...window() } };
-  return { scope: null, reason: `правило группирует по ${fields.join(", ")} — такую группу журнал не сузит` };
+  return { scope: null, reason: tr("правило группирует по {0} — такую группу журнал не сузит", fields.join(", ")) };
 }
 
 /** Запрос журнала той же выборкой: окно и фильтры группы (источник — если он один). */

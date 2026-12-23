@@ -3,55 +3,56 @@
 // в детали — словарь только помогает прочитать ленту, а не прячет данные.
 // Чистые функции — общие для журнала, поиска и тестов.
 
+import { tr } from "../i18n";
 import { SEVERITY, severityBand, type SeverityThresholds } from "./severity";
 
 type Phrase = string | { ok?: string; fail?: string; any: string };
 
 /** Частые действия коллекторов и движка. Нет в словаре — показывается action как есть. */
 export const ACTION_LABELS: Record<string, Phrase> = {
-  "auth.login": { ok: "Вход в систему", fail: "Неудачный вход", any: "Вход в систему" },
-  "auth.ssh": { ok: "Вход по SSH", fail: "Неудачный вход по SSH", any: "Вход по SSH" },
-  "auth.otp": { ok: "Подтверждён одноразовый код", fail: "Неверный одноразовый код", any: "Проверка одноразового кода" },
-  login: { ok: "Вход в систему", fail: "Неудачный вход", any: "Вход в систему" },
-  "auth.logout": "Выход из системы",
-  "login.fail": "Неудачный вход",
-  "app.authorize": { ok: "Вход в приложение через IdP", fail: "Отказ во входе в приложение", any: "Вход в приложение через IdP" },
-  "priv.sudo": { ok: "Команда через sudo", fail: "Отказ в sudo", any: "Команда через sudo" },
-  "user.change": "Изменена учётная запись",
-  flow: { ok: "Сетевое соединение", fail: "Соединение заблокировано", any: "Сетевое соединение" },
-  "net.firewall": { ok: "Соединение через межсетевой экран", fail: "Соединение заблокировано экраном", any: "Срабатывание межсетевого экрана" },
-  "session.allow": "Сеанс разрешён",
-  "proxy.access": "Запрос через прокси",
-  "event.dns": "DNS-запрос",
-  "file.read": "Чтение файла",
-  "file.delete": "Удаление файла",
-  "file.rename": "Переименование файла",
-  "http.request": "Запрос через WAF",
-  "http.attack": "Сработало правило WAF",
-  "threat.detect": "Обнаружена угроза",
-  "threat.incident": "Инцидент у внешнего детектора",
-  "disk.usage": "Заполнение диска",
-  "sandbox.egress": "Исходящее соединение из песочницы",
-  "sandbox.api": "Обращение к API песочницы",
-  "identity.alias": "Привязан псевдоним учётной записи",
-  "identity.alias.revoke": "Отвязан псевдоним учётной записи",
-  "identity.policy.violation": "Нарушение политики учётных записей",
-  "config.update": "Изменена конфигурация",
-  "engine.started": "Движок запущен",
-  "engine.stopped": "Движок остановлен",
-  "engine.restarted": "Движок перезапущен",
-  "collector.sink_recovered": "Доставка событий восстановлена",
-  "collector.sink_stalled": "Доставка событий остановилась",
-  "collector.clock_skew": "Часы источника расходятся",
-  "rules.rejected": "Правила корреляции отклонены",
-  "vm.start": "Запуск виртуальной машины",
-  "vm.delete": "Удаление виртуальной машины",
-  "pve.api.write": "Изменение через API Proxmox",
-  "iam.key.create": "Создан ключ доступа",
-  "repo.push": "Отправка в репозиторий",
-  "gitlab.project_access_token_created": "Создан токен проекта GitLab",
-  "gitlab.project_access_token_rotated": "Перевыпущен токен проекта GitLab",
-  "gitlab.project_access_token_revoked": "Отозван токен проекта GitLab",
+  "auth.login": { ok: tr("Вход в систему"), fail: tr("Неудачный вход"), any: tr("Вход в систему") },
+  "auth.ssh": { ok: tr("Вход по SSH"), fail: tr("Неудачный вход по SSH"), any: tr("Вход по SSH") },
+  "auth.otp": { ok: tr("Подтверждён одноразовый код"), fail: tr("Неверный одноразовый код"), any: tr("Проверка одноразового кода") },
+  login: { ok: tr("Вход в систему"), fail: tr("Неудачный вход"), any: tr("Вход в систему") },
+  "auth.logout": tr("Выход из системы"),
+  "login.fail": tr("Неудачный вход"),
+  "app.authorize": { ok: tr("Вход в приложение через IdP"), fail: tr("Отказ во входе в приложение"), any: tr("Вход в приложение через IdP") },
+  "priv.sudo": { ok: tr("Команда через sudo"), fail: tr("Отказ в sudo"), any: tr("Команда через sudo") },
+  "user.change": tr("Изменена учётная запись"),
+  flow: { ok: tr("Сетевое соединение"), fail: tr("Соединение заблокировано"), any: tr("Сетевое соединение") },
+  "net.firewall": { ok: tr("Соединение через межсетевой экран"), fail: tr("Соединение заблокировано экраном"), any: tr("Срабатывание межсетевого экрана") },
+  "session.allow": tr("Сеанс разрешён"),
+  "proxy.access": tr("Запрос через прокси"),
+  "event.dns": tr("DNS-запрос"),
+  "file.read": tr("Чтение файла"),
+  "file.delete": tr("Удаление файла"),
+  "file.rename": tr("Переименование файла"),
+  "http.request": tr("Запрос через WAF"),
+  "http.attack": tr("Сработало правило WAF"),
+  "threat.detect": tr("Обнаружена угроза"),
+  "threat.incident": tr("Инцидент у внешнего детектора"),
+  "disk.usage": tr("Заполнение диска"),
+  "sandbox.egress": tr("Исходящее соединение из песочницы"),
+  "sandbox.api": tr("Обращение к API песочницы"),
+  "identity.alias": tr("Привязан псевдоним учётной записи"),
+  "identity.alias.revoke": tr("Отвязан псевдоним учётной записи"),
+  "identity.policy.violation": tr("Нарушение политики учётных записей"),
+  "config.update": tr("Изменена конфигурация"),
+  "engine.started": tr("Движок запущен"),
+  "engine.stopped": tr("Движок остановлен"),
+  "engine.restarted": tr("Движок перезапущен"),
+  "collector.sink_recovered": tr("Доставка событий восстановлена"),
+  "collector.sink_stalled": tr("Доставка событий остановилась"),
+  "collector.clock_skew": tr("Часы источника расходятся"),
+  "rules.rejected": tr("Правила корреляции отклонены"),
+  "vm.start": tr("Запуск виртуальной машины"),
+  "vm.delete": tr("Удаление виртуальной машины"),
+  "pve.api.write": tr("Изменение через API Proxmox"),
+  "iam.key.create": tr("Создан ключ доступа"),
+  "repo.push": tr("Отправка в репозиторий"),
+  "gitlab.project_access_token_created": tr("Создан токен проекта GitLab"),
+  "gitlab.project_access_token_rotated": tr("Перевыпущен токен проекта GitLab"),
+  "gitlab.project_access_token_revoked": tr("Отозван токен проекта GitLab"),
 };
 
 /**
@@ -67,13 +68,13 @@ const FAIL = new Set(["failure", "deny", "denied", "blocked", "block", "drop", "
 const OK = new Set(["success", "allow", "allowed", "accept", "pass"]);
 
 export const OUTCOME_WORDS: Record<string, string> = {
-  success: "успех",
-  failure: "неудача",
-  allow: "разрешено",
-  deny: "запрещено",
-  detected: "обнаружено",
-  blocked: "заблокировано",
-  challenge: "дополнительная проверка",
+  success: tr("успех"),
+  failure: tr("неудача"),
+  allow: tr("разрешено"),
+  deny: tr("запрещено"),
+  detected: tr("обнаружено"),
+  blocked: tr("заблокировано"),
+  challenge: tr("дополнительная проверка"),
 };
 
 /** Исход «плохой» (отказ, блок, обнаружение) — для красного бейджа. */
@@ -93,7 +94,7 @@ export function outcomeWord(outcome: string): string {
  */
 export function actionTitle(action: string, outcome = ""): { title: string; known: boolean } {
   const a = action.trim();
-  if (!a || a === "x") return { title: "Событие без действия", known: true };
+  if (!a || a === "x") return { title: tr("Событие без действия"), known: true };
   const p = own(ACTION_LABELS, a) ?? own(ACTION_LABELS, a.toLowerCase());
   if (p) {
     if (typeof p === "string") return { title: p, known: true };
@@ -101,7 +102,7 @@ export function actionTitle(action: string, outcome = ""): { title: string; know
     return { title: (FAIL.has(o) ? p.fail : OK.has(o) ? p.ok : undefined) ?? p.any, known: true };
   }
   const rule = /^rule\.(\d+)$/.exec(a);
-  if (rule) return { title: `Правило Wazuh ${rule[1]}`, known: true };
+  if (rule) return { title: tr("Правило Wazuh {0}", rule[1]), known: true };
   if (a.startsWith("k8s.")) return { title: `Kubernetes: ${a.slice(4).replace(/\./g, " ")}`, known: true };
   return { title: a, known: false };
 }

@@ -6,6 +6,7 @@
 // минимум одна заглавная, одна строчная, цифра и один из символов .*+?-
 // Дополнительно: TOTP (RFC 6238) как второй фактор — у каждого локального
 // пользователя свой секрет; отзыв сессий — через tokenVersion пользователя.
+import { tr } from "./i18n";
 import { promises as fs } from "fs";
 import path from "path";
 import crypto from "crypto";
@@ -69,7 +70,7 @@ export { ROLE_RANK, ROLE_LABELS, isRole, type Role };
  *  чтобы показать «недостаточно прав», а не общий сбой. */
 export class ForbiddenError extends Error {
   digest = "FORBIDDEN";
-  constructor(message = "Недостаточно прав") {
+  constructor(message = tr("Недостаточно прав")) {
     super(message);
     this.name = "ForbiddenError";
   }
@@ -109,13 +110,13 @@ const PASSWORD_SYMBOLS = ".*+?-";
 
 export function validatePasswordPolicy(password: string): string | null {
   if (password.length < 8 || password.length > 64) {
-    return "Пароль должен быть длиной от 8 до 64 символов";
+    return tr("Пароль должен быть длиной от 8 до 64 символов");
   }
-  if (!/[A-Z]/.test(password)) return "Нужна хотя бы одна заглавная буква";
-  if (!/[a-z]/.test(password)) return "Нужна хотя бы одна строчная буква";
-  if (!/[0-9]/.test(password)) return "Нужна хотя бы одна цифра";
+  if (!/[A-Z]/.test(password)) return tr("Нужна хотя бы одна заглавная буква");
+  if (!/[a-z]/.test(password)) return tr("Нужна хотя бы одна строчная буква");
+  if (!/[0-9]/.test(password)) return tr("Нужна хотя бы одна цифра");
   if (![...PASSWORD_SYMBOLS].some((s) => password.includes(s))) {
-    return `Нужен хотя бы один символ из: ${PASSWORD_SYMBOLS}`;
+    return tr("Нужен хотя бы один символ из: {0}", PASSWORD_SYMBOLS);
   }
   return null;
 }
@@ -447,13 +448,13 @@ const USER_NAME_RE = /^[a-z0-9._-]{2,32}$/;
 /** Создаёт пользователя, возвращает сгенерированный пароль (показывается один раз). */
 export async function createUser(name: string, role: Role): Promise<{ password: string } | { error: string }> {
   if (!USER_NAME_RE.test(name)) {
-    return { error: "Имя: 2–32 символа, латиница, цифры, . _ -" };
+    return { error: tr("Имя: 2–32 символа, латиница, цифры, . _ -") };
   }
-  if (!isRole(role)) return { error: "Неизвестная роль" };
+  if (!isRole(role)) return { error: tr("Неизвестная роль") };
   type Result = { password: string } | { error: string };
   return mutateState<Result>(async (state) => {
     if (findUser(state, name)) {
-      return { next: null, result: { error: "Пользователь с таким именем уже есть" } };
+      return { next: null, result: { error: tr("Пользователь с таким именем уже есть") } };
     }
     const password = generatePassword();
     const users = [...(state.users ?? []), {
@@ -469,13 +470,13 @@ export async function createUser(name: string, role: Role): Promise<{ password: 
  *  break-glass-учётка со стартовым паролем в файле, а не рабочий администратор. */
 export async function deleteUser(name: string, by: string): Promise<string | null> {
   return mutateState(async (state) => {
-    if (name === by) return { next: null, result: "Нельзя удалить самого себя" };
-    if (name === state.user) return { next: null, result: "Встроенного администратора удалить нельзя" };
+    if (name === by) return { next: null, result: tr("Нельзя удалить самого себя") };
+    if (name === state.user) return { next: null, result: tr("Встроенного администратора удалить нельзя") };
     const all = state.users ?? [];
     const victim = all.find((u) => u.name === name);
-    if (!victim) return { next: null, result: "Пользователь не найден" };
+    if (!victim) return { next: null, result: tr("Пользователь не найден") };
     if (victim.role === "admin" && all.filter((u) => u.role === "admin").length <= 1) {
-      return { next: null, result: "Это последний администратор — сначала назначьте другого" };
+      return { next: null, result: tr("Это последний администратор — сначала назначьте другого") };
     }
     return { next: { ...state, users: all.filter((u) => u.name !== name) }, result: null };
   });
@@ -491,7 +492,7 @@ export async function changePassword(user: string, current: string, next: string
   return mutateState(async (state) => {
     const u = findUser(state, user);
     if (!u || !(await bcrypt.compare(current, u.passwordHash))) {
-      return { next: null, result: "Текущий пароль неверен" };
+      return { next: null, result: tr("Текущий пароль неверен") };
     }
     let updated = patchUser(state, user, { passwordHash: await bcrypt.hash(next, 12), tokenVersion: u.tokenVersion + 1 });
     if (u.builtin) {
@@ -507,10 +508,10 @@ export async function changePassword(user: string, current: string, next: string
 export async function resetUserPassword(name: string, by: string): Promise<{ password: string } | { error: string }> {
   type Result = { password: string } | { error: string };
   return mutateState<Result>(async (state) => {
-    if (name === by) return { next: null, result: { error: "Свой пароль меняется через «Смена пароля»" } };
+    if (name === by) return { next: null, result: { error: tr("Свой пароль меняется через «Смена пароля»") } };
     const u = findUser(state, name);
-    if (!u) return { next: null, result: { error: "Пользователь не найден" } };
-    if (u.builtin) return { next: null, result: { error: "Пароль встроенного admin меняет только он сам" } };
+    if (!u) return { next: null, result: { error: tr("Пользователь не найден") } };
+    if (u.builtin) return { next: null, result: { error: tr("Пароль встроенного admin меняет только он сам") } };
     const password = generatePassword();
     const next = patchUser(state, name, { passwordHash: await bcrypt.hash(password, 12), tokenVersion: u.tokenVersion + 1 });
     return { next, result: { password } };
@@ -538,7 +539,7 @@ export async function verifyLoginTotp(user: string, code: string): Promise<"ok" 
   // Первый блок — в журнал: пять неверных кодов подряд — это либо подбор,
   // либо рассинхрон часов у пользователя; обе причины стоит увидеть.
   if (r.locked && r.locks === 1) {
-    await audit(user, "session.totp.lock", user, `${TOTP_MAX_FAILURES} неверных кодов подряд · блок ${Math.round(r.lockMs / 60000)} мин`);
+    await audit(user, "session.totp.lock", user, tr("{0} неверных кодов подряд · блок {1} мин", TOTP_MAX_FAILURES, Math.round(r.lockMs / 60000)));
   }
   return "invalid";
 }
@@ -546,7 +547,7 @@ export async function verifyLoginTotp(user: string, code: string): Promise<"ok" 
 export async function beginTotpEnrollment(user: string): Promise<{ secret: string } | { error: string }> {
   type Result = { secret: string } | { error: string };
   return mutateState<Result>(async (state) => {
-    if (!findUser(state, user)) return { next: null, result: { error: "Пользователь не найден" } };
+    if (!findUser(state, user)) return { next: null, result: { error: tr("Пользователь не найден") } };
     const secret = generateTotpSecret();
     return { next: patchUser(state, user, { totpPendingSecret: secret }), result: { secret } };
   });
@@ -555,9 +556,9 @@ export async function beginTotpEnrollment(user: string): Promise<{ secret: strin
 export async function confirmTotpEnrollment(user: string, code: string): Promise<string | null> {
   return mutateState(async (state) => {
     const u = findUser(state, user);
-    if (!u) return { next: null, result: "Пользователь не найден" };
-    if (!u.totpPendingSecret) return { next: null, result: "Сначала сгенерируйте секрет" };
-    if (!verifyTotp(u.totpPendingSecret, code)) return { next: null, result: "Код не подошёл — проверьте приложение" };
+    if (!u) return { next: null, result: tr("Пользователь не найден") };
+    if (!u.totpPendingSecret) return { next: null, result: tr("Сначала сгенерируйте секрет") };
+    if (!verifyTotp(u.totpPendingSecret, code)) return { next: null, result: tr("Код не подошёл — проверьте приложение") };
     return { next: patchUser(state, user, { totpSecret: u.totpPendingSecret, totpPendingSecret: null }), result: null };
   });
 }
@@ -566,10 +567,10 @@ export async function confirmTotpEnrollment(user: string, code: string): Promise
 export async function disableTotp(user: string, password: string, code: string): Promise<string | null> {
   return mutateState(async (state) => {
     const u = findUser(state, user);
-    if (!u) return { next: null, result: "Пользователь не найден" };
-    if (!u.totpSecret) return { next: null, result: "TOTP не включён" };
-    if (!(await bcrypt.compare(password, u.passwordHash))) return { next: null, result: "Текущий пароль неверен" };
-    if (!verifyTotp(u.totpSecret, code)) return { next: null, result: "Неверный код TOTP" };
+    if (!u) return { next: null, result: tr("Пользователь не найден") };
+    if (!u.totpSecret) return { next: null, result: tr("TOTP не включён") };
+    if (!(await bcrypt.compare(password, u.passwordHash))) return { next: null, result: tr("Текущий пароль неверен") };
+    if (!verifyTotp(u.totpSecret, code)) return { next: null, result: tr("Неверный код TOTP") };
     return { next: patchUser(state, user, { totpSecret: null, totpPendingSecret: null }), result: null };
   });
 }
@@ -591,7 +592,7 @@ async function totpChallengeKey(): Promise<Uint8Array> {
 export async function beginLoginTotp(user: string): Promise<void> {
   const state = await getAuthState();
   const u = findUser(state, user);
-  if (!u?.totpSecret) throw new Error("TOTP не включён");
+  if (!u?.totpSecret) throw new Error(tr("TOTP не включён"));
   const token = await new SignJWT({ purpose: "login-totp", tv: u.tokenVersion })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(user)
@@ -656,10 +657,10 @@ export async function signSessionToken(user: string, role: Role, sso: boolean, a
   const state = await getAuthState();
   let tv = 0;
   if (sso) {
-    if (!user.startsWith(SSO_PREFIX)) throw new Error("SSO-пользователь должен иметь префикс sso:");
+    if (!user.startsWith(SSO_PREFIX)) throw new Error(tr("SSO-пользователь должен иметь префикс sso:"));
   } else {
     const u = findUser(state, user);
-    if (!u) throw new Error("Пользователь не найден");
+    if (!u) throw new Error(tr("Пользователь не найден"));
     tv = u.tokenVersion;
   }
   const auth = authSec ?? nowSec;
@@ -773,7 +774,7 @@ export async function requirePageSession(opts: { allowPasswordChange?: boolean }
   return s;
 }
 
-export const MUST_CHANGE_PASSWORD_MSG = "Сначала смените стартовый пароль администратора (Настройки)";
+export const MUST_CHANGE_PASSWORD_MSG = tr("Сначала смените стартовый пароль администратора (Настройки)");
 
 /** Сессия для API-маршрутов: кука консоли ИЛИ bearer-токен ARGUS_API_TOKEN
  *  (для MCP-сервера и скриптов). Токен даёт только чтение — роль наблюдателя.
@@ -809,10 +810,10 @@ export const API_RATE = { default: 60, export: 5, tail: 120, raw: 120 } as const
 /** Общий вход API-маршрутов: 401 без сессии, 429 при превышении лимита. */
 export async function apiGuard(req: Request, kind: keyof typeof API_RATE = "default"): Promise<{ session: Session; response?: undefined } | { session?: undefined; response: Response }> {
   const session = await apiSession(req);
-  if (!session) return { response: Response.json({ error: "нужна сессия или bearer-токен" }, { status: 401 }) };
+  if (!session) return { response: Response.json({ error: tr("нужна сессия или bearer-токен") }, { status: 401 }) };
   const rl = rateLimit(`${kind}|${session.sso ? "sso" : "local"}|${session.user}`, API_RATE[kind]);
   if (!rl.ok) {
-    return { response: Response.json({ error: "слишком много запросов" }, { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }) };
+    return { response: Response.json({ error: tr("слишком много запросов") }, { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }) };
   }
   return { session };
 }
@@ -828,7 +829,7 @@ export async function requireRole(min: Role): Promise<Session> {
   if (!s) redirect("/login");
   if (s.mustChangePassword) throw new ForbiddenError(MUST_CHANGE_PASSWORD_MSG);
   if (ROLE_RANK[s.role] < ROLE_RANK[min]) {
-    throw new ForbiddenError(`Недостаточно прав: нужна роль «${ROLE_LABELS[min]}»`);
+    throw new ForbiddenError(tr("Недостаточно прав: нужна роль «{0}»", ROLE_LABELS[min]));
   }
   return s;
 }
@@ -841,6 +842,6 @@ export async function authorize(min: Role): Promise<Authorized> {
   const s = await getSession();
   if (!s) redirect("/login");
   if (s.mustChangePassword) return { ok: false, error: MUST_CHANGE_PASSWORD_MSG };
-  if (ROLE_RANK[s.role] < ROLE_RANK[min]) return { ok: false, error: `Недостаточно прав: нужна роль «${ROLE_LABELS[min]}»` };
+  if (ROLE_RANK[s.role] < ROLE_RANK[min]) return { ok: false, error: tr("Недостаточно прав: нужна роль «{0}»", ROLE_LABELS[min]) };
   return { ok: true, session: s };
 }

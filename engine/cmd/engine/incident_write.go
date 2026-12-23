@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/devitex-soft/argus/engine/internal/i18n"
 	"log/slog"
 	"maps"
 	"slices"
@@ -122,7 +123,7 @@ func (e *engine) saveCycle(ctx context.Context, rows, created, updated []*incide
 				if w.respond {
 					respond = append(respond, inc)
 					if !w.created {
-						e.personalEngine(inc, "новые события")
+						e.personalEngine(inc, i18n.T("новые события"))
 					}
 				}
 			}
@@ -185,24 +186,24 @@ func (e *engine) recordTransitions(ctx context.Context, saved []*incidents.Incid
 		if engineClosed[inc.IncidentID] && (inc.Status == incidents.StatusClosed || inc.Status == incidents.StatusFalsePositive) {
 			e.m.incidentsClosed.Add(1)
 			slog.Info("incident auto-closed", "id", inc.IncidentID)
-			if _, err := e.ch.AppendIncidentState(ctx, inc.IncidentID, "argus-engine", "auto_close", inc.Status, inc.Owner, "Закрыто автоматикой по правилу "+inc.RuleID, store.ClosureLabel{}); err != nil {
+			if _, err := e.ch.AppendIncidentState(ctx, inc.IncidentID, "argus-engine", "auto_close", inc.Status, inc.Owner, i18n.T("Закрыто автоматикой по правилу ")+inc.RuleID, store.ClosureLabel{}); err != nil {
 				e.m.stateWriteErrors.Add(1)
 				slog.Error("incident auto-close state", "id", inc.IncidentID, "err", err)
 			} else {
-				e.personalEngine(inc, "закрыт автоматически")
+				e.personalEngine(inc, i18n.T("закрыт автоматически"))
 			}
 		}
 		if engineClosed[inc.IncidentID] && inc.Status == incidents.StatusEscalated {
-			reason := "Эскалировано автоматикой по правилу " + inc.RuleID + ": тишина без отзыва или ротации секрета"
+			reason := i18n.T("Эскалировано автоматикой по правилу ") + inc.RuleID + i18n.T(": тишина без отзыва или ротации секрета")
 			if inc.Review != "" {
-				reason = "Эскалировано автоматикой по правилу " + inc.RuleID + ": " + inc.Review
+				reason = i18n.T("Эскалировано автоматикой по правилу ") + inc.RuleID + ": " + inc.Review
 			}
 			if _, err := e.ch.AppendIncidentState(ctx, inc.IncidentID, "argus-engine", "auto_escalate", inc.Status, inc.Owner, reason, store.ClosureLabel{}); err != nil {
 				e.m.stateWriteErrors.Add(1)
 				slog.Error("incident auto-escalate state", "id", inc.IncidentID, "err", err)
 				continue
 			}
-			e.personalEngine(inc, "эскалирован автоматически")
+			e.personalEngine(inc, i18n.T("эскалирован автоматически"))
 			e.hooks.Notify(webhook.EventEscalated, inc)
 		}
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/devitex-soft/argus/engine/internal/i18n"
 	"log/slog"
 	"sort"
 	"strings"
@@ -243,7 +244,7 @@ func (e *engine) attemptKey(ctx context.Context, base respKey, now time.Time) (r
 		k.state, k.at = keyExcluded, now
 		e.storeKey(key, k)
 		return append(rows, keyRow(ts, "manual", k, stepExcluded, respond.Result{Executor: "argus", OK: true,
-			Detail: "адрес исключён оператором из автоблокировки до " + model.FormatTS(until)[:19] + " — после срока свежие события инцидента блокируют заново"}))
+			Detail: i18n.T("адрес исключён оператором из автоблокировки до ") + model.FormatTS(until)[:19] + i18n.T(" — после срока свежие события инцидента блокируют заново")}))
 	}
 	mode, _ := e.resp.Mode() // снимок режима — один на всю попытку
 	set := func(state string) {
@@ -255,7 +256,7 @@ func (e *engine) attemptKey(ctx context.Context, base respKey, now time.Time) (r
 			return nil // повтор ждёт возврата в ips, решение не меняется
 		}
 		set(keyIDS)
-		return append(rows, keyRow(ts, mode, k, stepIDS, respond.Result{Executor: "argus", OK: true, Detail: "режим IDS: автоответ выключен"}))
+		return append(rows, keyRow(ts, mode, k, stepIDS, respond.Result{Executor: "argus", OK: true, Detail: i18n.T("режим IDS: автоответ выключен")}))
 	}
 	if k.attempts > 0 && mode != respond.ModeIPS {
 		return nil // повтор неудачного блока — только в ips
@@ -275,7 +276,7 @@ func (e *engine) attemptKey(ctx context.Context, base respKey, now time.Time) (r
 		set(keyCapped)
 		slog.Warn("ips: потолок блокировок подсети", "incident", k.incident, "rule", k.ruleID, "ip", k.ip, "limit", limit)
 		return append(rows, keyRow(ts, mode, k, stepCapped, respond.Result{Executor: "argus", OK: true,
-			Detail: fmt.Sprintf("потолок блокировок: %d новых адресов подсети за %s (respond.block_cap) — адрес не заблокирован, решение за аналитиком", limit, window)}))
+			Detail: fmt.Sprintf(i18n.T("потолок блокировок: %d новых адресов подсети за %s (respond.block_cap) — адрес не заблокирован, решение за аналитиком"), limit, window)}))
 	}
 	k.slotSpace = mode
 	release := func() { e.capRelease(ck, key) }
@@ -286,7 +287,7 @@ func (e *engine) attemptKey(ctx context.Context, base respKey, now time.Time) (r
 		if _, excl := e.excludedUntil(k.ip, now); excl {
 			return errManualDecision // адрес исключён, пока попытка ждала замка адреса
 		}
-		row := keyRow(ts, mode, k, stepReserve, respond.Result{Executor: "argus", OK: true, Detail: "резерв: блок адреса перед вызовом исполнителей"})
+		row := keyRow(ts, mode, k, stepReserve, respond.Result{Executor: "argus", OK: true, Detail: i18n.T("резерв: блок адреса перед вызовом исполнителей")})
 		return e.ch.InsertResponses(ctx, []store.ResponseRow{row})
 	}
 	results, outcome, err := e.resp.Attempt(ctx, mode, k.ip, k.incident, k.reason, k.ttl, reserve)
@@ -334,12 +335,12 @@ func (e *engine) attemptKey(ctx context.Context, base respKey, now time.Time) (r
 		if k.attempts >= respond.MaxAttempts {
 			set(keyExhausted)
 			step = stepExhausted
-			results = append(results, respond.Result{Executor: "argus", OK: false, Detail: "все исполнители отказали, попытки исчерпаны — заблокируйте вручную"})
+			results = append(results, respond.Result{Executor: "argus", OK: false, Detail: i18n.T("все исполнители отказали, попытки исчерпаны — заблокируйте вручную")})
 		} else {
 			k.next = now.Add(respond.RetryDelay(k.attempts))
 			set(keyFailed)
 			step = stepFailed
-			results = append(results, respond.Result{Executor: "argus", OK: false, Detail: fmt.Sprintf("все исполнители отказали — повтор №%d в %s", k.attempts, k.next.Format("15:04:05"))})
+			results = append(results, respond.Result{Executor: "argus", OK: false, Detail: fmt.Sprintf(i18n.T("все исполнители отказали — повтор №%d в %s"), k.attempts, k.next.Format("15:04:05"))})
 		}
 		slog.Error("ips: блокировка не выполнена", "ip", k.ip, "incident", k.incident, "rule", k.ruleID, "attempt", k.attempts)
 	}
@@ -612,7 +613,7 @@ func (e *engine) takeDeferred() []*incidents.Incident {
 
 // errManualDecision — решение оператора по ключу или исключение адреса приняты до
 // резерва попытки.
-var errManualDecision = errors.New("решение оператора по адресу")
+var errManualDecision = errors.New(i18n.T("решение оператора по адресу"))
 
 // keyManual — оператор отменил ключ (ручной блок или снятие).
 func (e *engine) keyManual(key string) bool {
@@ -705,7 +706,7 @@ func (e *engine) operatorKeysWhere(ip, actor, reason string, now time.Time, only
 			at = now
 		}
 		row := respRow(model.FormatTS(at)[:19], "manual", actor, respond.Result{Executor: "argus", OK: true, IP: ip, Incident: incident,
-			Detail: "решение оператора: автоблокировка по этому инциденту больше не выполняется"}, ruleID, reason)
+			Detail: i18n.T("решение оператора: автоблокировка по этому инциденту больше не выполняется")}, ruleID, reason)
 		row.Step = stepManual
 		rows, keys = append(rows, row), append(keys, key)
 	}
@@ -770,9 +771,9 @@ func (e *engine) markSaved(keys []string) {
 
 // excludeRow — строка журнала исключения адреса до until (until не позже now — отзыв).
 func excludeRow(ip, actor, reason string, now, until time.Time) store.ResponseRow {
-	detail := "решение оператора: адрес исключён из автоблокировки до " + model.FormatTS(until)[:19]
+	detail := i18n.T("решение оператора: адрес исключён из автоблокировки до ") + model.FormatTS(until)[:19]
 	if !until.After(now) {
-		detail = "решение оператора: исключение адреса из автоблокировки отозвано"
+		detail = i18n.T("решение оператора: исключение адреса из автоблокировки отозвано")
 	}
 	row := respRow(model.FormatTS(now)[:19], "manual", actor, respond.Result{Executor: "argus", OK: true, IP: ip, Detail: detail}, "", reason)
 	row.Step, row.Until = stepExclude, model.FormatTS(until)[:19]

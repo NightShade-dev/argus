@@ -1,8 +1,10 @@
 // Режимы реагирования — общие для сервера и клиента (без импорта server-only модулей).
+import { tr } from "../i18n";
+
 export const RESPOND_MODES = {
-  ids: { label: "IDS — только детект", hint: "автоматика ничего не блокирует; кнопка оператора в карточке работает" },
-  simulate: { label: "Симуляция", hint: "движок пишет в журнал, кого заблокировал бы, но исполнителей не вызывает" },
-  ips: { label: "IPS — автоблокировка", hint: "правила с реагированием сами блокируют адреса на заданный срок через Wazuh и NGFW; адреса из списка «Никогда не блокируются» не затрагиваются" },
+  ids: { label: tr("IDS — только детект"), hint: tr("автоматика ничего не блокирует; кнопка оператора в карточке работает") },
+  simulate: { label: tr("Симуляция"), hint: tr("движок пишет в журнал, кого заблокировал бы, но исполнителей не вызывает") },
+  ips: { label: tr("IPS — автоблокировка"), hint: tr("правила с реагированием сами блокируют адреса на заданный срок через Wazuh и NGFW; адреса из списка «Никогда не блокируются» не затрагиваются") },
 } as const;
 export type RespondMode = keyof typeof RESPOND_MODES;
 export type RespondModeFrom = "config" | "console";
@@ -10,11 +12,11 @@ export const isRespondMode = (x: unknown): x is RespondMode => x === "ids" || x 
 
 /** Сроки исключения адреса из автоблокировки в консоли (движок принимает 1m–720h). */
 export const EXCLUDE_TTLS = [
-  { value: "1h", label: "1 час" },
-  { value: "24h", label: "сутки" },
-  { value: "72h", label: "3 суток" },
-  { value: "168h", label: "неделя" },
-  { value: "720h", label: "30 суток" },
+  { value: "1h", label: tr("1 час") },
+  { value: "24h", label: tr("сутки") },
+  { value: "72h", label: tr("3 суток") },
+  { value: "168h", label: tr("неделя") },
+  { value: "720h", label: tr("30 суток") },
 ] as const;
 
 /** IPv4 dotted-quad с октетами 0–255. Границы — не цифра и не точка: в

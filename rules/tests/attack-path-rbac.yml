@@ -1,0 +1,4 @@
+rule: a41c-k8s-011
+fixture: fixtures/events/attack-path.ndjson
+expect_incidents: 1
+expect_actor: svc-backup

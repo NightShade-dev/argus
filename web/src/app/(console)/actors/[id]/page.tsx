@@ -1,3 +1,5 @@
+import { tr } from "@/lib/i18n";
+import { plural as pluralForms } from "@/lib/shared/plural";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import Link from "@/components/console/link";
@@ -36,7 +38,7 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: PageProps<"/actors/[id]">): Promise<Metadata> {
   const { id } = await params;
-  return { title: `${PERSON_ID_RE.test(id) ? id : "Субъект"} · Субъекты` };
+  return { title: tr("{0} · Субъекты", PERSON_ID_RE.test(id) ? id : tr("Субъект")) };
 }
 
 const TIMELINE_LIMIT = 200;
@@ -59,9 +61,9 @@ export default async function ActorPage({ params, searchParams }: PageProps<"/ac
     return (
       <>
         <PageHeader title={<span className="font-mono">{id}</span>} />
-        <Panel label="Журнал действий недоступен" meta="console_audit">
-          <p className="flex items-center gap-2 text-sm"><Led color="var(--status-err)" />{err instanceof Error ? err.message : "запись о просмотре не выполнена"}</p>
-          <p className="mt-2 text-sm text-muted-foreground">Паспорт показывается только с записью о просмотре в журнале. Проверьте ClickHouse и повторите.</p>
+        <Panel label={tr("Журнал действий недоступен")} meta="console_audit">
+          <p className="flex items-center gap-2 text-sm"><Led color="var(--status-err)" />{err instanceof Error ? err.message : tr("запись о просмотре не выполнена")}</p>
+          <p className="mt-2 text-sm text-muted-foreground">{tr("Паспорт показывается только с записью о просмотре в журнале. Проверьте ClickHouse и повторите.")}</p>
         </Panel>
       </>
     );
@@ -87,9 +89,9 @@ export default async function ActorPage({ params, searchParams }: PageProps<"/ac
   const reportP = safeQuery(() => actorReport(person, aliases, range, TIMELINE_LIMIT, { sections: raw, now, cacheScope }));
   const traceP = safeQuery(() => actorTrace(aliases, range, { now, cacheScope }));
   // Инциденты привязываются к сеансам один раз — на общий промис плиток и ленты.
-  const viewP: Promise<TraceView> = Promise.all([reportP, traceP]).then(([rr, tr]) => {
-    if (rr.ok && tr.ok) attachIncidents(tr.data.sessions, rr.data.incidents, tr.data.gapMs);
-    return { rr, tr };
+  const viewP: Promise<TraceView> = Promise.all([reportP, traceP]).then(([rr, trc]) => {
+    if (rr.ok && trc.ok) attachIncidents(trc.data.sessions, rr.data.incidents, trc.data.gapMs);
+    return { rr, trc };
   });
   const isAdmin = session.role === "admin";
   const loc = { base, range, feed, raw };
@@ -97,9 +99,9 @@ export default async function ActorPage({ params, searchParams }: PageProps<"/ac
   return (
     <>
       <PageHeader
-        back={{ href: "/actors", label: "Субъекты" }}
+        back={{ href: "/actors", label: tr("Субъекты") }}
         title={<>{person.display || person.person_id} <span className="font-mono text-muted-foreground">{person.person_id}</span></>}
-        subtitle={[person.kind === "service" ? "служебная учётка" : "человек", person.team && `отдел ${person.team}`, person.note].filter(Boolean).join(" · ")}
+        subtitle={[person.kind === "service" ? tr("служебная учётка") : tr("человек"), person.team && tr("отдел {0}", person.team), person.note].filter(Boolean).join(" · ")}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <ActorRangeLinks current={range} base={base} />
@@ -121,11 +123,11 @@ export default async function ActorPage({ params, searchParams }: PageProps<"/ac
         </Suspense>
       </div>
 
-      <Suspense fallback={<><PanelSkeleton label="Активность" lines={5} /><PanelSkeleton label="Сеансы" lines={3} /></>}>
+      <Suspense fallback={<><PanelSkeleton label={tr("Активность")} lines={5} /><PanelSkeleton label={tr("Сеансы")} lines={3} /></>}>
         <ActivitySection viewP={viewP} loc={loc} />
       </Suspense>
 
-      <Suspense fallback={<PanelSkeleton label="Охват и источники" lines={2} />}>
+      <Suspense fallback={<PanelSkeleton label={tr("Охват и источники")} lines={2} />}>
         <CoverageSection reportP={reportP} range={range} />
       </Suspense>
 
@@ -134,7 +136,7 @@ export default async function ActorPage({ params, searchParams }: PageProps<"/ac
         <AliasesAfterReport reportP={reportP} aliases={aliases} range={range} isAdmin={isAdmin} personId={person.person_id} />
       </Suspense>
 
-      <Suspense fallback={<PanelSkeleton label="События списком" lines={4} />}>
+      <Suspense fallback={<PanelSkeleton label={tr("События списком")} lines={4} />}>
         <RawSection viewP={viewP} loc={loc} />
       </Suspense>
 
@@ -146,7 +148,7 @@ export default async function ActorPage({ params, searchParams }: PageProps<"/ac
 }
 
 type Report = SafeResult<ActorReport>;
-type TraceView = { rr: Report; tr: SafeResult<ActorTrace> };
+type TraceView = { rr: Report; trc: SafeResult<ActorTrace> };
 type Loc = { base: string; range: ActorRange; feed: FeedFilter; raw: boolean };
 
 /** Плитки-заглушки на время загрузки части. */
@@ -166,8 +168,8 @@ async function ReportNotice({ reportP }: { reportP: Promise<Report> }) {
   if (rr.data.missing.length === 0) return null;
   return (
     <Alert>
-      <AlertTitle>Часть данных временно недоступна</AlertTitle>
-      <AlertDescription>Не удалось загрузить: {rr.data.missing.join(", ")}. Остальные разделы показаны.</AlertDescription>
+      <AlertTitle>{tr("Часть данных временно недоступна")}</AlertTitle>
+      <AlertDescription>{tr("Не удалось загрузить: ")}{rr.data.missing.join(", ")}{tr(". Остальные разделы показаны.")}</AlertDescription>
     </Alert>
   );
 }
@@ -187,8 +189,8 @@ const feedHrefOf = ({ base, range, raw }: Loc) => (f: FeedFilter) => `${base}?ra
 
 /** Плитки, которые зависят от сеансов: отказы и последняя активность. */
 async function ActivityTiles({ viewP, loc }: { viewP: Promise<TraceView>; loc: Loc }) {
-  const { rr, tr } = await viewP;
-  const trace = tr.ok ? tr.data : null;
+  const { rr, trc } = await viewP;
+  const trace = trc.ok ? trc.data : null;
   const r = rr.ok ? rr.data : null;
   const feedItems = r ? feedOf(r, trace) : [];
   const feedHref = feedHrefOf(loc);
@@ -203,36 +205,36 @@ async function ActivityTiles({ viewP, loc }: { viewP: Promise<TraceView>; loc: L
   const lastNet = trace?.sessions.reduce<number | null>((m, s) => (m === null || s.last > m ? s.last : m), null) ?? null;
   const lastTs = Math.max(lastAct?.at ?? -Infinity, lastSrc?.at ?? -Infinity, lastNet ?? -Infinity);
   const hasLast = Number.isFinite(lastTs);
-  const lastFrom = lastAct && lastAct.at >= lastTs ? lastAct.from?.replace(/^(после входа )?с /, "") : undefined;
+  const lastFrom = lastAct && lastAct.at >= lastTs ? lastAct.from?.replace(/^(?:(?:после входа )?с|(?:after sign-in )?from) /, "") : undefined;
   // «Нет событий» утверждаем, только если всё загрузилось; иначе — «неизвестно».
-  const lastSub = !hasLast ? (trace && r && r.missing.length === 0 ? "в периоде нет событий" : "неизвестно: часть данных не загрузилась")
-    : lastFrom ? <>с <span className="font-mono">{lastFrom}</span></>
-    : lastAct && lastAct.at >= lastTs ? "адрес неизвестен"
-    : lastSrc && lastSrc.at >= lastTs ? <>источник <span className="font-mono">{lastSrc.source}</span></>
-    : "сетевой трафик";
+  const lastSub = !hasLast ? (trace && r && r.missing.length === 0 ? tr("в периоде нет событий") : tr("неизвестно: часть данных не загрузилась"))
+    : lastFrom ? <>{tr("с ")}<span className="font-mono">{lastFrom}</span></>
+    : lastAct && lastAct.at >= lastTs ? tr("адрес неизвестен")
+    : lastSrc && lastSrc.at >= lastTs ? <>{tr("источник ")}<span className="font-mono">{lastSrc.source}</span></>
+    : tr("сетевой трафик");
   // Выборка сеансов усечена — ранние отказы могли в неё не попасть: «нет» здесь было бы ложью.
   const partial = trace?.truncated ?? false;
   return (
     <>
       {trace && r ? (
         <StatTile
-          label="Отказы"
+          label={tr("Отказы")}
           value={partial ? (fails > 0 ? `≥ ${fmtNum(fails)}` : "—") : fmtNum(fails)}
           tone={fails > 0 ? "err" : undefined}
           sub={
             partial
-              ? (fails > 0 ? "не менее — выборка сеансов неполная" : "неизвестно: выборка сеансов неполная")
-              : fails > 0 ? `${plural(fails, "отклонённое событие", "отклонённых события", "отклонённых событий")} в ${fmtNum(failedRows)} ${plural(failedRows, "действии", "действиях", "действиях")}` : "отклонённых действий нет"
+              ? (fails > 0 ? tr("не менее — выборка сеансов неполная") : tr("неизвестно: выборка сеансов неполная"))
+              : fails > 0 ? tr("{0} в {1} {2}", plural(fails, tr("отклонённое событие"), tr("отклонённых события"), tr("отклонённых событий")), fmtNum(failedRows), plural(failedRows, tr("действии"), tr("действиях"), tr("действиях"))) : tr("отклонённых действий нет")
           }
           href={fails > 0 ? feedHref("flagged") : undefined}
-          hint={partial ? "Сеансы построены по самым свежим событиям: более ранние отказы могли не попасть в выборку. Полностью — в журнале и экспорте" : "Действия с отказами — отмеченные строки ленты"}
+          hint={partial ? tr("Сеансы построены по самым свежим событиям: более ранние отказы могли не попасть в выборку. Полностью — в журнале и экспорте") : tr("Действия с отказами — отмеченные строки ленты")}
         />
       ) : (
         // Сеансы не построились — отказы неизвестны, а не «нет»: ноль здесь был бы ложью.
-        <StatTile label="Отказы" value="—" sub="неизвестно: сеансы не загрузились" hint="Отказы считаются по сеансам; см. «События списком» ниже" />
+        <StatTile label={tr("Отказы")} value="—" sub={tr("неизвестно: сеансы не загрузились")} hint={tr("Отказы считаются по сеансам; см. «События списком» ниже")} />
       )}
       <StatTile
-        label="Последняя активность"
+        label={tr("Последняя активность")}
         value={hasLast ? formatTs(lastTs, "short") : "—"}
         size="sm"
         sub={lastSub}
@@ -248,8 +250,8 @@ async function ReportTiles({ reportP }: { reportP: Promise<Report> }) {
   if (!rr.ok) {
     return (
       <>
-        <StatTile label="Инциденты" value="—" sub="не загрузились" />
-        <StatTile label="Узлы · адреса" value="—" sub="не загрузились" />
+        <StatTile label={tr("Инциденты")} value="—" sub={tr("не загрузились")} />
+        <StatTile label={tr("Узлы · адреса")} value="—" sub={tr("не загрузились")} />
       </>
     );
   }
@@ -257,22 +259,22 @@ async function ReportTiles({ reportP }: { reportP: Promise<Report> }) {
   return (
     <>
       <StatTile
-        label="Инциденты"
+        label={tr("Инциденты")}
         value={fmtNum(r.summary.incidents)}
         tone={r.summary.incidents > 0 ? "warn" : undefined}
-        sub={r.summary.incidents > 0 ? "с участием субъекта" : `за ${RANGES[r.range.key].label}`}
+        sub={r.summary.incidents > 0 ? tr("с участием субъекта") : tr("за {0}", RANGES[r.range.key].label)}
         href={r.summary.incidents > 0 ? "#incidents" : undefined}
       />
-      <StatTile label="Узлы · адреса" value={`${fmtNum(r.summary.nodes.length)} · ${fmtNum(r.summary.src_ips.length)}`} sub="где действовал · откуда заходил" />
+      <StatTile label={tr("Узлы · адреса")} value={`${fmtNum(r.summary.nodes.length)} · ${fmtNum(r.summary.src_ips.length)}`} sub={tr("где действовал · откуда заходил")} />
     </>
   );
 }
 
 /** Лента, сеансы и инциденты субъекта. */
 async function ActivitySection({ viewP, loc }: { viewP: Promise<TraceView>; loc: Loc }) {
-  const { rr, tr } = await viewP;
-  const trace = tr.ok ? tr.data : null;
-  if (!rr.ok) return trace ? <Panel label="Сеансы" meta="без отчёта"><p className="text-sm text-muted-foreground">Отчёт субъекта не загрузился — лента и сеансы без инцидентов и алиасов не строятся.</p></Panel> : null;
+  const { rr, trc } = await viewP;
+  const trace = trc.ok ? trc.data : null;
+  if (!rr.ok) return trace ? <Panel label={tr("Сеансы")} meta={tr("без отчёта")}><p className="text-sm text-muted-foreground">{tr("Отчёт субъекта не загрузился — лента и сеансы без инцидентов и алиасов не строятся.")}</p></Panel> : null;
   const r = rr.data;
   const now = tsMs(r.generated_at) ?? 0;
   return (
@@ -280,17 +282,17 @@ async function ActivitySection({ viewP, loc }: { viewP: Promise<TraceView>; loc:
       {trace && <ActorFeed items={feedOf(r, trace)} filter={loc.feed} now={now} hrefFor={feedHrefOf(loc)} />}
 
       {trace ? <ActorTraceView trace={trace} aliases={r.aliases} /> : (
-        <Panel label="Сеансы" meta="недоступны">
-          <p className="text-sm text-muted-foreground">Не удалось построить сеансы: {tr.error ?? "ошибка хранилища"}. Ниже — последние события списком.</p>
+        <Panel label={tr("Сеансы")} meta={tr("недоступны")}>
+          <p className="text-sm text-muted-foreground">{tr("Не удалось построить сеансы: ")}{trc.error ?? tr("ошибка хранилища")}{tr(". Ниже — последние события списком.")}</p>
         </Panel>
       )}
 
       {r.incidents.length > 0 && (
-        <Panel id="incidents" label={`Инциденты · ${fmtNum(r.incidents.length)}`} meta="где субъект указан участником на момент начала" bodyClassName="p-0">
+        <Panel id="incidents" label={tr("Инциденты · {0}", fmtNum(r.incidents.length))} meta={tr("где субъект указан участником на момент начала")} bodyClassName="p-0">
           <ul className="divide-y divide-border/70">
             {r.incidents.map((i) => (
               <li key={i.id}>
-                <Link href={`/incidents/${i.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm hover:bg-[var(--surface-elevated)]" title={`Правило ${i.rule_id}`}>
+                <Link href={`/incidents/${i.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm hover:bg-[var(--surface-elevated)]" title={tr("Правило {0}", i.rule_id)}>
                   <LevelBadge level={i.level} status={i.status} />
                   {isIncidentStatus(i.status) ? <StatusBadge status={i.status} /> : <span className="text-xs">{i.status}</span>}
                   <span className="min-w-0 flex-1 truncate">{i.rule_title || i.rule_id}</span>
@@ -318,29 +320,29 @@ async function CoverageSection({ reportP, range }: { reportP: Promise<Report>; r
 
 /** События списком: по разделам (по ссылке) и последние события. */
 async function RawSection({ viewP, loc }: { viewP: Promise<TraceView>; loc: Loc }) {
-  const { rr, tr } = await viewP;
+  const { rr, trc } = await viewP;
   if (!rr.ok) return null;
   const r = rr.data;
   const { base, range, feed, raw } = loc;
   const primary = primaryAlias(r.aliases);
   return (
-    <Fold id="raw" title="События списком" meta={r.sections_skipped ? "последние события" : "по разделам и последние события"} open={!tr.ok || raw}>
+    <Fold id="raw" title={tr("События списком")} meta={r.sections_skipped ? tr("последние события") : tr("по разделам и последние события")} open={!trc.ok || raw}>
       <div className="space-y-6">
         {r.sections_skipped ? (
           <p className="text-sm text-muted-foreground">
-            Выборки по разделам (входы, команды, сеть, приложения, изменения) — отдельные запросы к журналу, поэтому загружаются по запросу.{" "}
-            <Link href={`${base}?range=${range}${feed === "all" ? "" : `&feed=${feed}`}&raw=1#raw`} className="text-[var(--ring)] hover:underline">Показать события по разделам</Link>
+            {tr("Выборки по разделам (входы, команды, сеть, приложения, изменения) — отдельные запросы к журналу, поэтому загружаются по запросу.")}{" "}
+            <Link href={`${base}?range=${range}${feed === "all" ? "" : `&feed=${feed}`}&raw=1#raw`} className="text-[var(--ring)] hover:underline">{tr("Показать события по разделам")}</Link>
           </p>
         ) : SECTIONS.filter((s): s is Exclude<Section, "other"> => s !== "other").map((s) => (
           <SectionPanel key={s} section={s} items={r.sections[s]} limit={r.limit} />
         ))}
         <Panel
-          label={`Последние события · ${fmtNum(r.timeline.length)}${r.timeline.length >= r.limit ? ` из не больше ${fmtNum(r.limit)}` : ""}`}
+          label={tr("Последние события · {0}{1}", fmtNum(r.timeline.length), r.timeline.length >= r.limit ? tr(" из не больше {0}", fmtNum(r.limit)) : "")}
           headingLevel={3}
-          meta={primary ? <Link href={aliasEventsHref(primary, range)} className="text-[var(--ring)] hover:underline">открыть в журнале по {primary.value}</Link> : undefined}
+          meta={primary ? <Link href={aliasEventsHref(primary, range)} className="text-[var(--ring)] hover:underline">{tr("открыть в журнале по ")}{primary.value}</Link> : undefined}
           bodyClassName="p-0"
         >
-          {r.timeline.length === 0 ? <Empty className="p-4">Событий нет.</Empty> : <EventTable items={r.timeline} />}
+          {r.timeline.length === 0 ? <Empty className="p-4">{tr("Событий нет.")}</Empty> : <EventTable items={r.timeline} />}
         </Panel>
       </div>
     </Fold>
@@ -352,16 +354,16 @@ async function LimitsSection({ reportP, aliases }: { reportP: Promise<Report>; a
   const ambiguous = rr.ok ? rr.data.ambiguous.length > 0 : false;
   const limit = rr.ok ? rr.data.limit : TIMELINE_LIMIT;
   return (
-    <Fold title="Ограничения данных" meta="чего паспорт не знает">
+    <Fold title={tr("Ограничения данных")} meta={tr("чего паспорт не знает")}>
       <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-        <li>Сеанс — активность с паузами не длиннее 30 мин, а не вход и выход: выхода источники почти не пишут. Сеть показана топом адресов назначения. События, для которых источник не передал адрес, привязываются ко входу на тот же узел в этом сеансе — это вывод, а не факт из журнала.</li>
-        <li>Содержимого данных внутри приложений: паспорт строится по журналу событий, а не по данным систем.</li>
-        <li>Событий вне интервалов действия алиасов: до «действует с» и после «по» они субъекту не приписываются.</li>
-        <li>Источников, не подключённых к ARGUS, и событий старше срока хранения.</li>
-        <li>Разделы «Входы» … «Изменения» берут последние {fmtNum(limit)} событий каждого раздела за период, на странице — первые {fmtNum(SECTION_SHOWN)}; полностью — в экспорте Markdown и в API. Охват — по всем событиям.</li>
-        <li>Счётчики и ленты кэшируются до минуты: события последних секунд появляются при следующем обновлении.</li>
-        {ambiguous && <li>Алиасы с пометкой «неоднозначно» делятся с другой персоной — их события могут быть не этого субъекта.</li>}
-        {aliases.some(isHeld) && <li>Алиасы «на удержании» (нарушение политики идентичности) в сшивку не входят: их события в паспорте не учтены, пока администратор не подтвердит алиас.</li>}
+        <li>{tr("Сеанс — активность с паузами не длиннее 30 мин, а не вход и выход: выхода источники почти не пишут. Сеть показана топом адресов назначения. События, для которых источник не передал адрес, привязываются ко входу на тот же узел в этом сеансе — это вывод, а не факт из журнала.")}</li>
+        <li>{tr("Содержимого данных внутри приложений: паспорт строится по журналу событий, а не по данным систем.")}</li>
+        <li>{tr("Событий вне интервалов действия алиасов: до «действует с» и после «по» они субъекту не приписываются.")}</li>
+        <li>{tr("Источников, не подключённых к ARGUS, и событий старше срока хранения.")}</li>
+        <li>{tr("Разделы «Входы» … «Изменения» берут последние ")}{fmtNum(limit)}{tr(" событий каждого раздела за период, на странице — первые ")}{fmtNum(SECTION_SHOWN)}{tr("; полностью — в экспорте Markdown и в API. Охват — по всем событиям.")}</li>
+        <li>{tr("Счётчики и ленты кэшируются до минуты: события последних секунд появляются при следующем обновлении.")}</li>
+        {ambiguous && <li>{tr("Алиасы с пометкой «неоднозначно» делятся с другой персоной — их события могут быть не этого субъекта.")}</li>}
+        {aliases.some(isHeld) && <li>{tr("Алиасы «на удержании» (нарушение политики идентичности) в сшивку не входят: их события в паспорте не учтены, пока администратор не подтвердит алиас.")}</li>}
       </ul>
     </Fold>
   );
@@ -384,21 +386,21 @@ function Fold({ title, meta, open, children, id }: { title: string; meta?: React
 function AliasesFold({ aliases, ambiguous, range, isAdmin, personId }: { aliases: Alias[]; ambiguous: string[]; range: string; isAdmin: boolean; personId: string }) {
   const held = aliases.filter(isHeld).length;
   const amb = aliases.filter((a) => ambiguous.includes(aliasKey(a))).length;
-  const meta = [amb ? `неоднозначных ${fmtNum(amb)}` : "", held ? `на удержании ${fmtNum(held)}` : "", "интервалы действия в UTC"].filter(Boolean).join(" · ");
+  const meta = [amb ? tr("неоднозначных {0}", fmtNum(amb)) : "", held ? tr("на удержании {0}", fmtNum(held)) : "", tr("интервалы действия в UTC")].filter(Boolean).join(" · ");
   return (
-    <Fold title={`Алиасы · ${fmtNum(aliases.length)}`} meta={meta} open={aliases.length === 0 || amb > 0 || held > 0}>
-      {aliases.length === 0 ? <Empty>Алиасов нет — паспорт пуст. Добавьте их через identities.yml, событие identity.alias или форму ниже.</Empty> : (
+    <Fold title={tr("Алиасы · {0}", fmtNum(aliases.length))} meta={meta} open={aliases.length === 0 || amb > 0 || held > 0}>
+      {aliases.length === 0 ? <Empty>{tr("Алиасов нет — паспорт пуст. Добавьте их через identities.yml, событие identity.alias или форму ниже.")}</Empty> : (
         <div className="overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow className="border-border/60">
-                <TableHead className="c-label">Вид</TableHead>
-                <TableHead className="c-label">Значение</TableHead>
-                <TableHead className="c-label">Действует с</TableHead>
-                <TableHead className="c-label">По</TableHead>
-                <TableHead className="c-label">Источник</TableHead>
-                <TableHead className="c-label text-right">Уверенность</TableHead>
-                <TableHead className="c-label">Журнал</TableHead>
+                <TableHead className="c-label">{tr("Вид")}</TableHead>
+                <TableHead className="c-label">{tr("Значение")}</TableHead>
+                <TableHead className="c-label">{tr("Действует с")}</TableHead>
+                <TableHead className="c-label">{tr("По")}</TableHead>
+                <TableHead className="c-label">{tr("Источник")}</TableHead>
+                <TableHead className="c-label text-right">{tr("Уверенность")}</TableHead>
+                <TableHead className="c-label">{tr("Журнал")}</TableHead>
                 {isAdmin && <TableHead className="c-label" />}
               </TableRow>
             </TableHeader>
@@ -412,19 +414,19 @@ function AliasesFold({ aliases, ambiguous, range, isAdmin, personId }: { aliases
                     <TableCell className="text-xs">{ALIAS_KIND_LABELS[a.kind]}</TableCell>
                     <TableCell className="font-mono text-xs">
                       <span className="flex items-center gap-2">
-                        <Copyable value={a.value} label="Алиас" />
-                        {isAmb && <Badge variant="destructive" title="В этом периоде алиас действует и у другой персоны">неоднозначно</Badge>}
-                        {isH && <Badge variant="outline" className="text-[var(--status-warn)]" title={`Удержан политикой идентичности${policy ? `: ${policy}` : ""} — события не сшиваются, пока администратор не подтвердит`}>на удержании</Badge>}
+                        <Copyable value={a.value} label={tr("Алиас")} />
+                        {isAmb && <Badge variant="destructive" title={tr("В этом периоде алиас действует и у другой персоны")}>{tr("неоднозначно")}</Badge>}
+                        {isH && <Badge variant="outline" className="text-[var(--status-warn)]" title={tr("Удержан политикой идентичности{0} — события не сшиваются, пока администратор не подтвердит", policy ? `: ${policy}` : "")}>{tr("на удержании")}</Badge>}
                       </span>
                     </TableCell>
                     <TableCell className="font-mono text-xs whitespace-nowrap">{formatTs(a.valid_from)}</TableCell>
-                    <TableCell className="font-mono text-xs whitespace-nowrap">{a.valid_to ? formatTs(a.valid_to) : <span className="font-sans text-[var(--status-ok)]">действует</span>}</TableCell>
+                    <TableCell className="font-mono text-xs whitespace-nowrap">{a.valid_to ? formatTs(a.valid_to) : <span className="font-sans text-[var(--status-ok)]">{tr("действует")}</span>}</TableCell>
                     <TableCell className="font-mono text-xs">
                       {a.source}
-                      {isH && policy ? <span className="text-[var(--status-warn)]"> · политика {policy}</span> : a.note ? <span className="text-muted-foreground"> · {a.note}</span> : null}
+                      {isH && policy ? <span className="text-[var(--status-warn)]">{tr(" · политика ")}{policy}</span> : a.note ? <span className="text-muted-foreground"> · {a.note}</span> : null}
                     </TableCell>
                     <TableCell className="text-right font-mono text-xs">{a.confidence.toFixed(2)}</TableCell>
-                    <TableCell className="text-xs"><Link href={aliasEventsHref(a, range as ActorRange)} className="text-[var(--ring)] hover:underline">события</Link></TableCell>
+                    <TableCell className="text-xs"><Link href={aliasEventsHref(a, range as ActorRange)} className="text-[var(--ring)] hover:underline">{tr("события")}</Link></TableCell>
                     {isAdmin && (
                       <TableCell className="text-right">
                         <span className="flex items-center justify-end gap-1">
@@ -442,7 +444,7 @@ function AliasesFold({ aliases, ambiguous, range, isAdmin, personId }: { aliases
       )}
       {isAdmin && (
         <div className="mt-4 border-t border-border pt-4">
-          <div className="c-label mb-2">Добавить алиас</div>
+          <div className="c-label mb-2">{tr("Добавить алиас")}</div>
           <BindAliasForm persons={[]} personId={personId} />
         </div>
       )}
@@ -455,17 +457,17 @@ function CoverageFold({ r, range, marks }: { r: ActorReport; range: ActorRange; 
   const nodesN = r.summary.nodes.length;
   const ipsN = r.summary.src_ips.length;
   return (
-    <Fold title="Охват и источники" meta={`${r.missing.includes("сводка по классам") ? "число событий неизвестно" : `${fmtNum(r.summary.events)} событий`} за ${RANGES[r.range.key].label} · ${formatTs(r.range.from, "datetime")} – ${formatTs(r.range.to, "datetime")} UTC`}>
+    <Fold title={tr("Охват и источники")} meta={tr("{0} за {1} · {2} – {3} UTC", r.missing.includes(tr("сводка по классам")) ? tr("число событий неизвестно") : tr("{0} событий", fmtNum(r.summary.events)), RANGES[r.range.key].label, formatTs(r.range.from, "datetime"), formatTs(r.range.to, "datetime"))}>
       <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="min-w-0 overflow-x-auto">
-          {r.sources.length === 0 ? <Empty>В периоде нет событий по алиасам.</Empty> : (
+          {r.sources.length === 0 ? <Empty>{tr("В периоде нет событий по алиасам.")}</Empty> : (
             <Table>
               <TableHeader>
                 <TableRow className="border-border/60">
-                  <TableHead className="c-label">Источник</TableHead>
-                  <TableHead className="c-label text-right">Событий</TableHead>
-                  <TableHead className="c-label">Первое</TableHead>
-                  <TableHead className="c-label">Последнее</TableHead>
+                  <TableHead className="c-label">{tr("Источник")}</TableHead>
+                  <TableHead className="c-label text-right">{tr("Событий")}</TableHead>
+                  <TableHead className="c-label">{tr("Первое")}</TableHead>
+                  <TableHead className="c-label">{tr("Последнее")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -482,21 +484,21 @@ function CoverageFold({ r, range, marks }: { r: ActorReport; range: ActorRange; 
           )}
         </div>
         <dl className="grid content-start grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-[13px]">
-          <dt className="text-[var(--text-tertiary)]">Узлы</dt>
-          <dd className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-xs">{nodesN ? r.summary.nodes.map((n) => <span key={n.node}><Copyable value={n.node} href={searchHref.node(n.node)} label="Узел" /> <span className="text-muted-foreground">{fmtNum(n.count)}</span></span>) : "—"}</dd>
-          <dt className="text-[var(--text-tertiary)]">Адреса</dt>
+          <dt className="text-[var(--text-tertiary)]">{tr("Узлы")}</dt>
+          <dd className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-xs">{nodesN ? r.summary.nodes.map((n) => <span key={n.node}><Copyable value={n.node} href={searchHref.node(n.node)} label={tr("Узел")} /> <span className="text-muted-foreground">{fmtNum(n.count)}</span></span>) : "—"}</dd>
+          <dt className="text-[var(--text-tertiary)]">{tr("Адреса")}</dt>
           <dd className="flex flex-wrap gap-x-3 gap-y-1 text-xs">{ipsN ? r.summary.src_ips.map((n) => {
             const ip = profileIp(n.src_ip);
             const mark = ip && marks.get(ip);
             return <span key={n.src_ip} className="inline-flex flex-wrap items-center gap-1">
               <Copyable value={n.src_ip} href={searchHref.eventSrc(n.src_ip)} label="IP" />
               {ip && <Link className="text-[var(--ring)] hover:underline" href={`/network?ip=${encodeURIComponent(ip)}&range=${range}`}>
-                {mark ? <IpMarker mark={mark} /> : "Карточка IP"}
+                {mark ? <IpMarker mark={mark} /> : tr("Карточка IP")}
               </Link>}
               <span className="font-mono text-muted-foreground">{fmtNum(n.count)}</span>
             </span>;
           }) : "—"}</dd>
-          <dt className="text-[var(--text-tertiary)]">По классам</dt>
+          <dt className="text-[var(--text-tertiary)]">{tr("По классам")}</dt>
           <dd className="font-mono text-xs">{Object.keys(r.summary.by_source_class).length ? Object.entries(r.summary.by_source_class).map(([c, n]) => `${c} ${fmtNum(n)}`).join(" · ") : "—"}</dd>
         </dl>
       </div>
@@ -506,8 +508,7 @@ function CoverageFold({ r, range, marks }: { r: ActorReport; range: ActorRange; 
 
 /** 1 событие, 2 события, 5 событий. */
 function plural(n: number, one: string, few: string, many: string): string {
-  const m10 = n % 10, m100 = n % 100;
-  return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
+  return pluralForms(n, [one, few, many]);
 }
 
 /** Строк раздела на странице; выборка — до limit (экспорт и API отдают её целиком). */
@@ -519,17 +520,17 @@ function SectionPanel({ section, items, limit }: { section: Exclude<Section, "ot
     host: "priv.* · sudo · su · session.*",
     network: "netflow · ngfw · net.*",
     app: "app.* · authorize · oauth",
-    change: "identity.* · create · update · delete · change · modify — успешные",
+    change: tr("identity.* · create · update · delete · change · modify — успешные"),
   };
   const fail = items.filter((e) => /fail|deny|denied|error/i.test(e.outcome)).length;
   return (
-    <Panel headingLevel={3} label={`${SECTION_LABELS[section]} · ${fmtNum(items.length)}`} meta={`${meta[section]}${fail ? ` · отказов ${fmtNum(fail)}` : ""} · выборка до ${fmtNum(limit)}`} bodyClassName="p-0">
-      {items.length === 0 ? <Empty className="p-4">Нет событий этого раздела в периоде.</Empty> : (
+    <Panel headingLevel={3} label={`${SECTION_LABELS[section]} · ${fmtNum(items.length)}`} meta={tr("{0}{1} · выборка до {2}", meta[section], fail ? tr(" · отказов {0}", fmtNum(fail)) : "", fmtNum(limit))} bodyClassName="p-0">
+      {items.length === 0 ? <Empty className="p-4">{tr("Нет событий этого раздела в периоде.")}</Empty> : (
         <>
           <EventTable items={items.slice(0, SECTION_SHOWN)} />
           {items.length > SECTION_SHOWN && (
             <p className="border-t border-border/60 px-4 py-2 text-xs text-muted-foreground">
-              Показаны последние {fmtNum(SECTION_SHOWN)} из {fmtNum(items.length)}{items.length >= limit ? ` (выборка ограничена ${fmtNum(limit)})` : ""} — полностью в экспорте Markdown и API.
+              {tr("Показаны последние ")}{fmtNum(SECTION_SHOWN)}{tr(" из ")}{fmtNum(items.length)}{items.length >= limit ? tr(" (выборка ограничена {0})", fmtNum(limit)) : ""}{tr(" — полностью в экспорте Markdown и API.")}
             </p>
           )}
         </>
@@ -544,14 +545,14 @@ function EventTable({ items }: { items: LogItem[] }) {
       <Table>
         <TableHeader>
           <TableRow className="border-border/60">
-            <TableHead className="c-label">Время (UTC)</TableHead>
-            <TableHead className="c-label">Источник</TableHead>
-            <TableHead className="c-label">Действие</TableHead>
-            <TableHead className="c-label">Исход</TableHead>
-            <TableHead className="c-label">Субъект</TableHead>
-            <TableHead className="c-label">Узел</TableHead>
-            <TableHead className="c-label">Адрес</TableHead>
-            <TableHead className="c-label">Объект</TableHead>
+            <TableHead className="c-label">{tr("Время (UTC)")}</TableHead>
+            <TableHead className="c-label">{tr("Источник")}</TableHead>
+            <TableHead className="c-label">{tr("Действие")}</TableHead>
+            <TableHead className="c-label">{tr("Исход")}</TableHead>
+            <TableHead className="c-label">{tr("Субъект")}</TableHead>
+            <TableHead className="c-label">{tr("Узел")}</TableHead>
+            <TableHead className="c-label">{tr("Адрес")}</TableHead>
+            <TableHead className="c-label">{tr("Объект")}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -562,7 +563,7 @@ function EventTable({ items }: { items: LogItem[] }) {
               <TableCell className="font-mono text-xs">{e.action}</TableCell>
               <TableCell className="font-mono text-xs">{/fail|deny|denied|error/i.test(e.outcome) ? <span className="text-[var(--status-err)]">{e.outcome}</span> : e.outcome || "—"}</TableCell>
               <TableCell className="font-mono text-xs">{e.actor_name || "—"}</TableCell>
-              <TableCell className="font-mono text-xs">{e.node ? <Copyable value={e.node} href={searchHref.node(e.node)} label="Узел" /> : "—"}</TableCell>
+              <TableCell className="font-mono text-xs">{e.node ? <Copyable value={e.node} href={searchHref.node(e.node)} label={tr("Узел")} /> : "—"}</TableCell>
               <TableCell className="font-mono text-xs">{e.src_ip ? <Copyable value={e.src_ip} href={searchHref.eventSrc(e.src_ip)} label="IP" /> : "—"}</TableCell>
               <TableCell className="max-w-md truncate text-xs" title={e.object}>{e.object || "—"}</TableCell>
             </TableRow>

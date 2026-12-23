@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { useContext } from "react";
 import { useSearchParams } from "next/navigation";
 import { RangeFiltersPending } from "@/components/console/range-filters";
@@ -34,18 +35,18 @@ export function AlertsExtraFields({ agents }: { agents: string[] }) {
   return (
     <>
       <div className="w-full space-y-1.5 sm:w-64">
-        <Label htmlFor="alerts-q" className="c-label">Описание правила</Label>
+        <Label htmlFor="alerts-q" className="c-label">{tr("Описание правила")}</Label>
         <div className="relative">
           <Search strokeWidth={1.5} className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-          <Input id="alerts-q" name="q" defaultValue={params.get("q") ?? ""} placeholder="например, sshd" className="h-9 pl-9" readOnly={pending || undefined} aria-busy={pending || undefined} />
+          <Input id="alerts-q" name="q" defaultValue={params.get("q") ?? ""} placeholder={tr("например, sshd")} className="h-9 pl-9" readOnly={pending || undefined} aria-busy={pending || undefined} />
         </div>
       </div>
       <div className="space-y-1.5">
-        <Label htmlFor="alerts-agent" className="c-label">Агент</Label>
+        <Label htmlFor="alerts-agent" className="c-label">{tr("Агент")}</Label>
         <Select name="agent" defaultValue={urlAgent || ANY_AGENT} disabled={pending}>
-          <SelectTrigger id="alerts-agent" className="h-9 w-48"><SelectValue placeholder="Все агенты" /></SelectTrigger>
+          <SelectTrigger id="alerts-agent" className="h-9 w-48"><SelectValue placeholder={tr("Все агенты")} /></SelectTrigger>
           <SelectContent>
-            <SelectItem value={ANY_AGENT}>Все агенты</SelectItem>
+            <SelectItem value={ANY_AGENT}>{tr("Все агенты")}</SelectItem>
             {agentOptions.map((a) => (
               <SelectItem key={a} value={a}>{a}</SelectItem>
             ))}

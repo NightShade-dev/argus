@@ -1,5 +1,6 @@
 // Запросы ARGUS-контура: единая схема событий, инциденты, вердикты аналитика,
 // здоровье коллекторов. ReplacingMergeTree читаем через argMax по updated_at.
+import { tr } from "./i18n";
 import "server-only";
 import { isAlive, RHYTHM_QUANTILE, RHYTHM_WINDOW_DAYS, silenceThresholdSec } from "./shared/source-health";
 import crypto from "node:crypto";
@@ -22,7 +23,7 @@ function engineError(scope: string, err: unknown): string {
   // и работает дальше. console.error здесь в next dev пересылается в браузер и
   // поднимает оверлей «1 Issue» на каждой карточке инцидента — поэтому warn.
   console.warn(`${scope}:`, err instanceof Error ? err.message : err);
-  return "движок недоступен";
+  return tr("движок недоступен");
 }
 export { INCIDENT_STATUSES, EXCEPTION_FIELDS, isIncidentStatus, type IncidentStatus } from "./shared/incidents";
 import { isIncidentStatus, type IncidentStatus } from "./shared/incidents";
@@ -135,7 +136,7 @@ function incidentConditions(filter: IncidentFilter, params: Record<string, strin
   if (filter.queue === "open") {
     having.push("status NOT IN ('closed', 'false_positive')");
   } else if (filter.queue === "mine") {
-    if (!filter.user) throw new Error("Не указан пользователь очереди");
+    if (!filter.user) throw new Error(tr("Не указан пользователь очереди"));
     having.push("owner = {user:String} AND status NOT IN ('closed', 'false_positive')");
     params.user = filter.user;
   } else if (filter.queue === "unassigned") {
@@ -353,7 +354,7 @@ export async function incidentTransition(input: {
   });
   if (!r.ok) {
     const body = await r.json().catch(() => ({})) as { error?: string };
-    if (r.status === 400 || r.status === 404 || r.status === 409) throw new IncidentWorkflowError(body.error || "Переход отклонён");
+    if (r.status === 400 || r.status === 404 || r.status === 409) throw new IncidentWorkflowError(body.error || tr("Переход отклонён"));
     throw new Error(`engine workflow: ${r.status}`);
   }
   if (!exceptions?.length) return;
@@ -1020,7 +1021,7 @@ export async function audit(user: string, action: string, target: string, detail
     );
   } catch (err) {
     console.error("audit:", err instanceof Error ? err.message : err);
-    if (opts.strict) throw new Error("журнал действий недоступен — действие отменено");
+    if (opts.strict) throw new Error(tr("журнал действий недоступен — действие отменено"));
   }
 }
 
@@ -1076,7 +1077,7 @@ export async function licenseStats(): Promise<LicenseStats> {
 export async function requestReanalyze(id: string): Promise<string | null> {
   try {
     const r = await fetch(`${engineBase()}/incidents/${encodeURIComponent(id)}/analyze`, { method: "POST", cache: "no-store", headers: engineHeaders(), signal: AbortSignal.timeout(ENGINE_TIMEOUT_MS) });
-    if (!r.ok) return `движок ответил ${r.status}`;
+    if (!r.ok) return tr("движок ответил {0}", r.status);
     return null;
   } catch (err) {
     return engineError("engine.reanalyze", err);
@@ -1104,7 +1105,7 @@ async function engineRespond(url: string, body: unknown, scope: string): Promise
       console.error(`${scope}: ${r.status} ${text.slice(0, 300)}`);
       // 422 — движок объясняет отказ (адрес в allowlist, нет активной блокировки), 503 — журнал
       // реагирования недоступен и решение не применено: оба текста движка — это пользователю
-      return { error: (r.status === 422 || r.status === 503) && parsed.error ? parsed.error : `движок ответил ${r.status}` };
+      return { error: (r.status === 422 || r.status === 503) && parsed.error ? parsed.error : tr("движок ответил {0}", r.status) };
     }
     return parsed;
   } catch (err) {
@@ -1176,7 +1177,7 @@ export async function respondStatus(): Promise<RespondStatus> {
     const r = await fetch(`${base}/respond/status`, { cache: "no-store", headers: engineAuth(), signal: AbortSignal.timeout(3000) });
     if (!r.ok) throw new Error(`engine ${r.status}`);
     const j = (await r.json()) as Partial<RespondStatus>;
-    if (!isRespondMode(j.mode)) return { ...empty, error: `движок вернул неизвестный режим ${JSON.stringify(j.mode)}` };
+    if (!isRespondMode(j.mode)) return { ...empty, error: tr("движок вернул неизвестный режим {0}", JSON.stringify(j.mode)) };
     // Go отдаёт nil-срезы как null — нормализуем, чтобы страница не падала на .length
     return {
       mode: j.mode,

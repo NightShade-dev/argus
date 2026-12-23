@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/devitex-soft/argus/engine/internal/i18n"
 	"log/slog"
 	"strings"
 	"time"
@@ -52,7 +53,7 @@ func runRiskReports(ctx context.Context, ch riskReportStore, mail riskReportSend
 			continue
 		}
 		body := formatRiskReport(report, time.Now().UTC())
-		if err := mail.Send(ctx, "ARGUS: регулярный отчёт по рискам", body); err != nil {
+		if err := mail.Send(ctx, i18n.T("ARGUS: регулярный отчёт по рискам"), body); err != nil {
 			slog.Error("risk report delivery", "err", err)
 			if !wait(ctx, retryDelay) {
 				return
@@ -100,28 +101,28 @@ func waitReport(ctx context.Context, delay time.Duration) bool {
 
 func formatRiskReport(r store.RiskReport, now time.Time) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "ARGUS — риски на %s UTC\n", now.Format("2006-01-02 15:04"))
-	b.WriteString("Срок первичной реакции 24/7 от создания: critical 15 мин, high 1 ч, medium 4 ч, low 24 ч. Просрочка — статус new после срока.\n\n")
-	fmt.Fprintf(&b, "Открытых: %d; критичных: %d; без ответственного: %d; просрочена реакция: %d.\n\n", r.Totals.Open, r.Totals.Critical, r.Totals.Unassigned, r.Totals.Overdue)
-	b.WriteString("Ответственные (первые 50 по просрочкам и нагрузке):\n")
+	fmt.Fprintf(&b, i18n.T("ARGUS — риски на %s UTC\n"), now.Format("2006-01-02 15:04"))
+	b.WriteString(i18n.T("Срок первичной реакции 24/7 от создания: critical 15 мин, high 1 ч, medium 4 ч, low 24 ч. Просрочка — статус new после срока.\n\n"))
+	fmt.Fprintf(&b, i18n.T("Открытых: %d; критичных: %d; без ответственного: %d; просрочена реакция: %d.\n\n"), r.Totals.Open, r.Totals.Critical, r.Totals.Unassigned, r.Totals.Overdue)
+	b.WriteString(i18n.T("Ответственные (первые 50 по просрочкам и нагрузке):\n"))
 	for _, owner := range r.Owners {
 		name := owner.Owner
 		if name == "" {
-			name = "не назначен"
+			name = i18n.T("не назначен")
 		}
-		fmt.Fprintf(&b, "- %s: открытых %d, просрочено %d\n", name, owner.Open, owner.Overdue)
+		fmt.Fprintf(&b, i18n.T("- %s: открытых %d, просрочено %d\n"), name, owner.Open, owner.Overdue)
 	}
-	b.WriteString("\nПриоритетные инциденты (первые 30):\n")
+	b.WriteString(i18n.T("\nПриоритетные инциденты (первые 30):\n"))
 	for _, inc := range r.Top {
 		owner := inc.Owner
 		if owner == "" {
-			owner = "не назначен"
+			owner = i18n.T("не назначен")
 		}
 		mark := ""
 		if inc.Overdue == 1 {
-			mark = " ПРОСРОЧЕНО"
+			mark = i18n.T(" ПРОСРОЧЕНО")
 		}
-		fmt.Fprintf(&b, "- %s [%s] %s; %s; ответственный: %s; реакция до %s UTC%s\n", inc.ID, inc.Level, inc.Title, inc.Status, owner, inc.Deadline, mark)
+		fmt.Fprintf(&b, i18n.T("- %s [%s] %s; %s; ответственный: %s; реакция до %s UTC%s\n"), inc.ID, inc.Level, inc.Title, inc.Status, owner, inc.Deadline, mark)
 	}
 	return b.String()
 }

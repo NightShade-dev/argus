@@ -4,6 +4,7 @@
 package eval
 
 import (
+	"github.com/devitex-soft/argus/engine/internal/i18n"
 	"math"
 	"sort"
 	"time"
@@ -354,7 +355,7 @@ func runRule(r *rules.Rule, events []*model.Event, now time.Time, absence map[st
 			silence := now.Sub(last.Time())
 			if silence >= win {
 				out = append(out, Detection{Rule: r, Key: k, Events: []*model.Event{last}, First: last.Time(), Last: last.Time(),
-					Reason: "нет событий " + silence.Truncate(time.Second).String() + " (порог " + win.String() + ")"})
+					Reason: i18n.T("нет событий ") + silence.Truncate(time.Second).String() + i18n.T(" (порог ") + win.String() + ")"})
 			}
 		}
 	}
@@ -440,7 +441,7 @@ func periodic(th *rules.Threshold, evs []*model.Event) (bool, string) {
 	if cv > jitter {
 		return false, ""
 	}
-	return true, "интервал " + (time.Duration(mean) * time.Second).String() + " ± " + formatPct(cv)
+	return true, i18n.T("интервал ") + (time.Duration(mean) * time.Second).String() + " ± " + formatPct(cv)
 }
 
 func formatPct(v float64) string {

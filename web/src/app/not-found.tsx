@@ -1,8 +1,9 @@
+import { tr } from "@/lib/i18n";
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import ConsoleNotFound from "./(console)/not-found";
 
-export const metadata: Metadata = { title: "Не найдено" };
+export const metadata: Metadata = { title: tr("Не найдено") };
 
 /** 404 вне консоли (маршрут не совпал ни с одним сегментом). connection()
  *  делает страницу динамической: статический пререндер не получил бы nonce

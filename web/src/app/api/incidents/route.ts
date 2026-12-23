@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { apiGuard } from "@/lib/auth";
 import { incidentsList } from "@/lib/argus-queries";
 import { isIncidentStatus } from "@/lib/shared/incidents";
@@ -28,6 +29,6 @@ export async function GET(req: Request): Promise<Response> {
     return Response.json(res);
   } catch (err) {
     console.error("api/incidents:", err instanceof Error ? err.message : err);
-    return Response.json({ error: "хранилище недоступно" }, { status: 503 });
+    return Response.json({ error: tr("хранилище недоступно") }, { status: 503 });
   }
 }

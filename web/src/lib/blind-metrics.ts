@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 import "server-only";
 
 // Метрики слепой выборки (web/src/lib/shared/blind-metrics.ts). Только завершённые
@@ -84,7 +85,7 @@ export async function agreementMetrics(window: AgreementWindow, nowMs = Date.now
 /** Страница — аналитику и администратору (наблюдателю — «Доступ запрещён»). */
 export async function requireAgreementAccess(): Promise<Session> {
   const session = await requirePageSession();
-  if (ROLE_RANK[session.role] < ROLE_RANK.analyst) throw new ForbiddenError("Метрики согласия доступны аналитику и администратору");
+  if (ROLE_RANK[session.role] < ROLE_RANK.analyst) throw new ForbiddenError(tr("Метрики согласия доступны аналитику и администратору"));
   return session;
 }
 
@@ -92,5 +93,5 @@ export async function requireAgreementAccess(): Promise<Session> {
 export function agreementApiForbidden(s: Session): Response | null {
   if (s.kind === "api-token") return null;
   if (s.kind === "console" && ROLE_RANK[s.role] >= ROLE_RANK.analyst) return null;
-  return Response.json({ error: "forbidden", detail: "метрики согласия доступны аналитику и администратору" }, { status: 403 });
+  return Response.json({ error: "forbidden", detail: tr("метрики согласия доступны аналитику и администратору") }, { status: 403 });
 }

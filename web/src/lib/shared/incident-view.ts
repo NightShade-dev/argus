@@ -1,6 +1,8 @@
 // Представление инцидента для списка и карточки: срочность строки, ATT&CK из
 // тегов в любом из принятых форматов, срок реакции человеческим языком,
 // главное действие по состоянию. Чистые функции, без React и запросов.
+import { tr } from "../i18n";
+import { plural } from "./plural";
 import { reactionDeadline } from "./incident-sla";
 import { toDate } from "./time";
 import { profileIp } from "./ip-profile";
@@ -21,11 +23,11 @@ export function incidentTargets(inc: { rule_id: string; actor_name: string; node
   const actorIp = http && (ip === "0.0.0.0" || ip === "::") ? null : ip;
   const options = [];
   if (http) {
-    if (actorIp) options.push({ field: "src.ip", value: actorIp, label: "IP клиента" });
+    if (actorIp) options.push({ field: "src.ip", value: actorIp, label: tr("IP клиента") });
   } else if (actor) {
-    options.push({ field: "actor.name", value: actor, label: "субъект" });
+    options.push({ field: "actor.name", value: actor, label: tr("субъект") });
   }
-  if (inc.node) options.push({ field: "node", value: inc.node, label: "узел" });
+  if (inc.node) options.push({ field: "node", value: inc.node, label: tr("узел") });
   return { actor, actorIp, http, options };
 }
 
@@ -55,21 +57,14 @@ export const attackHref = (id: string): string => `https://attack.mitre.org/tech
 /** Длительность «на сколько»: 40 с, 15 мин, 23 ч, 3 дн. */
 export function formatSpan(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));
-  if (s < 60) return `${s} с`;
-  if (s < 3600) return `${Math.floor(s / 60)} мин`;
-  if (s < 86400) return `${Math.floor(s / 3600)} ч`;
-  return `${Math.floor(s / 86400)} дн`;
+  if (s < 60) return tr("{0} с", s);
+  if (s < 3600) return tr("{0} мин", Math.floor(s / 60));
+  if (s < 86400) return tr("{0} ч", Math.floor(s / 3600));
+  return tr("{0} дн", Math.floor(s / 86400));
 }
 
 /** Склонение: plural(3, ["инцидент", "инцидента", "инцидентов"]) → «инцидента». */
-export function plural(n: number, forms: readonly [string, string, string]): string {
-  const a = Math.abs(n) % 100;
-  const b = a % 10;
-  if (a > 10 && a < 20) return forms[2];
-  if (b === 1) return forms[0];
-  if (b >= 2 && b <= 4) return forms[1];
-  return forms[2];
-}
+export { plural };
 
 type Row = { created_at: string; level: string; status: string; taken?: number };
 
@@ -115,41 +110,41 @@ export function reactionView(
 ): ReactionView | null {
   const deadline = reactionDeadline(inc.created_at, inc.level);
   if (!deadline) return null;
-  const due = `Реакция до ${fmt(deadline)}`;
+  const due = tr("Реакция до {0}", fmt(deadline));
   const taken = takenAt ? toDate(takenAt) : null;
   if (taken) {
     const late = taken.getTime() - deadline.getTime();
-    const sla = late > 0 ? `реакция позже срока на ${formatSpan(late)}` : "в срок";
+    const sla = late > 0 ? tr("реакция позже срока на {0}", formatSpan(late)) : tr("в срок");
     // Первая реакция уже была, но сейчас инцидент снова ждёт (передан, эскалирован):
     // исторический срок — отдельно, текущее состояние — своими словами.
     if (AWAITING.has(inc.status)) {
-      const now_ = inc.status === "waiting_owner" && inc.owner ? `Передан ${inc.owner}, ещё не принят` : inc.status === "escalated" ? "Эскалирован, ждёт, кто возьмёт" : "Ждёт, кто возьмёт";
-      return { text: `${now_} · первая реакция ${fmt(taken)} — ${sla}`, tone: late > 0 ? "warn" : "muted" };
+      const now_ = inc.status === "waiting_owner" && inc.owner ? tr("Передан {0}, ещё не принят", inc.owner) : inc.status === "escalated" ? tr("Эскалирован, ждёт, кто возьмёт") : tr("Ждёт, кто возьмёт");
+      return { text: tr("{0} · первая реакция {1} — {2}", now_, fmt(taken), sla), tone: late > 0 ? "warn" : "muted" };
     }
-    const who = inc.owner ? ` у ${inc.owner}` : "";
-    const head = isFinalStatus(inc.status) ? `Взят в работу ${fmt(taken)}` : `В работе${who} с ${fmt(taken)}`;
-    return late > 0 ? { text: `${head} — ${sla}`, tone: "warn" } : { text: `${head} — в срок`, tone: "ok" };
+    const who = inc.owner ? tr(" у {0}", inc.owner) : "";
+    const head = isFinalStatus(inc.status) ? tr("Взят в работу {0}", fmt(taken)) : tr("В работе{0} с {1}", who, fmt(taken));
+    return late > 0 ? { text: `${head} — ${sla}`, tone: "warn" } : { text: tr("{0} — в срок", head), tone: "ok" };
   }
   if (inc.status === "new") {
     const late = now.getTime() - deadline.getTime();
     return late > 0
-      ? { text: `${due} — просрочено на ${formatSpan(late)}`, tone: "err" }
-      : { text: `${due} — осталось ${formatSpan(-late)}`, tone: "warn" };
+      ? { text: tr("{0} — просрочено на {1}", due, formatSpan(late)), tone: "err" }
+      : { text: tr("{0} — осталось {1}", due, formatSpan(-late)), tone: "warn" };
   }
-  if (isFinalStatus(inc.status)) return { text: "Время взятия в работу не записано", tone: "muted" };
+  if (isFinalStatus(inc.status)) return { text: tr("Время взятия в работу не записано"), tone: "muted" };
   // Эскалация (движок создаёт критические сразу так) и «ждёт владельца» — инцидент
   // ещё никто не взял: это ожидание реакции, а не работа без записи.
   if (AWAITING.has(inc.status)) {
     const late = now.getTime() - deadline.getTime();
-    const head = inc.status === "waiting_owner" && inc.owner ? `Ждёт, когда возьмёт ${inc.owner}` : "Ещё никто не взял";
+    const head = inc.status === "waiting_owner" && inc.owner ? tr("Ждёт, когда возьмёт {0}", inc.owner) : tr("Ещё никто не взял");
     return late > 0
-      ? { text: `${head} · ${due.toLowerCase()} — просрочено на ${formatSpan(late)}`, tone: "err" }
-      : { text: `${head} · ${due.toLowerCase()} — осталось ${formatSpan(-late)}`, tone: "warn" };
+      ? { text: tr("{0} · {1} — просрочено на {2}", head, due.charAt(0).toLowerCase() + due.slice(1), formatSpan(late)), tone: "err" }
+      : { text: tr("{0} · {1} — осталось {2}", head, due.charAt(0).toLowerCase() + due.slice(1), formatSpan(-late)), tone: "warn" };
   }
   // В работе или наблюдении, но take не записан: просрочку утверждать нельзя — сказать честно.
-  const state = inc.status === "observing" ? "Под наблюдением" : "В работе";
-  const who = inc.owner ? `${state} у ${inc.owner}` : state;
-  return { text: `${who} · время взятия не записано, срок реакции был до ${fmt(deadline)}`, tone: "muted" };
+  const state = inc.status === "observing" ? tr("Под наблюдением") : tr("В работе");
+  const who = inc.owner ? tr("{0} у {1}", state, inc.owner) : state;
+  return { text: tr("{0} · время взятия не записано, срок реакции был до {1}", who, fmt(deadline)), tone: "muted" };
 }
 
 /** Главное действие карточки по состоянию и роли. */
@@ -173,16 +168,16 @@ export function firstTakeAfterUnassign(changes: { kind: string; revision: number
 
 /** Человеческие подписи переходов истории (kind из incident_state_events). */
 export function changeVerb(kind: string, status: string): string {
-  if (kind === "take") return "взял в работу";
-  if (kind === "assign") return "назначил";
-  if (kind === "unassign") return "снял ответственного";
-  if (kind === "auto_close") return "закрыто автоматически";
-  if (status === "false_positive") return "закрыл как ложное";
-  if (status === "closed") return "закрыл";
-  if (status === "escalated") return "эскалировал";
-  if (status === "observing") return "перевёл в наблюдение";
-  if (status === "in_progress") return "вернул в работу";
-  return "изменил статус";
+  if (kind === "take") return tr("взял в работу");
+  if (kind === "assign") return tr("назначил");
+  if (kind === "unassign") return tr("снял ответственного");
+  if (kind === "auto_close") return tr("закрыто автоматически");
+  if (status === "false_positive") return tr("закрыл как ложное");
+  if (status === "closed") return tr("закрыл");
+  if (status === "escalated") return tr("эскалировал");
+  if (status === "observing") return tr("перевёл в наблюдение");
+  if (status === "in_progress") return tr("вернул в работу");
+  return tr("изменил статус");
 }
 
 /** Момент для людей, UTC: «сегодня, 13:09», «вчера, 13:09», «26 ноя, 13:09» (другой год — с годом). */
@@ -192,9 +187,9 @@ export function formatWhen(value: string | Date | null | undefined, now: Date = 
   const hm = `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
   const day = Math.floor(d.getTime() / 86_400_000);
   const today = Math.floor(now.getTime() / 86_400_000);
-  if (day === today) return `сегодня, ${hm}`;
-  if (day === today - 1) return `вчера, ${hm}`;
-  const months = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
+  if (day === today) return tr("сегодня, {0}", hm);
+  if (day === today - 1) return tr("вчера, {0}", hm);
+  const months = [tr("янв"), tr("фев"), tr("мар"), tr("апр"), tr("мая"), tr("июн"), tr("июл"), tr("авг"), tr("сен"), tr("окт"), tr("ноя"), tr("дек")];
   const year = d.getUTCFullYear() === now.getUTCFullYear() ? "" : ` ${d.getUTCFullYear()}`;
   return `${d.getUTCDate()} ${months[d.getUTCMonth()]}${year}, ${hm}`;
 }
@@ -204,9 +199,9 @@ export function formatWhen(value: string | Date | null | undefined, now: Date = 
  * — движок откажет в блокировке, поэтому это не «автоблокировка включена».
  */
 export function respondModeLabel(r: { mode?: string; enabled?: boolean; error?: string } | null | undefined): string {
-  if (!r || r.error) return "движок недоступен";
-  if (!r.enabled) return "исполнители блокировки не настроены";
-  if (r.mode === "ips") return "автоблокировка включена";
-  if (r.mode === "simulate") return "имитация: адреса не блокируются";
-  return "только наблюдение";
+  if (!r || r.error) return tr("движок недоступен");
+  if (!r.enabled) return tr("исполнители блокировки не настроены");
+  if (r.mode === "ips") return tr("автоблокировка включена");
+  if (r.mode === "simulate") return tr("имитация: адреса не блокируются");
+  return tr("только наблюдение");
 }

@@ -69,8 +69,8 @@ logs:
 rules-test: ## Тесты правил корреляции на записанном трафике (rules/tests)
 	./scripts/argus rules test
 
-replay: ## Залить записанный трафик (august) и неделю субъектов (identity) в коллектор — демо инцидентов и паспортов
-	./scripts/argus replay fixtures/events/august.ndjson
+replay: ## Залить записанный трафик (attack-path) и неделю субъектов (identity) в коллектор — демо инцидентов и паспортов
+	./scripts/argus replay fixtures/events/attack-path.ndjson
 	./scripts/argus replay fixtures/events/identity.ndjson
 
 collector-test:

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/devitex-soft/argus/engine/internal/i18n"
 	"log/slog"
 	"math"
 	"sort"
@@ -110,7 +111,7 @@ func (e *engine) stormIncidents(dropped map[string]int, now time.Time) (out, cre
 		if r := e.ruleFor(ruleID); r != nil {
 			title = r.Title
 		}
-		line := fmt.Sprintf("%s · за цикл отброшено %d новых инцидентов сверх предела ARGUS_MAX_NEW_INCIDENTS", ts, n)
+		line := fmt.Sprintf(i18n.T("%s · за цикл отброшено %d новых инцидентов сверх предела ARGUS_MAX_NEW_INCIDENTS"), ts, n)
 		inc := e.storms[ruleID]
 		if inc == nil {
 			inc = e.reg.OpenByRuleActor(stormRuleID, ruleID)
@@ -129,10 +130,10 @@ func (e *engine) stormIncidents(dropped map[string]int, now time.Time) (out, cre
 		id, _ := e.reg.NextID()
 		inc = &incidents.Incident{
 			IncidentID: id, UpdatedAt: ts, CreatedAt: ts, RuleID: stormRuleID,
-			RuleTitle: "Шторм событий по правилу «" + title + "»", Level: "high", Tags: []string{"argus.system", "ops.storm"},
+			RuleTitle: i18n.T("Шторм событий по правилу «") + title + i18n.T("»"), Level: "high", Tags: []string{"argus.system", "ops.storm"},
 			Status: incidents.StatusNew, ActorName: ruleID, Node: "argus-engine", Sources: []string{"argus.system"},
 			EventCount: 1, FirstTS: ts, LastTS: ts, Chain: []string{line},
-			Note: "Системный инцидент движка: правило " + ruleID + " заводит больше инцидентов за цикл, чем разрешено. Обычно это шумный источник или слишком широкое правило — проверьте selection/threshold и исключения. Лишние инциденты не заведены, события в базе сохранены.",
+			Note: i18n.T("Системный инцидент движка: правило ") + ruleID + i18n.T(" заводит больше инцидентов за цикл, чем разрешено. Обычно это шумный источник или слишком широкое правило — проверьте selection/threshold и исключения. Лишние инциденты не заведены, события в базе сохранены."),
 		}
 		e.reg.AddSystem(inc)
 		e.storms[ruleID] = inc
@@ -154,7 +155,7 @@ func (e *engine) stormIncidents(dropped map[string]int, now time.Time) (out, cre
 			continue
 		}
 		inc.Status, inc.UpdatedAt = incidents.StatusClosed, ts
-		inc.Note = strings.TrimSpace(inc.Note + "\n" + ts + " · закрыт автоматикой: шторм стих")
+		inc.Note = strings.TrimSpace(inc.Note + "\n" + ts + i18n.T(" · закрыт автоматикой: шторм стих"))
 		delete(e.storms, ruleID)
 		e.m.incidentsClosed.Add(1)
 		out = append(out, inc)

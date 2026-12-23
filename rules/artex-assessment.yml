@@ -2,6 +2,7 @@
 # клиента. Не заменяет сверку с планом работ, в том числе при блокировке.
 # Защитный журнал из docs/examples не содержит адресов клиентов.
 title: "Метка проверки ARTEX в журнале веб-сервиса"
+title_en: "ARTEX assessment label in the web service log"
 id: a41c-net-082
 level: medium
 tags: [argus.artex]

@@ -1,5 +1,6 @@
 // Хук Next.js: вызывается один раз при старте сервера. Трассировка — только
 // в Node runtime и только если задан адрес OTLP (см. lib/otel/policy.ts).
+import { tr } from "@/lib/i18n";
 import { otelEnabled } from "./lib/otel/policy";
 
 export async function register(): Promise<void> {
@@ -14,6 +15,6 @@ function collectorHost(endpoint: string): string {
     const u = new URL(endpoint);
     return `${u.protocol}//${u.host}`;
   } catch {
-    return "адрес задан";
+    return tr("адрес задан");
   }
 }

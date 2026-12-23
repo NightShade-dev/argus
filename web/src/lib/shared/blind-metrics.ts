@@ -3,9 +3,11 @@
 // человека (labeled_by_human), поэтому вердикт по открытому слепому инциденту в
 // агрегаты не попадает. Слепые и неслепые — отдельно: у неслепых человек видел
 // подсказку агента до закрытия, и согласие с ней может быть завышено.
+import { tr } from "../i18n";
+
 
 /** Окна метрик: по времени завершения инцидента. */
-export const AGREEMENT_WINDOWS = { "7d": { days: 7, label: "7 дней" }, "30d": { days: 30, label: "30 дней" } } as const;
+export const AGREEMENT_WINDOWS = { "7d": { days: 7, label: tr("7 дней") }, "30d": { days: 30, label: tr("30 дней") } } as const;
 export type AgreementWindow = keyof typeof AGREEMENT_WINDOWS;
 
 export function parseAgreementWindow(raw: string | null | undefined): AgreementWindow | null {
@@ -101,5 +103,5 @@ export function assembleAgreement(rows: AgreementSqlRow[]): { rules: AgreementRu
   rules.sort((a, b) => Number(a.false_positive.low_data) - Number(b.false_positive.low_data)
     || (b.false_positive.share ?? 0) - (a.false_positive.share ?? 0)
     || b.labeled - a.labeled || a.rule_id.localeCompare(b.rule_id));
-  return { rules, total: build("", "Все правила", rows) };
+  return { rules, total: build("", tr("Все правила"), rows) };
 }

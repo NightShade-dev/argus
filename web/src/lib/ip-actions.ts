@@ -1,5 +1,6 @@
 "use server";
 
+import { tr } from "./i18n";
 import { revalidatePath } from "next/cache";
 import { authorize } from "./auth";
 import type { FormState } from "./actions";
@@ -31,13 +32,13 @@ async function record(user: string, action: string, ip: string, save: () => Prom
   try {
     await audit(user, action, ip, "", { strict: true });
   } catch {
-    return { error: "Журнал действий недоступен. Изменения не внесены." };
+    return { error: tr("Журнал действий недоступен. Изменения не внесены.") };
   }
   try {
     await save();
   } catch {
     await audit(user, action + ".failed", ip);
-    return { error: "Сохранение не подтверждено. Обновите карточку перед повтором." };
+    return { error: tr("Сохранение не подтверждено. Обновите карточку перед повтором.") };
   }
   revalidatePath("/network");
   revalidatePath("/events");
@@ -53,14 +54,14 @@ export async function saveIpAction(_prev: FormState, form: FormData): Promise<Fo
   return serializeProfile(edit.ip, async () => {
     try {
       const current = await ipProfile(edit.ip);
-      if ((current?.revision ?? "") !== edit.revision) return { error: "Карточка изменилась. Обновите страницу и проверьте правки." };
+      if ((current?.revision ?? "") !== edit.revision) return { error: tr("Карточка изменилась. Обновите страницу и проверьте правки.") };
       // Новый ответственный должен быть персоной паспорта. Прежний сохраняется,
       // даже если его уже удалили из справочника: правка имени не сбрасывает владельца.
       if (edit.owner && edit.owner !== current?.owner && (await getPerson(edit.owner))?.kind !== "person") {
-        return { error: "Ответственного нет среди людей паспорта субъектов. Выберите персону из списка." };
+        return { error: tr("Ответственного нет среди людей паспорта субъектов. Выберите персону из списка.") };
       }
     } catch {
-      return { error: "Не удалось проверить версию карточки или ответственного" };
+      return { error: tr("Не удалось проверить версию карточки или ответственного") };
     }
     return record(a.session.user, edit.deleted ? "ip.profile.delete" : "ip.profile.save", edit.ip, () => writeIpProfile(edit, a.session.user));
   });
@@ -80,11 +81,11 @@ export async function searchOwnersAction(term: unknown): Promise<{ ok: true; per
   const a = await authorize("admin");
   if (!a.ok) return { ok: false, error: a.error };
   const q = parseOwnerTerm(term);
-  if (q === null) return { ok: false, error: "Некорректный запрос" };
+  if (q === null) return { ok: false, error: tr("Некорректный запрос") };
   try {
     const persons = await searchOwnerPersons(q);
     return { ok: true, persons: persons.map((p) => ({ person_id: p.person_id, display: p.display })) };
   } catch {
-    return { ok: false, error: "Справочник паспорта недоступен" };
+    return { ok: false, error: tr("Справочник паспорта недоступен") };
   }
 }

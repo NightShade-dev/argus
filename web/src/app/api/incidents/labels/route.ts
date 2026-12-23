@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { apiGuard } from "@/lib/auth";
 import { incidentLabels } from "@/lib/argus-queries";
 import { decodeLabelCursor, encodeLabelCursor, validUtc } from "@/lib/label-cursor";
@@ -27,7 +28,7 @@ export async function GET(req: Request): Promise<Response> {
   const limit = Number(limitRaw);
   const after = cursorRaw === null ? undefined : decodeLabelCursor(cursorRaw);
   if (!validSince(since) || !/^\d+$/.test(limitRaw) || limit < 1 || limit > MAX_LIMIT || after === null) {
-    return Response.json({ error: `since — дата ISO 8601 (UTC), limit — 1..${MAX_LIMIT}, cursor — next_cursor прошлого ответа` }, { status: 400 });
+    return Response.json({ error: tr("since — дата ISO 8601 (UTC), limit — 1..{0}, cursor — next_cursor прошлого ответа", MAX_LIMIT) }, { status: 400 });
   }
   try {
     const labels = await incidentLabels(since, limit, after);
@@ -38,6 +39,6 @@ export async function GET(req: Request): Promise<Response> {
     });
   } catch (err) {
     console.error("api/incidents/labels:", err instanceof Error ? err.message : err);
-    return Response.json({ error: "хранилище недоступно" }, { status: 503 });
+    return Response.json({ error: tr("хранилище недоступно") }, { status: 503 });
   }
 }

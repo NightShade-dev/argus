@@ -1,7 +1,9 @@
 // Подписи снимка сети в событии. Сведения о стране и списках берём только
 // из его атрибутов, название страны — из локального словаря среды выполнения.
-const regions = new Intl.DisplayNames("ru", { type: "region", style: "short", fallback: "none" });
-const missing = "нет данных";
+import { LANG, tr } from "../i18n";
+
+const regions = new Intl.DisplayNames(LANG, { type: "region", style: "short", fallback: "none" });
+const missing = tr("нет данных");
 
 export function countryName(code?: string | null): string {
   const raw = code?.trim();
@@ -13,16 +15,16 @@ export function countryName(code?: string | null): string {
 
 export function reputationLabel(value?: string | null): string {
   switch (value) {
-    case "listed": return "в списке";
-    case "not_listed": return "нет в списке";
-    case "stale": return "список устарел";
+    case "listed": return tr("в списке");
+    case "not_listed": return tr("нет в списке");
+    case "stale": return tr("список устарел");
     default: return missing;
   }
 }
 
 export function reputationSourceLabel(value?: string | null): string {
   switch (value) {
-    case "local": return "локальный список";
+    case "local": return tr("локальный список");
     case "drop": return "DROP";
     default: return missing;
   }

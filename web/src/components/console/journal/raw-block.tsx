@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { prettyRaw, rawUrl, tokenizeJsonLine, type JsonToken, type RawRef } from "@/lib/shared/journal";
@@ -34,7 +35,7 @@ export function CopyButton({ value, label }: { value: string; label: string }) {
       className="inline-flex size-8 items-center justify-center rounded-md text-[var(--text-tertiary)] transition-colors duration-150 hover:bg-[var(--surface-elevated)] hover:text-muted-foreground"
     >
       {done === "ok" ? <Check strokeWidth={1.5} className="size-4 text-[var(--status-ok)]" aria-hidden /> : <Copy strokeWidth={1.5} className="size-4" aria-hidden />}
-      <span className="sr-only" aria-live="polite">{done === "ok" ? "Скопировано" : done === "err" ? "Буфер обмена недоступен" : ""}</span>
+      <span className="sr-only" aria-live="polite">{done === "ok" ? tr("Скопировано") : done === "err" ? tr("Буфер обмена недоступен") : ""}</span>
     </button>
   );
 }
@@ -42,7 +43,7 @@ export function CopyButton({ value, label }: { value: string; label: string }) {
 /** Сырое событие в двойной рамке: вкладка-имя, язык, копирование, номера строк вне выделения. */
 export function RawBlock({ raw, source }: { raw: string; source: string }) {
   if (raw.trim() === "") {
-    return <p className="rounded-[10px] border border-dashed border-[var(--border-strong)] px-4 py-6 text-[13px] text-[var(--text-tertiary)]">Источник <span className="font-mono">{source}</span> не передал сырое событие — есть только нормализованные поля.</p>;
+    return <p className="rounded-[10px] border border-dashed border-[var(--border-strong)] px-4 py-6 text-[13px] text-[var(--text-tertiary)]">{tr("Источник ")}<span className="font-mono">{source}</span>{tr(" не передал сырое событие — есть только нормализованные поля.")}</p>;
   }
   const pretty = prettyRaw(raw);
   const text = pretty ?? raw;
@@ -54,10 +55,10 @@ export function RawBlock({ raw, source }: { raw: string; source: string }) {
         <figcaption className="flex h-10 items-center gap-2 border-b border-[var(--border)] pr-1 pl-4">
           <span className="font-mono text-[13px] text-muted-foreground">{pretty ? "raw.json" : "raw.log"}</span>
           <span className="truncate font-mono text-[12px] text-[var(--text-tertiary)]">{source}</span>
-          <span className="ml-auto font-mono text-[12px] text-[var(--text-tertiary)]">{pretty ? "JSON" : "text"} · {lines.length} стр.</span>
-          <CopyButton value={raw} label="Скопировать сырое событие" />
+          <span className="ml-auto font-mono text-[12px] text-[var(--text-tertiary)]">{pretty ? "JSON" : "text"} · {lines.length}{tr(" стр.")}</span>
+          <CopyButton value={raw} label={tr("Скопировать сырое событие")} />
         </figcaption>
-        <pre className="max-h-[420px] overflow-auto px-4 py-3 text-[12.5px] leading-[1.6]" tabIndex={0} aria-label="Сырое событие">
+        <pre className="max-h-[420px] overflow-auto px-4 py-3 text-[12.5px] leading-[1.6]" tabIndex={0} aria-label={tr("Сырое событие")}>
           <code className="font-mono" lang={pretty ? "json" : undefined}>
             {lines.map((line, i) => (
               <span key={i} className="block whitespace-pre">
@@ -85,7 +86,7 @@ export function DeferredRawBlock({ event, source }: { event: RawRef; source: str
     let live = true;
     loadRaw(event).then(
       (raw) => live && setState({ key, raw }),
-      (e: unknown) => live && setState({ key, error: e instanceof Error ? e.message : "ошибка" }),
+      (e: unknown) => live && setState({ key, error: e instanceof Error ? e.message : tr("ошибка") }),
     );
     return () => {
       live = false;
@@ -95,6 +96,6 @@ export function DeferredRawBlock({ event, source }: { event: RawRef; source: str
   }, [key]);
   const current = state?.key === key ? state : null;
   if (current?.raw !== undefined) return <RawBlock raw={current.raw} source={source} />;
-  if (current?.error) return <p role="alert" className="rounded-[10px] border border-dashed border-[var(--border-strong)] px-4 py-6 text-[13px] text-err">Сырое событие не загрузилось: {current.error}. Сверните и раскройте строку, чтобы повторить.</p>;
-  return <p className="rounded-[10px] border border-dashed border-[var(--border-strong)] px-4 py-6 text-[13px] text-[var(--text-tertiary)]" aria-busy="true">Загружаю сырое событие…</p>;
+  if (current?.error) return <p role="alert" className="rounded-[10px] border border-dashed border-[var(--border-strong)] px-4 py-6 text-[13px] text-err">{tr("Сырое событие не загрузилось: ")}{current.error}{tr(". Сверните и раскройте строку, чтобы повторить.")}</p>;
+  return <p className="rounded-[10px] border border-dashed border-[var(--border-strong)] px-4 py-6 text-[13px] text-[var(--text-tertiary)]" aria-busy="true">{tr("Загружаю сырое событие…")}</p>;
 }

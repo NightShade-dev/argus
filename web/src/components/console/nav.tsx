@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import Link from "@/components/console/link";
 import { usePathname } from "next/navigation";
 import {
@@ -38,22 +39,22 @@ import {
  *  wazuh — пункты необязательного модуля Wazuh: показываются, только когда
  *  модуль включён (флаг передаёт серверный layout). */
 export const NAV_ITEMS = [
-  { href: "/", label: "Обзор", icon: Activity },
-  { href: "/incidents", label: "Инциденты", icon: Siren },
-  { href: "/events", label: "Журнал", icon: ListTree },
-  { href: "/network", label: "IP и сервисы", icon: Network },
-  { href: "/actors", label: "Субъекты", icon: Users },
-  { href: "/search", label: "Поиск", icon: Search },
-  { href: "/dashboards", label: "Дашборды", icon: LayoutDashboard },
-  { href: "/wazuh/alerts", label: "Алерты Wazuh", icon: Bell, wazuh: true },
-  { href: "/wazuh/vulnerabilities", label: "Уязвимости", icon: Bug, wazuh: true },
+  { href: "/", label: tr("Обзор"), icon: Activity },
+  { href: "/incidents", label: tr("Инциденты"), icon: Siren },
+  { href: "/events", label: tr("Журнал"), icon: ListTree },
+  { href: "/network", label: tr("IP и сервисы"), icon: Network },
+  { href: "/actors", label: tr("Субъекты"), icon: Users },
+  { href: "/search", label: tr("Поиск"), icon: Search },
+  { href: "/dashboards", label: tr("Дашборды"), icon: LayoutDashboard },
+  { href: "/wazuh/alerts", label: tr("Алерты Wazuh"), icon: Bell, wazuh: true },
+  { href: "/wazuh/vulnerabilities", label: tr("Уязвимости"), icon: Bug, wazuh: true },
   { href: "/wazuh/mitre", label: "MITRE ATT&CK", icon: Crosshair, wazuh: true },
-  { href: "/sources", label: "Источники", icon: Radio },
-  { href: "/rules", label: "Правила корреляции", icon: ScrollText },
-  { href: "/wazuh/policies", label: "Политики", icon: ShieldCheck, wazuh: true },
-  { href: "/wazuh/agents", label: "Агенты Wazuh", icon: Server, wazuh: true },
-  { href: "/wazuh/manage", label: "Управление Wazuh", icon: Wrench, wazuh: true },
-  { href: "/settings", label: "Настройки", icon: Settings },
+  { href: "/sources", label: tr("Источники"), icon: Radio },
+  { href: "/rules", label: tr("Правила корреляции"), icon: ScrollText },
+  { href: "/wazuh/policies", label: tr("Политики"), icon: ShieldCheck, wazuh: true },
+  { href: "/wazuh/agents", label: tr("Агенты Wazuh"), icon: Server, wazuh: true },
+  { href: "/wazuh/manage", label: tr("Управление Wazuh"), icon: Wrench, wazuh: true },
+  { href: "/settings", label: tr("Настройки"), icon: Settings },
 ] as const;
 
 export type NavHref = (typeof NAV_ITEMS)[number]["href"];
@@ -79,7 +80,7 @@ export function ConsoleNav({ wazuh = false, identity }: { wazuh?: boolean; ident
   return (
     <>
       {/* Широкий экран: полная линейка разделов */}
-      <nav className="hidden w-full flex-wrap items-center gap-x-4 gap-y-2 lg:order-last lg:flex" aria-label="Разделы консоли">
+      <nav className="hidden w-full flex-wrap items-center gap-x-4 gap-y-2 lg:order-last lg:flex" aria-label={tr("Разделы консоли")}>
         {items.map(({ href, label }) => {
           const active = isActive(href, pathname);
           return (
@@ -101,13 +102,13 @@ export function ConsoleNav({ wazuh = false, identity }: { wazuh?: boolean; ident
       </nav>
 
       {/* Узкий экран: компактное меню с текущим разделом в кнопке */}
-      <nav className="col-start-2 row-start-1 min-w-0 w-full sm:order-last lg:hidden" aria-label="Разделы консоли">
+      <nav className="col-start-2 row-start-1 min-w-0 w-full sm:order-last lg:hidden" aria-label={tr("Разделы консоли")}>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="secondary" size="lg" className="min-h-11 w-full justify-between gap-2 sm:min-h-12"
-              aria-label={`${current?.label ?? "Разделы"} · открыть меню разделов`}>
+              aria-label={tr("{0} · открыть меню разделов", current?.label ?? tr("Разделы"))}>
               <Menu data-icon="inline-start" strokeWidth={1.5} aria-hidden />
-              <span className="truncate">{current?.label ?? "Разделы"}</span>
+              <span className="truncate">{current?.label ?? tr("Разделы")}</span>
               <ChevronDown data-icon="inline-end" strokeWidth={1.5} aria-hidden className="max-[360px]:hidden" />
             </Button>
           </DropdownMenuTrigger>

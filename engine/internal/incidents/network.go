@@ -2,6 +2,7 @@ package incidents
 
 import (
 	"fmt"
+	"github.com/devitex-soft/argus/engine/internal/i18n"
 	"net/netip"
 	"regexp"
 	"strings"
@@ -27,7 +28,11 @@ const networkFormat = NetworkPrefix + "проверено событий %d из
 	"Страна сети не определяет местоположение человека. Отсутствие совпадений не гарантирует безопасность."
 
 func (n networkCounts) line() string {
-	return fmt.Sprintf(networkFormat, n.checked, n.total, n.listed, n.notListed, n.stale, n.missing,
+	return n.format(i18n.T(networkFormat))
+}
+
+func (n networkCounts) format(layout string) string {
+	return fmt.Sprintf(layout, n.checked, n.total, n.listed, n.notListed, n.stale, n.missing,
 		n.allowed, n.denied, n.success, n.failure, n.unknown, n.asCountry, n.proxyCountry)
 }
 
@@ -37,7 +42,13 @@ var (
 )
 
 func networkSummary(events []*model.Event) string {
-	var n networkCounts
+	if n := countNetwork(events); n.total != 0 {
+		return n.line()
+	}
+	return ""
+}
+
+func countNetwork(events []*model.Event) (n networkCounts) {
 	for _, ev := range events {
 		if ev == nil || (ev.Action != "proxy.access" && ev.Action != "http.attack" && ev.Action != "http.request") {
 			continue
@@ -80,10 +91,7 @@ func networkSummary(events []*model.Event) string {
 			n.missing++
 		}
 	}
-	if n.total == 0 {
-		return ""
-	}
-	return n.line()
+	return n
 }
 
 // Keep a human-readable basis after the events have left memory. No
@@ -95,23 +103,23 @@ func (inc *Incident) ruleSignal() string {
 	var reason string
 	switch inc.RuleID {
 	case "a41c-net-079":
-		reason = "В начале User-Agent указан продукт artex-enrich с версией. Заголовок задаёт клиент, принадлежность запроса к ARTEX не подтверждена."
+		reason = i18n.T("В начале User-Agent указан продукт artex-enrich с версией. Заголовок задаёт клиент, принадлежность запроса к ARTEX не подтверждена.")
 	case "a41c-net-080":
-		reason = "Клиент Norma получил ответы 401, 403 или 404 на разных путях. Библиотека используется и вне ARTEX."
+		reason = i18n.T("Клиент Norma получил ответы 401, 403 или 404 на разных путях. Библиотека используется и вне ARTEX.")
 	case "a41c-net-081":
-		reason = "Один адрес получил ответы 401, 403 или 404 с несколькими семействами HTTP-клиентов. Учитывайте общий выход через NAT."
+		reason = i18n.T("Один адрес получил ответы 401, 403 или 404 с несколькими семействами HTTP-клиентов. Учитывайте общий выход через NAT.")
 	case "a41c-net-082":
-		reason = "User-Agent содержит метку ARTEX-Assessment. Сверьте ID запроса, источник, сервис, время UTC, метод и путь с независимой записью работ. Заголовок не подтверждает разрешение."
+		reason = i18n.T("User-Agent содержит метку ARTEX-Assessment. Сверьте ID запроса, источник, сервис, время UTC, метод и путь с независимой записью работ. Заголовок не подтверждает разрешение.")
 	case "a41c-file-091":
-		reason = "Успешная запись или создание файла с префиксом artex-probe- и пятизначным номером. Проверьте владельца операции и согласованные работы."
+		reason = i18n.T("Успешная запись или создание файла с префиксом artex-probe- и пятизначным номером. Проверьте владельца операции и согласованные работы.")
 	default:
 		return ""
 	}
-	if shipped, ok := registry.LookupRule(inc.RuleID); !ok || shipped.Title != inc.RuleTitle {
+	if shipped, ok := registry.LookupRule(inc.RuleID); !ok || !shipped.HasTitle(inc.RuleTitle) {
 		return ""
 	}
 	if inc.RuleID == "a41c-file-091" {
-		return signalPrefix + reason
+		return i18n.T(signalPrefix) + reason
 	}
 	var allow, deny, challenge, success, failure, other int
 	for _, ev := range inc.Events {
@@ -134,8 +142,8 @@ func (inc *Incident) ruleSignal() string {
 			other++
 		}
 	}
-	return fmt.Sprintf("%s%s В текущем окне WAF пропустил %d, отклонил %d, запросил проверку %d. Прокси сообщил об успехе %d, об отказе %d. Прочие исходы %d.",
-		signalPrefix, reason, allow, deny, challenge, success, failure, other)
+	return fmt.Sprintf(i18n.T("%s%s В текущем окне WAF пропустил %d, отклонил %d, запросил проверку %d. Прокси сообщил об успехе %d, об отказе %d. Прочие исходы %d."),
+		i18n.T(signalPrefix), reason, allow, deny, challenge, success, failure, other)
 }
 
 // При склейке меняется окно событий. Заменяем только свою сводку, сохраняя
@@ -150,7 +158,7 @@ func (inc *Incident) refreshContext() {
 	}
 	lines = append(lines, eventMeasurements(inc.Events)...)
 	for _, line := range inc.Enrichment {
-		if !strings.HasPrefix(line, NetworkPrefix) && !strings.HasPrefix(line, signalPrefix) && !strings.HasPrefix(line, measurementPrefix) {
+		if !i18n.HasPrefix(line, NetworkPrefix) && !i18n.HasPrefix(line, signalPrefix) && !i18n.HasPrefix(line, measurementPrefix) {
 			lines = append(lines, line)
 		}
 	}
@@ -160,31 +168,61 @@ func (inc *Incident) refreshContext() {
 // NetworkContext строит сводку из событий, а при повторном чтении допускает
 // только одну каноническую строку со сходящимися счётчиками. Произвольный
 // текст обогащения, коды стран и исходные атрибуты в модель не передаются.
+// Текст всегда по-русски: вход классификатора и датасета не зависит от языка
+// установки.
 func (inc *Incident) NetworkContext() string {
 	if len(inc.Events) != 0 {
-		return networkSummary(inc.Events)
+		if n := countNetwork(inc.Events); n.total != 0 {
+			return n.format(networkFormat)
+		}
+		return ""
 	}
 	var summary string
 	for _, line := range inc.Enrichment {
-		if !strings.HasPrefix(line, NetworkPrefix) {
+		if !i18n.HasPrefix(line, NetworkPrefix) {
 			continue
 		}
-		if summary != "" || len(line) > 1024 {
+		n, ok := parseNetwork(line)
+		if summary != "" || !ok || n.total > inc.EventCount {
 			return ""
 		}
-		var n networkCounts
-		_, err := fmt.Sscanf(line, networkFormat, &n.checked, &n.total, &n.listed, &n.notListed, &n.stale, &n.missing,
-			&n.allowed, &n.denied, &n.success, &n.failure, &n.unknown, &n.asCountry, &n.proxyCountry)
-		if err != nil || n.total == 0 || n.total > inc.EventCount || n.asCountry > n.total || n.proxyCountry > n.total ||
-			uint64(n.listed)+uint64(n.notListed) != uint64(n.checked) ||
-			uint64(n.checked)+uint64(n.stale)+uint64(n.missing) != uint64(n.total) ||
-			uint64(n.allowed)+uint64(n.denied)+uint64(n.success)+uint64(n.failure)+uint64(n.unknown) != uint64(n.listed) {
-			return ""
-		}
-		summary = n.line()
-		if summary != line {
-			return ""
-		}
+		summary = n.format(networkFormat)
 	}
 	return summary
+}
+
+// parseNetwork читает сводку, записанную на любом из двух языков.
+func parseNetwork(line string) (n networkCounts, ok bool) {
+	if len(line) > 1024 {
+		return n, false
+	}
+	layout := networkFormat
+	if !strings.HasPrefix(line, NetworkPrefix) {
+		layout = i18n.EN(networkFormat)
+	}
+	_, err := fmt.Sscanf(line, layout, &n.checked, &n.total, &n.listed, &n.notListed, &n.stale, &n.missing,
+		&n.allowed, &n.denied, &n.success, &n.failure, &n.unknown, &n.asCountry, &n.proxyCountry)
+	if err != nil || n.total == 0 || n.asCountry > n.total || n.proxyCountry > n.total ||
+		uint64(n.listed)+uint64(n.notListed) != uint64(n.checked) ||
+		uint64(n.checked)+uint64(n.stale)+uint64(n.missing) != uint64(n.total) ||
+		uint64(n.allowed)+uint64(n.denied)+uint64(n.success)+uint64(n.failure)+uint64(n.unknown) != uint64(n.listed) {
+		return n, false
+	}
+	return n, n.format(layout) == line
+}
+
+// CanonicalNetworkLine — сводка по-русски, LocalNetworkLine — на языке
+// установки; строка другого вида возвращается как есть.
+func CanonicalNetworkLine(line string) string {
+	if n, ok := parseNetwork(line); ok {
+		return n.format(networkFormat)
+	}
+	return line
+}
+
+func LocalNetworkLine(line string) string {
+	if n, ok := parseNetwork(line); ok {
+		return n.line()
+	}
+	return line
 }

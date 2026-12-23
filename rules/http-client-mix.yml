@@ -1,6 +1,7 @@
 # Общее поведение автоматизированных клиентов. Совпадение не доказывает
 # применение конкретного фреймворка. Пороги локальные, подробности в docs/artex.md.
 title: "С одного адреса за минуту получены отказы для трёх семейств HTTP-клиентов"
+title_en: "Three HTTP client families denied from one address within a minute"
 id: a41c-net-081
 level: low
 tags: [argus.http_clients]

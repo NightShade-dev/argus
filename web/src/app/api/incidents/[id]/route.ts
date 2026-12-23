@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { apiGuard } from "@/lib/auth";
 import { chQuery, incidentComments, incidentFirstResponse, incidentGet, incidentStateHistory, verdictGet } from "@/lib/argus-queries-export";
 import { blindActions, blindComments, hideVerdicts } from "@/lib/blind";
@@ -10,7 +11,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   const guard = await apiGuard(req, "default");
   if (guard.response) return guard.response;
   const { id } = await ctx.params;
-  if (!/^INC-\d{1,9}$/.test(id)) return Response.json({ error: "некорректный id" }, { status: 400 });
+  if (!/^INC-\d{1,9}$/.test(id)) return Response.json({ error: tr("некорректный id") }, { status: 400 });
   try {
     const [incident, verdict, history, actions, comments, firstResponseAt] = await Promise.all([
       incidentGet(id),
@@ -20,14 +21,14 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       // содержит «(из INC-12)». LIKE '%INC-1%' цеплял бы INC-10…INC-19.
       chQuery<Record<string, unknown>>(
         `SELECT ts, user, action, target, detail FROM console_audit
-         WHERE target = {id:String} OR startsWith(detail, {prefix:String}) OR detail = {id:String} OR endsWith(detail, {from:String})
+         WHERE target = {id:String} OR startsWith(detail, {prefix:String}) OR detail = {id:String} OR endsWith(detail, {from:String}) OR endsWith(detail, {fromEn:String})
          ORDER BY ts`,
-        { id, prefix: `${id} `, from: `(из ${id})` },
+        { id, prefix: `${id} `, from: `(из ${id})`, fromEn: `(from ${id})` },
       ),
       incidentComments(id, 10_000),
       incidentFirstResponse(id),
     ]);
-    if (!incident) return Response.json({ error: "не найден" }, { status: 404 });
+    if (!incident) return Response.json({ error: tr("не найден") }, { status: 404 });
     // Слепая выборка: выгрузка — та же консоль, анализ модели скрыт до завершения,
     // вместе со старыми копиями вердиктов агента (комментарии agent:*, аудит triage.verdict*).
     const blind = hideVerdicts(incident);
@@ -41,6 +42,6 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     );
   } catch (err) {
     console.error("api/incidents/[id]:", err instanceof Error ? err.message : err);
-    return Response.json({ error: "хранилище недоступно" }, { status: 503 });
+    return Response.json({ error: tr("хранилище недоступно") }, { status: 503 });
   }
 }

@@ -1,9 +1,11 @@
 // Текст ошибки server action для форм консоли. Чистая функция без зависимостей
 // от Next: то же правило на клиенте (ActionForm) и в тестах.
+import { tr } from "../i18n";
 
-export const ACTION_FAILED_LOGGED = "Действие не выполнено — подробности в журнале консоли";
-export const ACTION_FAILED = "Действие не выполнено";
-export const ACTION_FORBIDDEN = "Недостаточно прав для этого действия";
+
+export const ACTION_FAILED_LOGGED = tr("Действие не выполнено — подробности в журнале консоли");
+export const ACTION_FAILED = tr("Действие не выполнено");
+export const ACTION_FORBIDDEN = tr("Недостаточно прав для этого действия");
 
 /** Навигационное исключение Next (redirect / notFound / forbidden) — его надо пробросить дальше. */
 export function isNavigationDigest(digest: string): boolean {

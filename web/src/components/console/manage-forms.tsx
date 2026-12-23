@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { useActionState, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, CheckCircle2, FilePlus2, FolderPlus, Plus, Save } from "lucide-react";
@@ -50,13 +51,13 @@ export function AgentGroupAdd({
   const [group, setGroup] = useState<string>("");
   if (groups.length === 0) return null;
   return (
-    <ActionForm action={agentGroupAction} successText="Агент добавлен в группу" className="flex items-center gap-2" onDone={() => setGroup("")}>
+    <ActionForm action={agentGroupAction} successText={tr("Агент добавлен в группу")} className="flex items-center gap-2" onDone={() => setGroup("")}>
       <input type="hidden" name="agent_id" value={agentId} />
       <input type="hidden" name="group_id" value={group} />
       <input type="hidden" name="op" value="add" />
       <Select value={group} onValueChange={setGroup}>
-        <SelectTrigger className="h-8 w-36" aria-label={`Группа для агента ${agentId}`}>
-          <SelectValue placeholder="в группу…" />
+        <SelectTrigger className="h-8 w-36" aria-label={tr("Группа для агента {0}", agentId)}>
+          <SelectValue placeholder={tr("в группу…")} />
         </SelectTrigger>
         <SelectContent>
           {groups.map((g) => (
@@ -66,9 +67,9 @@ export function AgentGroupAdd({
           ))}
         </SelectContent>
       </Select>
-      <Button type="submit" variant="ghost" size="icon" disabled={!group} title="Добавить в группу">
+      <Button type="submit" variant="ghost" size="icon" disabled={!group} title={tr("Добавить в группу")}>
         <Plus strokeWidth={1.5} />
-        <span className="sr-only">Добавить в группу</span>
+        <span className="sr-only">{tr("Добавить в группу")}</span>
       </Button>
     </ActionForm>
   );
@@ -78,18 +79,18 @@ export function GroupCreateForm() {
   const [state, action, pending] = useActionState(createGroupAction, initial);
   const [touchedFor, setTouchedFor] = useState<FormState | null>(null);
   const touched = touchedFor === state; // новый ввод после ответа прячет ok/ошибку
-  useActionToast(state, "Группа создана");
+  useActionToast(state, tr("Группа создана"));
   return (
     <form action={action} className="flex flex-wrap items-end gap-3" aria-busy={pending || undefined}>
       <div className="space-y-2">
         <Label htmlFor="group-name" className="c-label">
-          Новая группа
+          {tr("Новая группа")}
         </Label>
         <Input id="group-name" name="name" placeholder="webservers" required className="h-10 w-56 px-3 font-mono" onChange={() => setTouchedFor(state)} />
       </div>
       <Button type="submit" variant="secondary" disabled={pending} className="min-h-10">
         <FolderPlus strokeWidth={1.5} />
-        {pending ? "Создание…" : "Создать"}
+        {pending ? tr("Создание…") : tr("Создать")}
       </Button>
       {state.error && !touched && (
         <p role="alert" className="w-full text-sm text-destructive">
@@ -98,7 +99,7 @@ export function GroupCreateForm() {
       )}
       {state.ok && !touched && (
         <p role="status" className="w-full text-sm text-[var(--status-ok)]">
-          Группа создана
+          {tr("Группа создана")}
         </p>
       )}
     </form>
@@ -116,10 +117,10 @@ function clientXmlError(xml: string): string | null {
   const doc = new DOMParser().parseFromString(wrapXmlRoots(xml), "application/xml");
   const pe = doc.getElementsByTagName("parsererror")[0];
   if (!pe) return null;
-  const text = (pe.textContent ?? "ошибка разбора").replace(/\s+/g, " ");
+  const text = (pe.textContent ?? tr("ошибка разбора")).replace(/\s+/g, " ");
   // Firefox: «… Line Number 5, Column 3»; Chromium: «error on line 5 at column 3: …»
   const m = /[Ll]ine(?: Number)?\s+(\d+)/.exec(text);
-  return m ? `строка ${m[1]}: ${text.slice(0, 160)}` : text.slice(0, 200);
+  return m ? tr("строка {0}: {1}", m[1], text.slice(0, 160)) : text.slice(0, 200);
 }
 
 /** Редактор XML (agent.conf группы или файла правил): проверка well-formed
@@ -209,14 +210,14 @@ function XmlEditor({
       />
       <div className="flex flex-wrap items-center gap-3">
         {readOnly ? (
-          <span className="c-label">только чтение — редактирует администратор</span>
+          <span className="c-label">{tr("только чтение — редактирует администратор")}</span>
         ) : (
           <Button type="submit" disabled={pending || !!xmlError} className="min-h-10" title="Ctrl+S">
             <Save strokeWidth={1.5} />
-            {pending ? "Сохранение…" : saveLabel}
+            {pending ? tr("Сохранение…") : saveLabel}
           </Button>
         )}
-        {dirty && !readOnly && !pending && <span className="c-label text-[var(--status-warn)]">не сохранено</span>}
+        {dirty && !readOnly && !pending && <span className="c-label text-[var(--status-warn)]">{tr("не сохранено")}</span>}
         {xmlError && (
           <p id="xml-error" role="alert" className="text-sm text-destructive">
             XML: {xmlError}
@@ -244,8 +245,8 @@ export function GroupConfEditor({ group, initialXml, readOnly }: { group: string
       action={saveGroupConfAction}
       hidden={{ group }}
       initialXml={initialXml}
-      saveLabel="Сохранить agent.conf"
-      okText="Сохранено — группа разъедется на агентов при следующем keepalive"
+      saveLabel={tr("Сохранить agent.conf")}
+      okText={tr("Сохранено — группа разъедется на агентов при следующем keepalive")}
       readOnly={readOnly}
     />
   );
@@ -265,8 +266,8 @@ export function RuleFileEditor({
       action={saveRuleFileAction}
       hidden={{ filename }}
       initialXml={initialXml}
-      saveLabel="Сохранить файл правил"
-      okText="Файл сохранён"
+      saveLabel={tr("Сохранить файл правил")}
+      okText={tr("Файл сохранён")}
       readOnly={readOnly}
       renderExtra={(state) =>
         state.validation ? (
@@ -280,10 +281,10 @@ export function RuleFileEditor({
               <AlertTriangle strokeWidth={1.5} className="mt-0.5 size-4 shrink-0 text-destructive" />
             )}
             <span>
-              <span className="c-label block">проверка конфигурации менеджера</span>
+              <span className="c-label block">{tr("проверка конфигурации менеджера")}</span>
               {state.validation.ok
-                ? "OK — можно применять перезапуском менеджера (кнопка сверху)"
-                : `менеджер отклонил конфигурацию — НЕ перезапускайте до исправления: ${state.validation.detail}`}
+                ? tr("OK — можно применять перезапуском менеджера (кнопка сверху)")
+                : tr("менеджер отклонил конфигурацию — НЕ перезапускайте до исправления: {0}", state.validation.detail)}
             </span>
           </div>
         ) : null
@@ -307,7 +308,7 @@ export function NewRuleFileForm() {
     >
       <div className="space-y-2">
         <Label htmlFor="rule-file" className="c-label">
-          Новый файл правил
+          {tr("Новый файл правил")}
         </Label>
         <Input
           id="rule-file"
@@ -319,7 +320,7 @@ export function NewRuleFileForm() {
       </div>
       <Button type="submit" variant="secondary" disabled={!valid} className="min-h-10">
         <FilePlus2 strokeWidth={1.5} />
-        Открыть в редакторе
+        {tr("Открыть в редакторе")}
       </Button>
     </form>
   );

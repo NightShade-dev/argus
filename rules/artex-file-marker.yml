@@ -1,6 +1,7 @@
 # GTIG наблюдала имена файлов с пятизначным номером. На QNAP mkdir
 # нормализуется в file.create, но к файлам в данном правиле не относится.
 title: "Записан файл с именем, характерным для проверок ARTEX"
+title_en: "File written with a name typical of ARTEX checks"
 id: a41c-file-091
 level: high
 tags: [argus.artex]

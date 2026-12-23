@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -38,7 +39,7 @@ export function RangePicker({ value, keys, anyLabel }: { value?: RangeKey; keys?
   ];
 
   return (
-    <div className="flex flex-wrap gap-2" role="group" aria-label="Диапазон времени" aria-busy={pending}>
+    <div className="flex flex-wrap gap-2" role="group" aria-label={tr("Диапазон времени")} aria-busy={pending}>
       {items.map(([key, label]) => {
         const loading = pending && target === key;
         return (

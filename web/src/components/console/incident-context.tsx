@@ -1,11 +1,12 @@
+import { tr } from "@/lib/i18n";
 import { ChevronRight } from "lucide-react";
 
-// Делим известные строки движка только по границе пояснения. Числа и
+// Строки движка — на языке, на котором записаны: русском или английском. Делим их только по границе пояснения. Числа и
 // выводы остаются исходным текстом. Другие форматы показываем целиком.
 function ContextLine({ line }: { line: string }) {
-  const rule = line.startsWith("Основание правила · ");
-  const ip = line.startsWith("Репутация IP · проверено событий ");
-  const boundary = line.indexOf(rule ? " В текущем окне WAF " : " Среди совпадений WAF ");
+  const rule = /^(?:Основание правила|Rule basis) · /.test(line);
+  const ip = /^(?:Репутация IP · проверено событий|IP reputation · events checked:) /.test(line);
+  const boundary = line.search(rule ? / (?:В текущем окне WAF|In the current window the WAF) / : / (?:Среди совпадений WAF|Among the matches, the WAF) /);
   if (!rule && (!ip || boundary < 0)) {
     return <pre className="c-well p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">{line}</pre>;
   }
@@ -19,7 +20,7 @@ function ContextLine({ line }: { line: string }) {
         <details className="group/context mt-1.5">
           <summary className="inline-flex items-center gap-1 py-1 text-[13px] text-[var(--ring)] hover:underline">
             <ChevronRight className="size-3.5 group-open/context:rotate-90" aria-hidden />
-            {rule ? "Исходы за окно инцидента" : "Исходы совпадений и данные о стране"}
+            {rule ? tr("Исходы за окно инцидента") : tr("Исходы совпадений и данные о стране")}
           </summary>
           <p className="mt-1 whitespace-pre-wrap text-muted-foreground">{line.slice(boundary + 1)}</p>
         </details>

@@ -1,6 +1,7 @@
 // Журналы страницы «Настройки»: реагирование — лентой по дням (как в
 // референсе), действия — таблицей с заголовками и человеческими подписями.
 // Ничего не обрезается по ширине: длинные пояснения переносятся.
+import { tr } from "@/lib/i18n";
 import Link from "@/components/console/link";
 import { FlaskConical, ShieldBan, ShieldCheck, ShieldX, Timer } from "lucide-react";
 import { Empty } from "@/components/console/panel";
@@ -13,7 +14,7 @@ import { formatTs } from "@/lib/shared/time";
 import { cn } from "@/lib/utils";
 
 const MODE_TONE: Record<string, Tone> = { ips: "err", manual: "warn", manual_unblock: "warn", simulate: "neutral", ids: "muted" };
-const MODE_LABEL: Record<string, string> = { ips: "IPS", manual: "оператор", manual_unblock: "оператор", simulate: "симуляция", ids: "IDS" };
+const MODE_LABEL: Record<string, string> = { ips: "IPS", manual: tr("оператор"), manual_unblock: tr("оператор"), simulate: tr("симуляция"), ids: "IDS" };
 
 // FeedRow усекает заголовок и части второй строки; в журналах важен текст целиком —
 // разрешаем перенос (локально: общий FeedRow пока без такого режима).
@@ -29,9 +30,9 @@ function IncidentLink({ id }: { id: string }) {
 }
 
 export function ResponseFeed({ rows, now }: { rows: ResponseLogRow[]; now: Date }) {
-  if (rows.length === 0) return <Empty title="Журнал пуст" hint="Здесь появятся автоблокировки, симуляции и ручные блокировки оператора." />;
+  if (rows.length === 0) return <Empty title={tr("Журнал пуст")} hint={tr("Здесь появятся автоблокировки, симуляции и ручные блокировки оператора.")} />;
   return (
-    <FeedList label="Журнал реагирования" className={cn("max-h-[36rem] overflow-y-auto", WRAP)}>
+    <FeedList label={tr("Журнал реагирования")} className={cn("max-h-[36rem] overflow-y-auto", WRAP)}>
       {groupFeedByDay(rows, (r) => r.ts, now).map((g) => (
         <FeedDay key={g.key} heading={g.heading} sticky>
           {g.items.map((r) => {
@@ -47,14 +48,14 @@ export function ResponseFeed({ rows, now }: { rows: ResponseLogRow[]; now: Date 
                 title={v.title}
                 badge={
                   <span className={cn("shrink-0 rounded-sm border px-1.5 text-[11px] leading-4", TONE_CLASS[simulated ? "neutral" : MODE_TONE[r.mode] ?? "muted"])}>
-                    {simulated ? "симуляция" : MODE_LABEL[r.mode] ?? r.mode}
+                    {simulated ? tr("симуляция") : MODE_LABEL[r.mode] ?? r.mode}
                   </span>
                 }
                 meta={[
                   r.incident_id ? <IncidentLink id={r.incident_id} /> : null,
-                  r.actor === "argus-engine" ? "движок" : r.actor,
+                  r.actor === "argus-engine" ? tr("движок") : r.actor,
                   v.note,
-                  r.reason ? `причина: ${r.reason}` : null,
+                  r.reason ? tr("причина: {0}", r.reason) : null,
                 ]}
                 time={formatTs(r.ts, "time").slice(0, 5)}
                 timeTitle={formatTs(r.ts)}
@@ -68,7 +69,7 @@ export function ResponseFeed({ rows, now }: { rows: ResponseLogRow[]; now: Date 
 }
 
 export function AuditTable({ rows }: { rows: AuditRow[] }) {
-  if (rows.length === 0) return <Empty title="Журнал пуст" hint="Здесь появятся входы, смена статусов, блокировки и другие действия в консоли." />;
+  if (rows.length === 0) return <Empty title={tr("Журнал пуст")} hint={tr("Здесь появятся входы, смена статусов, блокировки и другие действия в консоли.")} />;
   return (
     <div className="c-well max-h-[40rem] overflow-auto p-2">
       <table className="w-full table-fixed text-sm">
@@ -81,11 +82,11 @@ export function AuditTable({ rows }: { rows: AuditRow[] }) {
         </colgroup>
         <thead className="sticky top-0 bg-[var(--surface-deep)]">
           <tr className="border-b border-border/60 text-left">
-            <th scope="col" className="c-label py-1.5 pr-3 font-normal">Когда</th>
-            <th scope="col" className="c-label py-1.5 pr-3 font-normal">Кто</th>
-            <th scope="col" className="c-label py-1.5 pr-3 font-normal">Действие</th>
-            <th scope="col" className="c-label py-1.5 pr-3 font-normal">Объект</th>
-            <th scope="col" className="c-label py-1.5 font-normal">Подробности</th>
+            <th scope="col" className="c-label py-1.5 pr-3 font-normal">{tr("Когда")}</th>
+            <th scope="col" className="c-label py-1.5 pr-3 font-normal">{tr("Кто")}</th>
+            <th scope="col" className="c-label py-1.5 pr-3 font-normal">{tr("Действие")}</th>
+            <th scope="col" className="c-label py-1.5 pr-3 font-normal">{tr("Объект")}</th>
+            <th scope="col" className="c-label py-1.5 font-normal">{tr("Подробности")}</th>
           </tr>
         </thead>
         <tbody>

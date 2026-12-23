@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { useActionState, useRef, useState } from "react";
 import { ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -68,7 +69,7 @@ export function RespondModeForm({
   return (
     <form ref={formRef} action={action} onSubmit={onSubmit} className="space-y-4" aria-describedby={disabled && disabledReason ? "respond-mode-locked" : undefined}>
       <fieldset className="space-y-2" disabled={locked}>
-        <legend className="sr-only">Режим реагирования</legend>
+        <legend className="sr-only">{tr("Режим реагирования")}</legend>
         <RadioGroup name="mode" value={selected} onValueChange={(v) => setSelected(v as RespondMode)} className="gap-2" disabled={locked}>
           {(Object.keys(RESPOND_MODES) as RespondMode[]).map((m) => {
             const ips = m === "ips";
@@ -89,7 +90,7 @@ export function RespondModeForm({
                   <span className="flex flex-wrap items-center gap-2 text-sm font-medium text-foreground">
                     {ips && <ShieldAlert className="size-4 text-[var(--status-err)]" strokeWidth={1.5} aria-hidden />}
                     {RESPOND_MODES[m].label}
-                    {active && <span className="text-[12px] font-normal text-muted-foreground">· действует сейчас</span>}
+                    {active && <span className="text-[12px] font-normal text-muted-foreground">{tr("· действует сейчас")}</span>}
                   </span>
                   <span className="mt-0.5 block text-[13px] leading-snug text-muted-foreground">{RESPOND_MODES[m].hint}</span>
                 </span>
@@ -99,33 +100,33 @@ export function RespondModeForm({
         </RadioGroup>
       </fieldset>
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" disabled={locked}>{pending ? "Сохранение…" : "Применить"}</Button>
+        <Button type="submit" disabled={locked}>{pending ? tr("Сохранение…") : tr("Применить")}</Button>
         {from === "console" && (
-          <Button ref={resetRef} type="submit" name="reset" value="1" variant="secondary" disabled={locked}>Вернуть режим из конфига</Button>
+          <Button ref={resetRef} type="submit" name="reset" value="1" variant="secondary" disabled={locked}>{tr("Вернуть режим из конфига")}</Button>
         )}
       </div>
       {disabled && disabledReason && (
         <p id="respond-mode-locked" className="text-[13px] text-[var(--status-warn)]">{disabledReason}</p>
       )}
       <p className="text-[13px] text-muted-foreground">
-        Источник режима: {from === "console" ? "консоль (сохраняется после перезапуска движка)" : <>файл конфигурации <span className="font-mono">argus.analyst.yml</span></>}
-        {waiting && ` · запрошено «${requested ? RESPOND_MODES[requested as RespondMode].label : "из конфига"}», движок применит в течение цикла`}
+        {tr("Источник режима: ")}{from === "console" ? tr("консоль (сохраняется после перезапуска движка)") : <>{tr("файл конфигурации ")}<span className="font-mono">argus.analyst.yml</span></>}
+        {waiting && tr(" · запрошено «{0}», движок применит в течение цикла", requested ? RESPOND_MODES[requested as RespondMode].label : tr("из конфига"))}
       </p>
       {state.error && <p role="alert" className="text-sm text-destructive">{state.error}</p>}
-      {state.ok && <p role="status" className="text-sm text-[var(--status-ok)]">Сохранено — движок подхватит режим на следующем цикле</p>}
+      {state.ok && <p role="status" className="text-sm text-[var(--status-ok)]">{tr("Сохранено — движок подхватит режим на следующем цикле")}</p>}
 
       <AlertDialog open={confirmKind !== null} onOpenChange={(open) => { if (!open) setConfirmKind(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{confirmKind === "reset" ? "Вернуть режим из конфига?" : "Включить автоблокировку (IPS)?"}</AlertDialogTitle>
+            <AlertDialogTitle>{confirmKind === "reset" ? tr("Вернуть режим из конфига?") : tr("Включить автоблокировку (IPS)?")}</AlertDialogTitle>
             <AlertDialogDescription>
               {confirmKind === "reset"
-                ? "Движок перейдёт на режим из файла конфигурации на следующем цикле. Если там задан IPS, автоблокировка включится: адреса начнут блокироваться на NGFW и агентах без участия оператора."
-                : "Движок начнёт сам блокировать адреса на NGFW и агентах по правилам с блоком реагирования — без участия оператора. Адреса из списка «Никогда не блокируются» и частные сети не затрагиваются."}
+                ? tr("Движок перейдёт на режим из файла конфигурации на следующем цикле. Если там задан IPS, автоблокировка включится: адреса начнут блокироваться на NGFW и агентах без участия оператора.")
+                : tr("Движок начнёт сам блокировать адреса на NGFW и агентах по правилам с блоком реагирования — без участия оператора. Адреса из списка «Никогда не блокируются» и частные сети не затрагиваются.")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Отмена</AlertDialogCancel>
+            <AlertDialogCancel>{tr("Отмена")}</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
                 const kind = confirmKind;
@@ -136,7 +137,7 @@ export function RespondModeForm({
                 else formRef.current?.requestSubmit();
               }}
             >
-              {confirmKind === "reset" ? "Вернуть из конфига" : "Включить IPS"}
+              {confirmKind === "reset" ? tr("Вернуть из конфига") : tr("Включить IPS")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

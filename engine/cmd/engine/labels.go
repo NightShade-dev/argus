@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/binary"
+	"github.com/devitex-soft/argus/engine/internal/i18n"
 	"slices"
 	"strings"
 
@@ -64,45 +65,45 @@ func validateLabel(inc *incidents.Incident, status string, l *closureLabel) erro
 	final := status == incidents.StatusClosed || status == incidents.StatusFalsePositive
 	if !final {
 		if l != nil {
-			return workflowUserError("метка ставится только при завершении")
+			return workflowUserError(i18n.T("метка ставится только при завершении"))
 		}
 		return nil
 	}
 	if l == nil {
-		return workflowUserError("для завершения заполните метку ответа")
+		return workflowUserError(i18n.T("для завершения заполните метку ответа"))
 	}
 	if opsIncident(inc) {
 		if l.Disposition != "" || l.Escalate != nil || l.SeverityLevel != nil || l.AttackTactic != "" || l.AttackTechnique != "" {
-			return workflowUserError("для эксплуатационного правила указываются причина, срочность и действие")
+			return workflowUserError(i18n.T("для эксплуатационного правила указываются причина, срочность и действие"))
 		}
 		if !slices.Contains(opsCauses, l.OpsCause) || l.OpsActNow == nil || !score(l.OpsUrgency) {
-			return workflowUserError("укажите причину, нужно ли действовать сейчас и срочность")
+			return workflowUserError(i18n.T("укажите причину, нужно ли действовать сейчас и срочность"))
 		}
 		if l.OpsAction != "" && !slices.Contains(opsActions, l.OpsAction) {
-			return workflowUserError("неизвестное действие")
+			return workflowUserError(i18n.T("неизвестное действие"))
 		}
 		if (status == incidents.StatusFalsePositive) != (l.OpsCause == "false_positive") {
-			return workflowUserError("статус «ложное срабатывание» ставится вместе с причиной false_positive и только с ней")
+			return workflowUserError(i18n.T("статус «ложное срабатывание» ставится вместе с причиной false_positive и только с ней"))
 		}
 		return nil
 	}
 	if l.OpsCause != "" || l.OpsActNow != nil || l.OpsUrgency != nil || l.OpsAction != "" {
-		return workflowUserError("причина и срочность DevOps — только для эксплуатационных правил")
+		return workflowUserError(i18n.T("причина и срочность DevOps — только для эксплуатационных правил"))
 	}
 	if !slices.Contains(dispositions, l.Disposition) || l.Escalate == nil || !score(l.SeverityLevel) {
-		return workflowUserError("укажите характер срабатывания, нужна ли эскалация и правильный уровень")
+		return workflowUserError(i18n.T("укажите характер срабатывания, нужна ли эскалация и правильный уровень"))
 	}
 	// Статус «ложное срабатывание» и вердикт не должны противоречить друг другу.
 	if (status == incidents.StatusFalsePositive) != (l.Disposition == "false_positive") {
-		return workflowUserError("статус «ложное срабатывание» ставится вместе с меткой false_positive и только с ней")
+		return workflowUserError(i18n.T("статус «ложное срабатывание» ставится вместе с меткой false_positive и только с ней"))
 	}
 	// У ложного срабатывания тактики может не быть; у остальных — обязательна.
 	if l.Disposition != "false_positive" && (l.AttackTactic == "" || l.AttackTechnique == "") {
-		return workflowUserError("укажите тактику и технику ATT&CK (или «другое»)")
+		return workflowUserError(i18n.T("укажите тактику и технику ATT&CK (или «другое»)"))
 	}
 	if (l.AttackTactic != "" && !attack.Tactic(l.AttackTactic)) || (l.AttackTechnique != "" && !attack.Technique(l.AttackTechnique)) ||
 		(l.AttackTechnique != "" && l.AttackTactic == "") {
-		return workflowUserError("тактика и техника — из справочника ATT&CK или «другое»")
+		return workflowUserError(i18n.T("тактика и техника — из справочника ATT&CK или «другое»"))
 	}
 	return nil
 }

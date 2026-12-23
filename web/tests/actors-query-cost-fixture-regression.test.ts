@@ -10,6 +10,7 @@ import path from "node:path";
 import { createContext, Script } from "node:vm";
 import ts from "typescript";
 import { MIGRATIONS_DIR, migrationStatements } from "./_ch-live";
+import { translate } from "../src/lib/i18n";
 import { chTs } from "../src/lib/shared/log-query";
 import { CH_ERROR_NAMES } from "../src/lib/clickhouse-error-names";
 import * as ranges from "../src/lib/shared/ranges";
@@ -109,6 +110,7 @@ async function runSetup(t: TestContext, options: Options = {}) {
     "../src/lib/shared/log-query": { chTs },
     "./clickhouse-error-names": { CH_ERROR_NAMES },
     // Спан запроса к ClickHouse (трассировка): в изолированной фикстуре — без OpenTelemetry.
+    "./i18n": { tr: (src: string, ...args: unknown[]) => translate("ru", src, args) },
     "./otel/db-span": { withDbSpan: (_sql: string, fn: (span: { setAttribute: () => void }) => unknown) => fn({ setAttribute: () => undefined }) },
     "./shared/ranges": ranges,
     "server-only": {},

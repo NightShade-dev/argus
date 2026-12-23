@@ -379,6 +379,8 @@ services:
       WAZUH_CERT_SHA256: ${WAZUH_CERT_SHA256:-}
       # Реагирование: ids | simulate | ips (переключается и в консоли), TTL автоблокировки
       ARGUS_RESPOND_MODE: ${ARGUS_RESPOND_MODE:-simulate}
+      # Язык пояснений инцидентов, журнала реагирования и писем: ru | en.
+      ARGUS_LANG: ${ARGUS_LANG:-ru}
       INTERNAL_NETS: ${INTERNAL_NETS:-}                     # свои сети → allowlist обратного канала (не блокировать свои белые блоки)
       ARGUS_RESPOND_TTL: ${ARGUS_RESPOND_TTL:-1h}
       ARGUS_RESPOND_MANUAL_TTL: ${ARGUS_RESPOND_MANUAL_TTL:-24h}   # ручная блокировка из карточки; 0 — бессрочно
@@ -464,8 +466,8 @@ services:
       RISK_REPORT_INTERVAL: ${RISK_REPORT_INTERVAL:-}
     volumes:
       - ${ARGUS_USER_RULES_DIR:-./rules.d}:/etc/argus/rules.d:ro
-      - ./cmdb.yml:/etc/argus/cmdb.yml:ro
-      - ./identities.yml:/etc/argus/identities.yml:ro
+      - ${ARGUS_CMDB_FILE:-./cmdb.yml}:/etc/argus/cmdb.yml:ro
+      - ${ARGUS_IDENTITIES_FILE:-./identities.yml}:/etc/argus/identities.yml:ro
       - ./caddy/certs:/certs:ro
     ports:
       - "127.0.0.1:8090:8090"   # /metrics и /healthz — только localhost
@@ -504,6 +506,8 @@ services:
       # (том web-auth: docker compose exec web cat /data/admin-password.txt),
       # меняется на странице «Настройки» — после смены файл удаляется.
       AUTH_FILE: /data/auth.json
+      # Язык консоли на всю установку: ru | en.
+      ARGUS_LANG: ${ARGUS_LANG:-ru}
       # За Caddy: клиентский адрес для аудита и rate-limit берётся из X-Forwarded-For.
       TRUSTED_PROXY: "1"
       SESSION_SECURE: ${SESSION_SECURE:-true}

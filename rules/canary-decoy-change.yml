@@ -4,6 +4,7 @@
 # NoNewPrivs …), signal_failed, logged (режим журнала, удаление, Linux Audit).
 # Файл агент не восстанавливает — после разбора перевыпустите приманку (`canary plant`).
 title: "Canary: приманка изменена или удалена"
+title_en: "Canary: decoy changed or deleted"
 id: a41c-decoy-093
 level: critical
 tags: [argus.deception, attack.impact, attack.t1486]

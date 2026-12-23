@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { useActionState, useEffect, useId, useState } from "react";
 import { ShieldBan } from "lucide-react";
 import { toast } from "sonner";
@@ -34,16 +35,16 @@ export function BlockIpButton({ incidentId, ip }: { incidentId: string; ip: stri
 
   // Тост — внешняя система; диалог при успехе исчезает сам (ниже рендерится строка вместо него).
   useEffect(() => {
-    if (state.ok && state.warning) toast.warning(`Адрес ${ip} заблокирован с оговоркой`, { description: state.warning, duration: Infinity });
-    else if (state.ok) toast.success(`Адрес ${ip} заблокирован`, { description: "детали — в журнале реагирования" });
-    else if (state.error) toast.error("Блокировка не выполнена", { description: state.error });
+    if (state.ok && state.warning) toast.warning(tr("Адрес {0} заблокирован с оговоркой", ip), { description: state.warning, duration: Infinity });
+    else if (state.ok) toast.success(tr("Адрес {0} заблокирован", ip), { description: tr("детали — в журнале реагирования") });
+    else if (state.error) toast.error(tr("Блокировка не выполнена"), { description: state.error });
   }, [state, ip]);
 
   if (state.ok && state.warning) {
-    return <span role="alert" className="font-mono text-xs text-[var(--status-warn)]">{ip} заблокирован, но: {state.warning}</span>;
+    return <span role="alert" className="font-mono text-xs text-[var(--status-warn)]">{ip}{tr(" заблокирован, но: ")}{state.warning}</span>;
   }
   if (state.ok) {
-    return <span className="font-mono text-xs text-[var(--status-ok)]">{ip} заблокирован — детали в журнале реагирования</span>;
+    return <span className="font-mono text-xs text-[var(--status-ok)]">{ip}{tr(" заблокирован — детали в журнале реагирования")}</span>;
   }
 
   return (
@@ -52,7 +53,7 @@ export function BlockIpButton({ incidentId, ip }: { incidentId: string; ip: stri
         <AlertDialogTrigger asChild>
           <Button type="button" variant="secondary" size="sm" disabled={pending}>
             <ShieldBan strokeWidth={1.5} />
-            Заблокировать {ip}
+            {tr("Заблокировать ")}{ip}
           </Button>
         </AlertDialogTrigger>
         <AlertDialogContent>
@@ -60,13 +61,13 @@ export function BlockIpButton({ incidentId, ip }: { incidentId: string; ip: stri
             <input type="hidden" name="incident_id" value={incidentId} />
             <input type="hidden" name="ip" value={ip} />
             <AlertDialogHeader>
-              <AlertDialogTitle>Блокировка адреса</AlertDialogTitle>
+              <AlertDialogTitle>{tr("Блокировка адреса")}</AlertDialogTitle>
               <AlertDialogDescription>
-                Адрес <span className="font-mono text-foreground">{ip}</span> будет заблокирован через active-response Wazuh и API NGFW на TTL движка. Действие попадёт в аудит от вашего имени.
+                {tr("Адрес ")}<span className="font-mono text-foreground">{ip}</span>{tr(" будет заблокирован через active-response Wazuh и API NGFW на TTL движка. Действие попадёт в аудит от вашего имени.")}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <div className="space-y-2">
-              <Label htmlFor={reasonId} className="c-label">Причина (обязательно)</Label>
+              <Label htmlFor={reasonId} className="c-label">{tr("Причина (обязательно)")}</Label>
               <Input
                 id={reasonId}
                 name="reason"
@@ -75,7 +76,7 @@ export function BlockIpButton({ incidentId, ip }: { incidentId: string; ip: stri
                 required
                 minLength={3}
                 maxLength={500}
-                placeholder="перебор паролей с этого адреса, INC-…"
+                placeholder={tr("перебор паролей с этого адреса, INC-…")}
                 className="h-10 px-3"
                 disabled={pending}
                 autoFocus
@@ -87,10 +88,10 @@ export function BlockIpButton({ incidentId, ip }: { incidentId: string; ip: stri
               </p>
             )}
             <AlertDialogFooter>
-              <AlertDialogCancel type="button" disabled={pending}>Отмена</AlertDialogCancel>
+              <AlertDialogCancel type="button" disabled={pending}>{tr("Отмена")}</AlertDialogCancel>
               <Button type="submit" variant="destructive" disabled={pending || reason.trim().length < 3} aria-busy={pending}>
                 {pending ? <span className="ascii-spin" aria-hidden /> : <ShieldBan strokeWidth={1.5} />}
-                {pending ? "Блокировка…" : `Да, заблокировать ${ip}`}
+                {pending ? tr("Блокировка…") : tr("Да, заблокировать {0}", ip)}
               </Button>
             </AlertDialogFooter>
           </form>

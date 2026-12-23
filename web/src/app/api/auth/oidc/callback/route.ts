@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { cookies } from "next/headers";
 import { createSession, recordLoginFailure, recordSsoLogin } from "@/lib/auth";
 import { audit } from "@/lib/argus-queries";
@@ -14,7 +15,7 @@ import { ssoInterstitialHtml } from "@/lib/shared/sso-interstitial";
  */
 export async function GET(req: Request): Promise<Response> {
   const cfg = oidcConfig();
-  if (!cfg) return Response.json({ error: "OIDC не настроен" }, { status: 501 });
+  if (!cfg) return Response.json({ error: tr("OIDC не настроен") }, { status: 501 });
   const url = new URL(req.url);
   const code = url.searchParams.get("code") ?? "";
   const state = url.searchParams.get("state") ?? "";
@@ -34,7 +35,7 @@ export async function GET(req: Request): Promise<Response> {
 
 export async function POST(req: Request): Promise<Response> {
   const cfg = oidcConfig();
-  if (!cfg) return Response.json({ error: "OIDC не настроен" }, { status: 501 });
+  if (!cfg) return Response.json({ error: tr("OIDC не настроен") }, { status: 501 });
   let code = "";
   let state = "";
   try {
@@ -64,8 +65,8 @@ async function finish(cfg: NonNullable<ReturnType<typeof oidcConfig>>, code: str
     // Нет cookie — вход начат с другого адреса, чем OIDC_REDIRECT_URL (cookie привязана
     // к хосту), или истёк срок (OIDC_STATE_TTL); не совпал — параллельный вход в другой вкладке.
     const why = !expected
-      ? `cookie oidc_state нет: вход начат не с ${new URL(cfg.redirectUrl).origin} или истёк`
-      : !code || !state ? "IdP вернул ответ без code/state" : "state не совпал (параллельный вход?)";
+      ? tr("cookie oidc_state нет: вход начат не с {0} или истёк", new URL(cfg.redirectUrl).origin)
+      : !code || !state ? tr("IdP вернул ответ без code/state") : tr("state не совпал (параллельный вход?)");
     await audit("sso", "session.login.failed", "sso", why);
     return go("/login?sso=state");
   }
@@ -78,7 +79,7 @@ async function finish(cfg: NonNullable<ReturnType<typeof oidcConfig>>, code: str
     return go("/");
   } catch (e) {
     await recordLoginFailure("sso");
-    await audit("sso", "session.login.failed", "sso", e instanceof Error ? e.message.slice(0, 200) : "ошибка обмена кода");
+    await audit("sso", "session.login.failed", "sso", e instanceof Error ? e.message.slice(0, 200) : tr("ошибка обмена кода"));
     console.warn("oidc callback:", e instanceof Error ? e.message : e);
     // no_role — вход в IdP прошёл, но группы не дают доступа: пользователю нужен администратор, а не повторная попытка.
     return go(e instanceof OidcNoRoleError ? "/login?sso=no_role" : "/login?sso=denied");

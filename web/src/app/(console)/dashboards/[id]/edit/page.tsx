@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { Trash2 } from "lucide-react";
@@ -20,9 +21,9 @@ const ID_RE = /^[a-z0-9][a-z0-9-]{1,63}$/;
 
 export async function generateMetadata({ params }: PageProps<"/dashboards/[id]/edit">): Promise<Metadata> {
   const { id } = await params;
-  if (!ID_RE.test(id)) return { title: "Редактор" };
+  if (!ID_RE.test(id)) return { title: tr("Редактор") };
   const r = await safeQuery(() => getDashboard(id));
-  return { title: `Редактор · ${r.data?.title ?? id}` };
+  return { title: tr("Редактор · {0}", r.data?.title ?? id) };
 }
 
 export default async function DashboardEditPage({ params, searchParams }: PageProps<"/dashboards/[id]/edit">) {
@@ -36,7 +37,7 @@ export default async function DashboardEditPage({ params, searchParams }: PagePr
   if (!r.ok) {
     return (
       <>
-        <PageHeader title={id} back={{ href: `/dashboards/${id}?${bt.query}`, label: "К дашборду" }} />
+        <PageHeader title={id} back={{ href: `/dashboards/${id}?${bt.query}`, label: tr("К дашборду") }} />
         <StorageUnavailable reason={r.error} />
       </>
     );
@@ -47,22 +48,22 @@ export default async function DashboardEditPage({ params, searchParams }: PagePr
     <>
       <PageHeader
         title={spec.title}
-        back={{ href: `/dashboards/${spec.id}?${bt.query}`, label: "К дашборду" }}
-        status={<Badge variant="outline">Редактирование</Badge>}
+        back={{ href: `/dashboards/${spec.id}?${bt.query}`, label: tr("К дашборду") }}
+        status={<Badge variant="outline">{tr("Редактирование")}</Badge>}
         actions={<RangePicker value={bt.picker} />}
       />
       <DashboardEditor initial={spec} />
-      <Panel label="Удаление дашборда" tone="err">
+      <Panel label={tr("Удаление дашборда")} tone="err">
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-          <p className="text-muted-foreground">Дашборд «{spec.title}» исчезнет из списка у всех. Его можно восстановить из истории версий — для этого обратитесь к администратору.</p>
+          <p className="text-muted-foreground">{tr("Дашборд «")}{spec.title}{tr("» исчезнет из списка у всех. Его можно восстановить из истории версий — для этого обратитесь к администратору.")}</p>
           <ConfirmActionForm
             action={deleteDashboardAction}
-            title="Удалить дашборд?"
-            description={<>Дашборд «{spec.title}» исчезнет из списка. Его можно восстановить из истории версий (обратитесь к администратору).</>}
-            confirmLabel="Да, удалить"
+            title={tr("Удалить дашборд?")}
+            description={<>{tr("Дашборд «")}{spec.title}{tr("» исчезнет из списка. Его можно восстановить из истории версий (обратитесь к администратору).")}</>}
+            confirmLabel={tr("Да, удалить")}
           >
             <input type="hidden" name="id" value={spec.id} />
-            <Button type="submit" variant="destructive" size="sm"><Trash2 strokeWidth={1.5} />Удалить дашборд</Button>
+            <Button type="submit" variant="destructive" size="sm"><Trash2 strokeWidth={1.5} />{tr("Удалить дашборд")}</Button>
           </ConfirmActionForm>
         </div>
       </Panel>

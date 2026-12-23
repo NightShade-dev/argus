@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { notFound } from "next/navigation";
 import { RotateCw } from "lucide-react";
 import { PageHeader, Panel } from "@/components/console/panel";
@@ -11,16 +12,9 @@ import { requirePageSession } from "@/lib/auth";
 import { RULE_FILE_RE } from "@/lib/shared/wazuh-names";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Файл правил" };
+export const metadata = { title: tr("Файл правил") };
 
-const RULE_TEMPLATE = `<group name="local,">
-  <!-- Свои правила: id 100000–120000 зарезервированы под кастомные -->
-  <rule id="100001" level="5">
-    <if_sid>5716</if_sid>
-    <description>Пример: переопределение уровня для sshd</description>
-  </rule>
-</group>
-`;
+const RULE_TEMPLATE = tr("<group name=\"local,\">\n  <!-- Свои правила: id 100000–120000 зарезервированы под кастомные -->\n  <rule id=\"100001\" level=\"5\">\n    <if_sid>5716</if_sid>\n    <description>Пример: переопределение уровня для sshd</description>\n  </rule>\n</group>\n");
 
 export default async function RuleFilePage({
   params,
@@ -58,19 +52,19 @@ export default async function RuleFilePage({
     <>
       <PageHeader
         title={<span className="font-mono">{filename}</span>}
-        back={{ href: "/wazuh/manage/rules", label: "Правила Wazuh" }}
+        back={{ href: "/wazuh/manage/rules", label: tr("Правила Wazuh") }}
         actions={
           isAdmin && !error ? (
             <ConfirmActionForm
               action={restartManagerAction}
-              title="Перезапустить менеджер Wazuh?"
-              description="Обработка событий прервётся на время перезапуска. Перед этим убедитесь, что проверка после сохранения прошла."
-              confirmLabel="Перезапустить"
-              successText="Менеджер перезапускается"
+              title={tr("Перезапустить менеджер Wazuh?")}
+              description={tr("Обработка событий прервётся на время перезапуска. Перед этим убедитесь, что проверка после сохранения прошла.")}
+              confirmLabel={tr("Перезапустить")}
+              successText={tr("Менеджер перезапускается")}
             >
               <Button type="submit" variant="secondary" size="sm">
                 <RotateCw strokeWidth={1.5} />
-                Перезапустить менеджер
+                {tr("Перезапустить менеджер")}
               </Button>
             </ConfirmActionForm>
           ) : undefined
@@ -78,15 +72,15 @@ export default async function RuleFilePage({
       />
 
       {error ? (
-        <ServiceUnavailable service="wazuh" what="файл правил" reason={error} />
+        <ServiceUnavailable service="wazuh" what={tr("файл правил")} reason={error} />
       ) : (
         <Panel
-          label={`Редактор · etc/rules/${filename}`}
-          meta={isAdmin ? "сохранение → проверка менеджером → перезапуск" : "только чтение — редактирует администратор"}
+          label={tr("Редактор · etc/rules/{0}", filename)}
+          meta={isAdmin ? tr("сохранение → проверка менеджером → перезапуск") : tr("только чтение — редактирует администратор")}
         >
           {existedAlready && (
             <p className="mb-4 text-sm text-[var(--status-warn)]">
-              Файл с таким именем уже существует — открыто его текущее содержимое.
+              {tr("Файл с таким именем уже существует — открыто его текущее содержимое.")}
             </p>
           )}
           <RuleFileEditor filename={filename} initialXml={xml} readOnly={!isAdmin} />

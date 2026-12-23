@@ -5,6 +5,7 @@
 // Паспорт — представление над журналом argus.events, а не отдельная база:
 // срез по человеку за период строится по ключу идентичности с учётом времени
 // действия алиасов (кто сидел на адресе в июле — из истории, не из снимка).
+import { tr } from "../i18n";
 import { chTs, type LogItem } from "./log-query";
 import { RANGES } from "./ranges";
 import { literal } from "./incident-wiki";
@@ -16,7 +17,7 @@ export const isAliasKind = (x: unknown): x is AliasKind => typeof x === "string"
 /** Подписи видов алиасов для людей. Здесь, а не в клиентском модуле формы:
  *  серверные страницы, импортируя из "use client", получают заглушку вместо объекта. */
 export const ALIAS_KIND_LABELS: Record<AliasKind, string> = {
-  email: "почта", login: "логин", uid: "uid", ip: "IP-адрес", host: "хост", sid: "SID", peer: "узел VPN", phone: "телефон",
+  email: tr("почта"), login: tr("логин"), uid: "uid", ip: tr("IP-адрес"), host: tr("хост"), sid: "SID", peer: tr("узел VPN"), phone: tr("телефон"),
 };
 
 /** Виды алиасов, сравниваемые без учёта регистра (хранятся в нижнем). */
@@ -205,12 +206,12 @@ export type ActorParamsParse = { ok: true; params: ActorParams } | { ok: false; 
 
 export function parseActorsParams(sp: URLSearchParams): ActorParamsParse {
   const range = sp.get("range");
-  if (range && !isActorRange(range)) return { ok: false, error: `range: ожидается ${ACTOR_RANGES.join("|")}` };
+  if (range && !isActorRange(range)) return { ok: false, error: tr("range: ожидается {0}", ACTOR_RANGES.join("|")) };
   const limit = sp.get("limit");
   let n = ACTOR_LIMIT_DEFAULT;
   if (limit !== null && limit !== "") {
     n = Number(limit);
-    if (!Number.isInteger(n) || n < 1 || n > ACTOR_LIMIT_MAX) return { ok: false, error: `limit: целое от 1 до ${ACTOR_LIMIT_MAX}` };
+    if (!Number.isInteger(n) || n < 1 || n > ACTOR_LIMIT_MAX) return { ok: false, error: tr("limit: целое от 1 до {0}", ACTOR_LIMIT_MAX) };
   }
   return { ok: true, params: { range: isActorRange(range) ? range : ACTOR_RANGE_DEFAULT, limit: n } };
 }
@@ -701,7 +702,7 @@ export function resolveStatus(matches: { person_id: string }[]): ResolveStatus {
 export const SECTIONS = ["login", "host", "network", "app", "change", "other"] as const;
 export type Section = (typeof SECTIONS)[number];
 export const SECTION_LABELS: Record<Section, string> = {
-  login: "Входы", host: "Хосты и сеансы", network: "Сеть", app: "Приложения", change: "Изменения", other: "Прочее",
+  login: tr("Входы"), host: tr("Хосты и сеансы"), network: tr("Сеть"), app: tr("Приложения"), change: tr("Изменения"), other: tr("Прочее"),
 };
 
 const CHANGE_RE = /create|update|delete|change|modify/i;
@@ -805,29 +806,29 @@ const str = (v: unknown, max: number): string | null => (v === undefined || v ==
  */
 export function parseIdentitiesDoc(body: unknown): IdentitiesParse {
   const bad = (path: string, error: string): IdentitiesParse => ({ ok: false, path, error });
-  if (!body || typeof body !== "object" || Array.isArray(body)) return bad("", "ожидается объект {persons: {…}}");
+  if (!body || typeof body !== "object" || Array.isArray(body)) return bad("", tr("ожидается объект {persons: {…}}"));
   const persons = (body as { persons?: unknown }).persons;
-  if (!persons || typeof persons !== "object" || Array.isArray(persons)) return bad("persons", "ожидается объект id → персона");
+  if (!persons || typeof persons !== "object" || Array.isArray(persons)) return bad("persons", tr("ожидается объект id → персона"));
   const out: PersonInput[] = [];
   const entries = Object.entries(persons as Record<string, unknown>);
-  if (entries.length === 0) return bad("persons", "пусто");
-  if (entries.length > 10_000) return bad("persons", "не больше 10 000 персон за раз");
+  if (entries.length === 0) return bad("persons", tr("пусто"));
+  if (entries.length > 10_000) return bad("persons", tr("не больше 10 000 персон за раз"));
   for (const [id, raw] of entries) {
     const p = `persons.${id}`;
-    if (!PERSON_ID_RE.test(id)) return bad(p, "person_id: латиница в нижнем регистре, цифры, . _ -, до 64 символов");
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return bad(p, "ожидается объект");
+    if (!PERSON_ID_RE.test(id)) return bad(p, tr("person_id: латиница в нижнем регистре, цифры, . _ -, до 64 символов"));
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return bad(p, tr("ожидается объект"));
     const r = raw as Record<string, unknown>;
     const display = str(r.display, TEXT_MAX);
-    if (display === null) return bad(`${p}.display`, `строка до ${TEXT_MAX} символов`);
+    if (display === null) return bad(`${p}.display`, tr("строка до {0} символов", TEXT_MAX));
     const kind = r.kind === undefined || r.kind === null || r.kind === "" ? "person" : r.kind;
     if (kind !== "person" && kind !== "service") return bad(`${p}.kind`, "person|service");
     const team = str(r.team, TEXT_MAX);
-    if (team === null) return bad(`${p}.team`, `строка до ${TEXT_MAX} символов`);
+    if (team === null) return bad(`${p}.team`, tr("строка до {0} символов", TEXT_MAX));
     const note = str(r.note, 2000);
-    if (note === null) return bad(`${p}.note`, "строка до 2000 символов");
+    if (note === null) return bad(`${p}.note`, tr("строка до 2000 символов"));
     const aliasesRaw = r.aliases === undefined || r.aliases === null ? [] : r.aliases;
-    if (!Array.isArray(aliasesRaw)) return bad(`${p}.aliases`, "ожидается список");
-    if (aliasesRaw.length > 1000) return bad(`${p}.aliases`, "не больше 1000 алиасов у персоны");
+    if (!Array.isArray(aliasesRaw)) return bad(`${p}.aliases`, tr("ожидается список"));
+    if (aliasesRaw.length > 1000) return bad(`${p}.aliases`, tr("не больше 1000 алиасов у персоны"));
     const aliases: AliasInput[] = [];
     for (let i = 0; i < aliasesRaw.length; i++) {
       const ap = `${p}.aliases[${i}]`;
@@ -845,29 +846,29 @@ export type AliasInputParse = { ok: true; alias: AliasInput } | { ok: false; fie
 /** Один алиас {kind, value, from, to, confidence, note}: вид, нормализация, адрес, даты. */
 export function parseAliasInput(raw: unknown): AliasInputParse {
   const bad = (field: string, error: string): AliasInputParse => ({ ok: false, field, error });
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return bad("", "ожидается объект {kind, value}");
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return bad("", tr("ожидается объект {kind, value}"));
   const a = raw as Record<string, unknown>;
   if (!isAliasKind(a.kind)) return bad("kind", ALIAS_KINDS.join("|"));
   const kind = a.kind;
   const value0 = str(a.value, ALIAS_VALUE_MAX);
-  if (!value0) return bad("value", `непустая строка до ${ALIAS_VALUE_MAX} символов`);
-  if (kind === "ip" && !isIp(value0)) return bad("value", "ожидается IPv4 или IPv6");
-  if (kind === "phone" && !isPhone(value0)) return bad("value", "ожидается телефон E.164: «+» и 8–15 цифр");
+  if (!value0) return bad("value", tr("непустая строка до {0} символов", ALIAS_VALUE_MAX));
+  if (kind === "ip" && !isIp(value0)) return bad("value", tr("ожидается IPv4 или IPv6"));
+  if (kind === "phone" && !isPhone(value0)) return bad("value", tr("ожидается телефон E.164: «+» и 8–15 цифр"));
   const value = normalizeAliasValue(kind, value0);
-  if (kind === "email" && !/^[^\s@]+@[^\s@]+$/.test(value)) return bad("value", "ожидается адрес вида user@domain");
-  if (/\s/.test(value)) return bad("value", "без пробелов");
+  if (kind === "email" && !/^[^\s@]+@[^\s@]+$/.test(value)) return bad("value", tr("ожидается адрес вида user@domain"));
+  if (/\s/.test(value)) return bad("value", tr("без пробелов"));
   const from = a.from === undefined || a.from === null || a.from === "" ? null : parseDateInput(a.from);
-  if (from === null && !(a.from === undefined || a.from === null || a.from === "")) return bad("from", "YYYY-MM-DD или RFC 3339");
+  if (from === null && !(a.from === undefined || a.from === null || a.from === "")) return bad("from", tr("YYYY-MM-DD или RFC 3339"));
   const to = a.to === undefined || a.to === null || a.to === "" ? null : parseDateInput(a.to);
-  if (to === null && !(a.to === undefined || a.to === null || a.to === "")) return bad("to", "YYYY-MM-DD или RFC 3339");
-  if (from !== null && to !== null && to <= from) return bad("to", "раньше from");
+  if (to === null && !(a.to === undefined || a.to === null || a.to === "")) return bad("to", tr("YYYY-MM-DD или RFC 3339"));
+  if (from !== null && to !== null && to <= from) return bad("to", tr("раньше from"));
   let confidence = 1;
   if (a.confidence !== undefined && a.confidence !== null && a.confidence !== "") {
     confidence = Number(a.confidence);
-    if (!Number.isFinite(confidence) || confidence < 0 || confidence > 1) return bad("confidence", "число от 0 до 1");
+    if (!Number.isFinite(confidence) || confidence < 0 || confidence > 1) return bad("confidence", tr("число от 0 до 1"));
   }
   const note = str(a.note, TEXT_MAX);
-  if (note === null) return bad("note", `строка до ${TEXT_MAX} символов`);
+  if (note === null) return bad("note", tr("строка до {0} символов", TEXT_MAX));
   return { ok: true, alias: { kind, value, valid_from: from, valid_to: to, confidence, note } };
 }
 
@@ -899,14 +900,14 @@ export type ActorReport = {
   generated_at: string;
 };
 
-const RANGE_WORDS: Record<ActorRange, string> = { "24h": "24 часа", "7d": "7 дней", "30d": "30 дней" };
+const RANGE_WORDS: Record<ActorRange, string> = { "24h": tr("24 часа"), "7d": tr("7 дней"), "30d": tr("30 дней") };
 
 function eventLine(e: LogItem): string {
   const parts = [literal(e.ts), literal(e.source), literal(e.action), literal(e.outcome || "—")];
-  if (e.actor_name) parts.push(`субъект ${literal(e.actor_name)}`);
-  if (e.node) parts.push(`узел ${literal(e.node)}`);
-  if (e.src_ip) parts.push(`с ${literal(e.src_ip)}`);
-  if (e.dst_ip) parts.push(`на ${literal(e.dst_ip)}`);
+  if (e.actor_name) parts.push(tr("субъект {0}", literal(e.actor_name)));
+  if (e.node) parts.push(tr("узел {0}", literal(e.node)));
+  if (e.src_ip) parts.push(tr("с {0}", literal(e.src_ip)));
+  if (e.dst_ip) parts.push(tr("на {0}||dst", literal(e.dst_ip)));
   if (e.object) parts.push(literal(e.object));
   return `- ${parts.join(" · ")}`;
 }
@@ -915,59 +916,59 @@ function eventLine(e: LogItem): string {
 export function actorMarkdown(r: ActorReport): string {
   const p = r.person;
   const lines: string[] = [
-    `# Паспорт субъекта — ${literal(p.display || p.person_id)}`,
+    tr("# Паспорт субъекта — {0}", literal(p.display || p.person_id)),
     "",
-    `- Идентификатор: ${literal(p.person_id)}`,
-    `- Вид: ${p.kind === "service" ? "служебная учётка" : "человек"}`,
-    `- Отдел: ${p.team ? literal(p.team) : "не указан"}`,
-    `- Период: ${literal(r.range.from)} → ${literal(r.range.to)} UTC (${RANGE_WORDS[r.range.key]})`,
-    `- Сформирован: ${literal(r.generated_at)} UTC`,
+    tr("- Идентификатор: {0}", literal(p.person_id)),
+    tr("- Вид: {0}", p.kind === "service" ? tr("служебная учётка") : tr("человек")),
+    tr("- Отдел: {0}", p.team ? literal(p.team) : tr("не указан")),
+    tr("- Период: {0} → {1} UTC ({2})", literal(r.range.from), literal(r.range.to), RANGE_WORDS[r.range.key]),
+    tr("- Сформирован: {0} UTC", literal(r.generated_at)),
   ];
-  if (p.note) lines.push(`- Заметка: ${literal(p.note)}`);
-  if (r.missing.length) lines.push("", `Часть данных недоступна: ${r.missing.map(literal).join(", ")}.`);
-  lines.push("", "## Алиасы", "");
-  if (!r.aliases.length) lines.push("Алиасов нет — паспорт пуст.");
+  if (p.note) lines.push(tr("- Заметка: {0}", literal(p.note)));
+  if (r.missing.length) lines.push("", tr("Часть данных недоступна: {0}.", r.missing.map(literal).join(", ")));
+  lines.push("", tr("## Алиасы"), "");
+  if (!r.aliases.length) lines.push(tr("Алиасов нет — паспорт пуст."));
   else {
-    lines.push("| Вид | Значение | Действует с | По | Источник | Уверенность |", "|---|---|---|---|---|---|");
+    lines.push(tr("| Вид | Значение | Действует с | По | Источник | Уверенность |"), "|---|---|---|---|---|---|");
     for (const a of r.aliases) {
-      const amb = r.ambiguous.includes(aliasKey(a)) ? " (неоднозначно)" : "";
-      const hold = isHeld(a) ? ` (на удержании: ${literal(holdPolicy(a) ?? "политика идентичности")})` : "";
-      lines.push(`| ${literal(a.kind)} | ${literal(a.value)}${amb}${hold} | ${literal(a.valid_from)} | ${a.valid_to ? literal(a.valid_to) : "действует"} | ${literal(a.source)} | ${literal(String(a.confidence))} |`);
+      const amb = r.ambiguous.includes(aliasKey(a)) ? tr(" (неоднозначно)") : "";
+      const hold = isHeld(a) ? tr(" (на удержании: {0})", literal(holdPolicy(a) ?? tr("политика идентичности"))) : "";
+      lines.push(`| ${literal(a.kind)} | ${literal(a.value)}${amb}${hold} | ${literal(a.valid_from)} | ${a.valid_to ? literal(a.valid_to) : tr("действует")} | ${literal(a.source)} | ${literal(String(a.confidence))} |`);
     }
   }
-  lines.push("", "## Источники данных и их период", "");
-  if (!r.sources.length) lines.push("В окне нет событий по алиасам субъекта.");
+  lines.push("", tr("## Источники данных и их период"), "");
+  if (!r.sources.length) lines.push(tr("В окне нет событий по алиасам субъекта."));
   else {
-    lines.push("| Источник | Класс | Событий | Первое | Последнее |", "|---|---|---|---|---|");
+    lines.push(tr("| Источник | Класс | Событий | Первое | Последнее |"), "|---|---|---|---|---|");
     for (const s of r.sources) lines.push(`| ${literal(s.source)} | ${literal(s.source_class)} | ${s.count} | ${literal(s.first_ts)} | ${literal(s.last_ts)} |`);
   }
-  lines.push("", "## Сводка", "", `- Событий: ${r.summary.events}`);
+  lines.push("", tr("## Сводка"), "", tr("- Событий: {0}", r.summary.events));
   const classes = Object.entries(r.summary.by_source_class);
-  lines.push(`- По классам: ${classes.length ? classes.map(([c, n]) => `${literal(c)} ${n}`).join(", ") : "—"}`);
-  lines.push(`- Узлы: ${r.summary.nodes.length ? r.summary.nodes.map((n) => `${literal(n.node)} (${n.count})`).join(", ") : "—"}`);
-  lines.push(`- Адреса: ${r.summary.src_ips.length ? r.summary.src_ips.map((n) => `${literal(n.src_ip)} (${n.count})`).join(", ") : "—"}`);
-  lines.push(`- Инцидентов: ${r.summary.incidents}`);
+  lines.push(tr("- По классам: {0}", classes.length ? classes.map(([c, n]) => `${literal(c)} ${n}`).join(", ") : "—"));
+  lines.push(tr("- Узлы: {0}", r.summary.nodes.length ? r.summary.nodes.map((n) => `${literal(n.node)} (${n.count})`).join(", ") : "—"));
+  lines.push(tr("- Адреса: {0}", r.summary.src_ips.length ? r.summary.src_ips.map((n) => `${literal(n.src_ip)} (${n.count})`).join(", ") : "—"));
+  lines.push(tr("- Инцидентов: {0}", r.summary.incidents));
   for (const s of SECTIONS) {
     if (s === "other") continue;
     const items = r.sections[s];
     lines.push("", `## ${SECTION_LABELS[s]}`, "");
-    if (!items.length) lines.push("Нет событий этого раздела в окне.");
+    if (!items.length) lines.push(tr("Нет событий этого раздела в окне."));
     else lines.push(...items.map(eventLine));
   }
-  lines.push("", "## Инциденты", "");
-  if (!r.incidents.length) lines.push("Инцидентов с субъектом в периоде нет.");
+  lines.push("", tr("## Инциденты"), "");
+  if (!r.incidents.length) lines.push(tr("Инцидентов с субъектом в периоде нет."));
   else for (const i of r.incidents) lines.push(`- ${literal(i.id)} · ${literal(i.level)} · ${literal(i.status)} · ${literal(i.rule_id)} · ${literal(i.rule_title)} · ${literal(i.created_at)} UTC`);
-  lines.push("", `## Таймлайн · последние ${r.timeline.length} из не больше ${r.limit}`, "");
-  if (!r.timeline.length) lines.push("Событий нет.");
+  lines.push("", tr("## Таймлайн · последние {0} из не больше {1}", r.timeline.length, r.limit), "");
+  if (!r.timeline.length) lines.push(tr("Событий нет."));
   else lines.push(...r.timeline.map(eventLine));
   lines.push(
-    "", "## Чего нет в данных", "",
-    "- Содержимое данных внутри приложений: паспорт строится по журналу событий, а не по данным систем.",
-    "- События вне интервалов действия алиасов: до valid_from и после valid_to они субъекту не приписываются.",
-    "- Источники, не подключённые к ARGUS, и события старше срока хранения.",
-    `- Разделы «Входы» … «Изменения» — последние ${r.limit} событий каждого раздела в окне, сводка — по всем.`,
+    "", tr("## Чего нет в данных"), "",
+    tr("- Содержимое данных внутри приложений: паспорт строится по журналу событий, а не по данным систем."),
+    tr("- События вне интервалов действия алиасов: до valid_from и после valid_to они субъекту не приписываются."),
+    tr("- Источники, не подключённые к ARGUS, и события старше срока хранения."),
+    tr("- Разделы «Входы» … «Изменения» — последние {0} событий каждого раздела в окне, сводка — по всем.", r.limit),
   );
-  if (r.ambiguous.length) lines.push("- Алиасы с пометкой «неоднозначно» в окне делятся с другой персоной: их события могут быть не этого субъекта.");
-  if (r.aliases.some(isHeld)) lines.push("- Алиасы «на удержании» (нарушение политики идентичности) в сшивку не входят: их события в паспорте не учтены, пока администратор не подтвердит алиас.");
+  if (r.ambiguous.length) lines.push(tr("- Алиасы с пометкой «неоднозначно» в окне делятся с другой персоной: их события могут быть не этого субъекта."));
+  if (r.aliases.some(isHeld)) lines.push(tr("- Алиасы «на удержании» (нарушение политики идентичности) в сшивку не входят: их события в паспорте не учтены, пока администратор не подтвердит алиас."));
   return lines.join("\n").trimEnd() + "\n";
 }

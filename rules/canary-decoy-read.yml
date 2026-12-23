@@ -6,6 +6,7 @@
 # включая принятые хабом от агентов других узлов: node — датчик, attrs.placement_node —
 # узел, где лежит приманка. Linux Audit (audit.access) — тот же факт от auditd.
 title: "Canary: прочитан файл-приманка"
+title_en: "Canary: decoy file read"
 id: a41c-decoy-092
 level: high
 tags: [argus.deception, attack.credential_access, attack.t1552.001]

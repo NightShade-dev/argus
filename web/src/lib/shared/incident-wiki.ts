@@ -1,3 +1,4 @@
+import { NUMBER_LOCALE, tr } from "../i18n";
 import { INCIDENT_STATUSES, type IncidentStatus } from "./incidents";
 import { closureLabelText, type ClosureLabelView } from "./closure-label";
 import { incidentLevelLabel } from "./labels";
@@ -33,24 +34,24 @@ export function literal(value: string): string {
 }
 
 /** Подписи переходов для досье — человеческим языком, как в ленте истории. */
-const KIND_LABEL: Record<string, string> = { take: "взял в работу", assign: "назначил", status: "сменил статус", auto_close: "закрыто автоматически" };
+const KIND_LABEL: Record<string, string> = { take: tr("взял в работу"), assign: tr("назначил"), status: tr("сменил статус"), auto_close: tr("закрыто автоматически") };
 
 // В карточке сводка уже показана рядом с цепочкой. Сравниваем всю строку:
 // старая оценка модели может относиться к другому окну событий.
 function evidenceForCard(item: string, incident: WikiIncident, profile: string) {
-  if (item.startsWith("Репутация IP · ") && incident.enrichment?.includes(item)) {
-    return "Репутация IP приведена в разделе «Контекст из внешних систем»";
+  if (/^(?:Репутация IP|IP reputation) · /.test(item) && incident.enrichment?.includes(item)) {
+    return tr("Репутация IP приведена в разделе «Контекст из внешних систем»");
   }
   if (profile === "laya") {
     if (item === `Rule: ${incident.rule_title} (${incident.rule_id}), level ${incident.level}`) {
-      return `Правило «${incident.rule_title}» (${incident.rule_id}), уровень ${incidentLevelLabel(incident.level)}`;
+      return tr("Правило «{0}» ({1}), уровень {2}", incident.rule_title, incident.rule_id, incidentLevelLabel(incident.level));
     }
     const duration = /^Duration: (\d+) ms$/.exec(item);
     if (duration && Number.isSafeInteger(Number(duration[1]))) {
       const ms = Number(duration[1]);
       const minutes = Math.floor(ms / 60_000);
-      const seconds = ((ms % 60_000) / 1000).toLocaleString("ru-RU");
-      return `Длительность окна событий — ${minutes ? minutes + " мин " : ""}${seconds} с`;
+      const seconds = ((ms % 60_000) / 1000).toLocaleString(NUMBER_LOCALE);
+      return tr("Длительность окна событий — {0}{1} с", minutes ? minutes + tr(" мин ") : "", seconds);
     }
   }
   return item;
@@ -70,56 +71,56 @@ export function incidentMarkdown(incident: WikiIncident, verdict: WikiVerdict, c
     lines.push(
       `# ${literal(incident.incident_id)} — ${literal(incident.rule_title)}`,
       "",
-      `- Статус: ${INCIDENT_STATUSES[incident.status]}`,
-      `- Уровень: ${literal(incidentLevelLabel(incident.level))}`,
-      `- Правило: ${literal(incident.rule_id)}`,
-      `- Создан: ${literal(incident.created_at)} UTC`,
-      `- Ответственный: ${literal(incident.owner || "не назначен")}`,
+      tr("- Статус: {0}", INCIDENT_STATUSES[incident.status]),
+      tr("- Уровень: {0}", literal(incidentLevelLabel(incident.level))),
+      tr("- Правило: {0}", literal(incident.rule_id)),
+      tr("- Создан: {0} UTC", literal(incident.created_at)),
+      tr("- Ответственный: {0}", literal(incident.owner || tr("не назначен"))),
       "",
-      "## Завершение",
+      tr("## Завершение"),
       "",
     );
-    if (!finished) lines.push("Инцидент ещё не завершён.");
-    else if (unavailable.history) lines.push("История завершения временно недоступна.");
+    if (!finished) lines.push(tr("Инцидент ещё не завершён."));
+    else if (unavailable.history) lines.push(tr("История завершения временно недоступна."));
     else lines.push(
-      `- Кем: ${closure ? literal(closure.kind === "auto_close" ? "ARGUS (автоматически)" : closure.actor) : "не зафиксировано в истории"}`,
-      `- Когда: ${closure ? literal(closure.changed_at) + " UTC" : "не зафиксировано в истории"}`,
-      ...(closure && closureLabelText(closure) ? [`- Ответ: ${literal(closureLabelText(closure))}`] : []),
-      `- Причина: ${closure?.reason ? literal(closure.reason) : "не зафиксирована"}`,
+      tr("- Кем: {0}", closure ? literal(closure.kind === "auto_close" ? tr("ARGUS (автоматически)") : closure.actor) : tr("не зафиксировано в истории")),
+      tr("- Когда: {0}", closure ? literal(closure.changed_at) + " UTC" : tr("не зафиксировано в истории")),
+      ...(closure && closureLabelText(closure) ? [tr("- Ответ: {0}", literal(closureLabelText(closure)))] : []),
+      tr("- Причина: {0}", closure?.reason ? literal(closure.reason) : tr("не зафиксирована")),
     );
     lines.push("");
   }
   // В карточке раздел анализа — только когда есть что показать (скрытое, пустое и «вслепую» не занимают места).
   const shown = !unavailable.blind && !unavailable.verdict && verdict && !verdict.error && verdict.shown === 1 ? verdict : null;
   if (!view || shown || (unavailable.verdict && !unavailable.blind)) {
-    lines.push("## Анализ модели", "");
-    if (unavailable.blind) lines.push("Скрыт до завершения: инцидент разбирается вслепую.");
-    else if (unavailable.verdict) lines.push("Анализ модели временно недоступен. Обновите карточку позже.");
-    else if (!verdict) lines.push("Анализ ещё не готов.");
-    else if (verdict.error) lines.push(`Анализ не выполнен: ${literal(verdict.error)}`);
-    else if (verdict.shown !== 1) lines.push(`Анализ скрыт после проверки качества: ${literal(verdict.shown_reason || "нужна проверка аналитика")}`);
+    lines.push(tr("## Анализ модели"), "");
+    if (unavailable.blind) lines.push(tr("Скрыт до завершения: инцидент разбирается вслепую."));
+    else if (unavailable.verdict) lines.push(tr("Анализ модели временно недоступен. Обновите карточку позже."));
+    else if (!verdict) lines.push(tr("Анализ ещё не готов."));
+    else if (verdict.error) lines.push(tr("Анализ не выполнен: {0}", literal(verdict.error)));
+    else if (verdict.shown !== 1) lines.push(tr("Анализ скрыт после проверки качества: {0}", literal(verdict.shown_reason || tr("нужна проверка аналитика"))));
     else {
-      lines.push(`Модель: ${literal(verdict.model || "не указана")} · профиль ${literal(verdict.profile)} · ${literal(verdict.evaluated_at)} UTC`, "", verdict.summary_ru, "");
+      lines.push(tr("Модель: {0} · профиль {1} · {2} UTC", literal(verdict.model || tr("не указана")), literal(verdict.profile), literal(verdict.evaluated_at)), "", verdict.summary_ru, "");
       const evidence = view ? verdict.evidence.map((item) => evidenceForCard(item, incident, verdict.profile)) : verdict.evidence;
-      if (evidence.length) lines.push("### Подтверждения", "", ...evidence.map((item) => `- ${literal(item)}`), "");
+      if (evidence.length) lines.push(tr("### Подтверждения"), "", ...evidence.map((item) => `- ${literal(item)}`), "");
       const actions = verdict.actions?.length ? verdict.actions : [verdict.first_action].filter(Boolean);
-      if (actions.length) lines.push("### Рекомендации", "", ...actions.map((item, i) => `${i + 1}. ${literal(item)}`), "");
-      if (verdict.missing) lines.push("### Недостающие данные", "", literal(verdict.missing), "");
+      if (actions.length) lines.push(tr("### Рекомендации"), "", ...actions.map((item, i) => `${i + 1}. ${literal(item)}`), "");
+      if (verdict.missing) lines.push(tr("### Недостающие данные"), "", literal(verdict.missing), "");
     }
     lines.push("");
   }
   // Ход расследования в карточке — своя лента истории.
   if (!view) {
-    lines.push("## Ход расследования", "");
-    if (unavailable.history) lines.push("История изменений временно недоступна.", "");
-    else if (!changes.length) lines.push("Переходов в журнале нет.", "");
+    lines.push(tr("## Ход расследования"), "");
+    if (unavailable.history) lines.push(tr("История изменений временно недоступна."), "");
+    else if (!changes.length) lines.push(tr("Переходов в журнале нет."), "");
     else lines.push(...changes.map((change) => `- ${literal(change.changed_at)} UTC · ${literal(change.actor)} · ${KIND_LABEL[change.kind] ?? literal(change.kind)} · ${INCIDENT_STATUSES[change.status]}${change.reason ? ` · ${literal(change.reason)}` : ""}`), "");
   }
-  if (incident.note) lines.push("## Заметка автоматики", "", incident.note, "");
+  if (incident.note) lines.push(tr("## Заметка автоматики"), "", incident.note, "");
   if (!view || unavailable.comments || comments.length) {
-    lines.push("## Записи команды", "");
-    if (unavailable.comments) lines.push("Записи команды временно недоступны.", "");
-    else if (!comments.length) lines.push("Записей пока нет.", "");
+    lines.push(tr("## Записи команды"), "");
+    if (unavailable.comments) lines.push(tr("Записи команды временно недоступны."), "");
+    else if (!comments.length) lines.push(tr("Записей пока нет."), "");
     else for (const comment of comments) lines.push(`### ${literal(comment.author)} · ${literal(comment.created_at)} UTC`, "", comment.body, "");
   }
   return lines.join("\n").trimEnd() + "\n";

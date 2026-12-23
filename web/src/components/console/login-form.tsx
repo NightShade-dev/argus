@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { Eye, EyeOff, LogIn } from "lucide-react";
 import { loginAction, type FormState } from "@/lib/actions";
@@ -45,10 +46,10 @@ export function LoginFields({ state, pending = false, next = "/" }: { state: For
       {totpStep ? (
         <>
           <p className="text-sm text-muted-foreground">
-            Пароль принят для <span className="font-mono text-foreground">{state.totpUser}</span>. Введите код из приложения аутентификации.
+            {tr("Пароль принят для ")}<span className="font-mono text-foreground">{state.totpUser}</span>{tr(". Введите код из приложения аутентификации.")}
           </p>
           <div className="space-y-2">
-            <Label htmlFor="totp" className={LABEL}>Код 2FA</Label>
+            <Label htmlFor="totp" className={LABEL}>{tr("Код 2FA")}</Label>
             <Input
               id="totp"
               name="totp"
@@ -69,7 +70,7 @@ export function LoginFields({ state, pending = false, next = "/" }: { state: For
       ) : (
         <>
           <div className="space-y-2">
-            <Label htmlFor="user" className={LABEL}>Пользователь</Label>
+            <Label htmlFor="user" className={LABEL}>{tr("Пользователь")}</Label>
             <Input
               // key: при новом логине из state поле пересоздаётся с ним, даже если React уже сбросил форму.
               key={state.user ?? ""}
@@ -89,7 +90,7 @@ export function LoginFields({ state, pending = false, next = "/" }: { state: For
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="password" className={LABEL}>Пароль</Label>
+            <Label htmlFor="password" className={LABEL}>{tr("Пароль")}</Label>
             <div className="relative">
               <Input
                 ref={passwordRef}
@@ -110,14 +111,14 @@ export function LoginFields({ state, pending = false, next = "/" }: { state: For
                 type="button"
                 onClick={() => setShowPassword((v) => !v)}
                 aria-pressed={showPassword}
-                aria-label="Показать пароль"
-                title={showPassword ? "Скрыть пароль" : "Показать пароль"}
+                aria-label={tr("Показать пароль")}
+                title={showPassword ? tr("Скрыть пароль") : tr("Показать пароль")}
                 className="absolute inset-y-0 right-0 flex w-12 items-center justify-center text-muted-foreground hover:text-foreground"
               >
                 {showPassword ? <EyeOff className="size-4" strokeWidth={1.5} aria-hidden /> : <Eye className="size-4" strokeWidth={1.5} aria-hidden />}
               </button>
             </div>
-            {capsLock && <p id="login-caps" className="text-[12px] text-[var(--status-warn)]">Включён Caps Lock</p>}
+            {capsLock && <p id="login-caps" className="text-[12px] text-[var(--status-warn)]">{tr("Включён Caps Lock")}</p>}
           </div>
         </>
       )}
@@ -128,9 +129,9 @@ export function LoginFields({ state, pending = false, next = "/" }: { state: For
       )}
       <Button type="submit" size="lg" disabled={pending} className="min-h-12 w-full">
         {pending ? <span className="ascii-spin" aria-hidden /> : <LogIn strokeWidth={2} />}
-        {pending ? "Проверка…" : totpStep ? "Подтвердить" : "Войти"}
+        {pending ? tr("Проверка…") : totpStep ? tr("Подтвердить") : tr("Войти")}
       </Button>
-      {totpStep && <a href={next === "/" ? "/login" : `/login?next=${encodeURIComponent(next)}`} className="block text-center text-[13px] text-muted-foreground underline underline-offset-4 hover:text-foreground">Другой пользователь</a>}
+      {totpStep && <a href={next === "/" ? "/login" : `/login?next=${encodeURIComponent(next)}`} className="block text-center text-[13px] text-muted-foreground underline underline-offset-4 hover:text-foreground">{tr("Другой пользователь")}</a>}
     </>
   );
 }

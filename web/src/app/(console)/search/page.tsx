@@ -1,3 +1,5 @@
+import { tr } from "@/lib/i18n";
+import { plural as pluralForms } from "@/lib/shared/plural";
 import type { Metadata } from "next";
 import Link from "@/components/console/link";
 import { Suspense, type ReactNode } from "react";
@@ -27,9 +29,9 @@ import { barWindow } from "@/lib/shared/histogram";
 import type { RangeKey } from "@/lib/shared/ranges";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Поиск" };
+export const metadata: Metadata = { title: tr("Поиск") };
 
-const INDEX_LABEL: Record<IndexKey, string> = { alerts: "Алерты Wazuh", events: "События" };
+const INDEX_LABEL: Record<IndexKey, string> = { alerts: tr("Алерты Wazuh"), events: tr("События") };
 
 /** Один пример, а не перечень: полный синтаксис — в шпаргалке «?». */
 const HINT = {
@@ -88,15 +90,15 @@ export default async function SearchPage({ searchParams }: PageProps<"/search">)
 
   return (
     <>
-      <PageHeader title="Поиск">
+      <PageHeader title={tr("Поиск")}>
         <RangePicker value={input.range} />
       </PageHeader>
 
-      <Panel label="Запрос" meta="время — UTC">
+      <Panel label={tr("Запрос")} meta={tr("время — UTC")}>
         {availableIndexes().length > 1 && (
           <FilterTabs
             className="mb-3"
-            label="Где искать"
+            label={tr("Где искать")}
             current={input.index}
             items={availableIndexes().map((k) => ({ key: k, label: INDEX_LABEL[k], href: href({ index: k, page: undefined, level_min: undefined, level_max: undefined }) }))}
           />
@@ -113,17 +115,17 @@ export default async function SearchPage({ searchParams }: PageProps<"/search">)
           levelMax={level.max}
           showMuted={input.showMuted}
           levelTop={SEVERITY_MAX[input.index]}
-          levelLabel={input.index === "alerts" ? "Уровень правила" : "Серьёзность"}
+          levelLabel={input.index === "alerts" ? tr("Уровень правила") : tr("Серьёзность")}
           maxLength={MAX_QUERY_LEN}
           placeholder={HINT[input.index]}
         />
         {((input.from || input.to) || levelText || input.index === "alerts") && (
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            {(input.from || input.to) && <Button asChild variant="ghost" size="sm"><Link href={href({ from: undefined, to: undefined, page: undefined })}>сбросить интервал</Link></Button>}
-            {levelText && <Button asChild variant="ghost" size="sm"><Link href={href({ level_min: undefined, level_max: undefined, page: undefined })}>сбросить уровень {levelText}</Link></Button>}
+            {(input.from || input.to) && <Button asChild variant="ghost" size="sm"><Link href={href({ from: undefined, to: undefined, page: undefined })}>{tr("сбросить интервал")}</Link></Button>}
+            {levelText && <Button asChild variant="ghost" size="sm"><Link href={href({ level_min: undefined, level_max: undefined, page: undefined })}>{tr("сбросить уровень ")}{levelText}</Link></Button>}
             {input.index === "alerts" && (
               <Button asChild variant="ghost" size="sm">
-                <Link href={href({ muted: input.showMuted ? undefined : "1", page: undefined })}>{input.showMuted ? "скрыть заглушённые правила" : "показать заглушённые правила"}</Link>
+                <Link href={href({ muted: input.showMuted ? undefined : "1", page: undefined })}>{input.showMuted ? tr("скрыть заглушённые правила") : tr("показать заглушённые правила")}</Link>
               </Button>
             )}
           </div>
@@ -146,7 +148,7 @@ export default async function SearchPage({ searchParams }: PageProps<"/search">)
           href={href}
           exportHref={exportHref}
           exportName={exportName}
-          emptyHint={[input.from || input.to ? "интервал" : null, levelText ? `уровень ${levelText}` : null].filter(Boolean).join(", ")}
+          emptyHint={[input.from || input.to ? tr("интервал") : null, levelText ? tr("уровень {0}", levelText) : null].filter(Boolean).join(", ")}
         />
       ) : null}
     </>
@@ -211,18 +213,18 @@ function SearchResults({
   const columns = rows.length === 0 ? def.columns : def.columns.filter((c) => c.key === "time" || rows.some((r) => { const v = r[c.key]; return v !== "" && v !== null && v !== undefined && v !== 0 && v !== "0"; }));
   return (
     <>
-      <Suspense fallback={<ChartSkeleton label="По времени · считаем…" />}>
+      <Suspense fallback={<ChartSkeleton label={tr("По времени · считаем…")} />}>
         <SeriesBlock seriesP={seriesP} index={index} bucketMinutes={plan.bucketMinutes} window={window} href={href} />
       </Suspense>
 
       <div className="grid gap-6 lg:grid-cols-[16rem_1fr]">
-        <Suspense fallback={<PanelSkeleton label="Поля" lines={8} />}>
+        <Suspense fallback={<PanelSkeleton label={tr("Поля")} lines={8} />}>
           <FacetsBlock facetsP={facetsP} q={q} href={href} />
         </Suspense>
 
         <Panel
-          label={plan.page > 1 ? `Результаты · стр. ${fmtNum(plan.page)}` : "Результаты"}
-          meta={rowsMs > 1000 ? `ответ ${fmtNum(rowsMs / 1000, 1)} с` : undefined}
+          label={plan.page > 1 ? tr("Результаты · стр. {0}", fmtNum(plan.page)) : tr("Результаты")}
+          meta={rowsMs > 1000 ? tr("ответ {0} с", fmtNum(rowsMs / 1000, 1)) : undefined}
           actions={
             <>
               <DownloadButton href={exportHref("csv")} filename={`${exportName}.csv`} size="sm" variant="ghost">CSV</DownloadButton>
@@ -230,17 +232,17 @@ function SearchResults({
             </>
           }
         >
-          <div className="c-well overflow-x-auto p-2" tabIndex={0} aria-label="Таблица результатов, прокручивается по горизонтали">
+          <div className="c-well overflow-x-auto p-2" tabIndex={0} aria-label={tr("Таблица результатов, прокручивается по горизонтали")}>
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border/60">
-                  <th scope="col" className="w-6"><span className="sr-only">Раскрыть</span></th>
-                  {columns.map((c) => <th scope="col" key={c.key} className="c-label px-2 py-1 text-left whitespace-nowrap">{c.key === "time" ? "Время, UTC" : c.label}</th>)}
+                  <th scope="col" className="w-6"><span className="sr-only">{tr("Раскрыть")}</span></th>
+                  {columns.map((c) => <th scope="col" key={c.key} className="c-label px-2 py-1 text-left whitespace-nowrap">{c.key === "time" ? tr("Время, UTC") : c.label}</th>)}
                 </tr>
               </thead>
               <tbody>
                 {rows.length === 0 && (
-                  <tr><td colSpan={columns.length + 1} className="py-8 text-center text-[13px] text-muted-foreground">Ничего не найдено{emptyHint ? ` (активны: ${emptyHint})` : ""} — измените запрос или интервал</td></tr>
+                  <tr><td colSpan={columns.length + 1} className="py-8 text-center text-[13px] text-muted-foreground">{tr("Ничего не найдено")}{emptyHint ? tr(" (активны: {0})", emptyHint) : ""}{tr(" — измените запрос или интервал")}</td></tr>
                 )}
                 {rows.map((row, i) => <SearchHit key={`${String(row.time ?? "")}|${i}`} rowKey={`${plan.page}-${i}`} row={row} columns={columns} index={index} />)}
               </tbody>
@@ -271,18 +273,18 @@ async function SeriesBlock({
   const r = await seriesP;
   if (!r.ok) {
     return (
-      <Panel label="По времени">
-        <p role="status" className="text-sm text-muted-foreground">График и итог не посчитаны: {partErrorMessage(r.error, SERIES_SETTINGS.max_execution_time)}. Результаты ниже — полные для своей страницы.</p>
+      <Panel label={tr("По времени")}>
+        <p role="status" className="text-sm text-muted-foreground">{tr("График и итог не посчитаны: ")}{partErrorMessage(r.error, SERIES_SETTINGS.max_execution_time)}{tr(". Результаты ниже — полные для своей страницы.")}</p>
       </Panel>
     );
   }
   const total = seriesTotal(r.data);
-  const noun = index === "alerts" ? ["алерт", "алерта", "алертов"] : ["запись", "записи", "записей"];
-  const found = `Найдено ${fmtNum(total)} ${plural(total, noun[0], noun[1], noun[2])}`;
+  const noun = index === "alerts" ? [tr("алерт"), tr("алерта"), tr("алертов")] : [tr("запись"), tr("записи"), tr("записей")];
+  const found = tr("Найдено {0} {1}", fmtNum(total), plural(total, noun[0], noun[1], noun[2]));
   if (r.data.length === 0) {
     return (
       <Panel label={found}>
-        <Empty>Ничего не найдено за выбранный интервал.</Empty>
+        <Empty>{tr("Ничего не найдено за выбранный интервал.")}</Empty>
       </Panel>
     );
   }
@@ -297,8 +299,8 @@ async function SeriesBlock({
       scale={SEVERITY[index]}
       scaleMax={SEVERITY_MAX[index]}
       height={96}
-      noun={index === "alerts" ? "алертов" : "записей"}
-      ariaLabel={index === "alerts" ? "Алерты по времени" : "Записи по времени"}
+      noun={index === "alerts" ? tr("алертов") : tr("записей")}
+      ariaLabel={index === "alerts" ? tr("Алерты по времени") : tr("Записи по времени")}
       hrefFor={(b) => href({ ...barWindow(b, startMs, endMs), range: undefined, page: undefined })}
     />
   );
@@ -307,8 +309,8 @@ async function SeriesBlock({
       {total < SERIES_COLLAPSE_BELOW ? (
         <details className="group/s">
           <summary className="cursor-pointer list-none text-[13px] text-[var(--ring)] hover:underline [&::-webkit-details-marker]:hidden">
-            <span className="group-open/s:hidden">Показать распределение по времени</span>
-            <span className="hidden group-open/s:inline">Скрыть распределение</span>
+            <span className="group-open/s:hidden">{tr("Показать распределение по времени")}</span>
+            <span className="hidden group-open/s:inline">{tr("Скрыть распределение")}</span>
           </summary>
           <div className="mt-3">{chart}</div>
         </details>
@@ -320,33 +322,30 @@ async function SeriesBlock({
 }
 
 function plural(n: number, one: string, few: string, many: string): string {
-  const m10 = n % 10, m100 = n % 100;
-  if (m10 === 1 && m100 !== 11) return one;
-  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
-  return many;
+  return pluralForms(n, [one, few, many]);
 }
 
 async function FacetsBlock({ facetsP, q, href }: { facetsP: Promise<Settled<{ facets: Facet[]; sample: number }>>; q: string; href: (patch: Record<string, string | undefined>) => string }) {
   const r = await facetsP;
   if (!r.ok) {
     return (
-      <Panel label="Поля" bodyClassName="space-y-2">
-        <p role="status" className="text-sm text-muted-foreground">Не посчитаны: {partErrorMessage(r.error, FACETS_SETTINGS.max_execution_time)}.</p>
+      <Panel label={tr("Поля")} bodyClassName="space-y-2">
+        <p role="status" className="text-sm text-muted-foreground">{tr("Не посчитаны: ")}{partErrorMessage(r.error, FACETS_SETTINGS.max_execution_time)}.</p>
       </Panel>
     );
   }
   const sampled = r.data.sample >= FACET_SAMPLE;
   return (
     <Panel
-      label="Поля"
+      label={tr("Поля")}
       bodyClassName="space-y-4"
     >
       <p className="text-[12px] leading-snug text-[var(--text-tertiary)]">
-        Нажмите на значение, чтобы уточнить запрос{sampled ? `. По последним ${fmtNum(FACET_SAMPLE)} совпадениям` : ""}.
+        {tr("Нажмите на значение, чтобы уточнить запрос")}{sampled ? tr(". По последним {0} совпадениям", fmtNum(FACET_SAMPLE)) : ""}.
       </p>
       {r.data.facets.filter((f) => f.values.length > 0).map((f) => (
         <div key={f.field}>
-          <div className="c-label mb-1" title={`поле запроса: ${f.field}`}>{f.label.charAt(0).toUpperCase() + f.label.slice(1)}</div>
+          <div className="c-label mb-1" title={tr("поле запроса: {0}", f.field)}>{f.label.charAt(0).toUpperCase() + f.label.slice(1)}</div>
           <ul className="space-y-0.5 font-mono text-xs">
             {f.values.map((v) => (
               <li key={v.value} className="flex justify-between gap-2">

@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 import "server-only";
 
 // Запросы паспорта субъекта: персоны и алиасы (argus.identities,
@@ -67,7 +68,7 @@ async function queryAliases<T extends AliasRow = AliasRow>(sql: string, params: 
     return await chQueryRaw<T>(sql, params, ALIAS_SETTINGS);
   } catch (error) {
     if (error instanceof ClickHouseError && error.code === 396) {
-      throw new ClickHouseError("Превышен лимит выборки алиасов (до 100 000 строк).", error.status, error.code);
+      throw new ClickHouseError(tr("Превышен лимит выборки алиасов (до 100 000 строк)."), error.status, error.code);
     }
     throw error;
   }
@@ -212,7 +213,7 @@ export async function listPersons(range: ActorRange | Window, now = Date.now(), 
       }
       // Персон не больше 5000 (LIMIT выше), предел — 20000: дойти до него ответ может только
       // обрезанным, и такие счётчики не выдаются за полные.
-      if (rows.length >= SEARCH_SETTINGS.max_result_rows) throw new Error(`listPersons: ответ активности обрезан на ${rows.length} строках`);
+      if (rows.length >= SEARCH_SETTINGS.max_result_rows) throw new Error(tr("listPersons: ответ активности обрезан на {0} строках", rows.length));
       for (const r of rows) {
         const id = plan.persons[Number(r.p) - 1];
         if (!id) continue;
@@ -246,7 +247,7 @@ export async function listPersons(range: ActorRange | Window, now = Date.now(), 
     }
     // aliasPredicate для многих алиасов компактен (массивы параметрами), так что одна
     // персона длиннее партии — ошибка построения, а не повод отправить слишком большое поле.
-    if (pi.sql.length > INCIDENT_SQL_MAX) throw new Error(`listPersons: SQL инцидентов персоны ${p.person_id} — ${pi.sql.length} байт, больше ${INCIDENT_SQL_MAX}`);
+    if (pi.sql.length > INCIDENT_SQL_MAX) throw new Error(tr("listPersons: SQL инцидентов персоны {0} — {1} байт, больше {2}", p.person_id, pi.sql.length, INCIDENT_SQL_MAX));
     if (!chunk.length) Object.assign(incParams, { from: chTs(w.fromMs), to: chTs(w.toMs) });
     Object.assign(incParams, pi.params);
     cols.push(`countIf(${pi.sql}) AS i${chunk.length}`);
@@ -603,19 +604,19 @@ export async function actorReport(person: Person, aliases: Alias[], range: Actor
     return empty;
   };
   // Сводка — один проход: упал он — недоступны все четыре её части.
-  if (!summary.ok) missing.push("сводка по классам", "узлы", "адреса", "источники");
+  if (!summary.ok) missing.push(tr("сводка по классам"), tr("узлы"), tr("адреса"), tr("источники"));
   const { classes: byClass, nodes: nodeStats, ips: ipStats, sources: coverage } = summary.ok ? summary.data : EMPTY_SUMMARY;
   // Инцидент — субъекта, только если алиас действовал на first_ts инцидента.
-  const incidents: ActorIncident[] = take(incRows, "инциденты", [] as IncidentRaw[])
+  const incidents: ActorIncident[] = take(incRows, tr("инциденты"), [] as IncidentRaw[])
     .filter((i) => subject.some((a) => aliasMatches(a, i.actor_name) && aliasActiveAt(a, Date.parse(i.first_s.replace(" ", "T") + "Z"))))
     .map(({ id, level, status, rule_id, rule_title, created_s }) => ({ id, level, status, rule_id, rule_title, created_at: created_s }));
-  const timeline: LogItem[] = take(tl, "таймлайн", [] as Record<string, unknown>[]).map(toLogItem);
+  const timeline: LogItem[] = take(tl, tr("таймлайн"), [] as Record<string, unknown>[]).map(toLogItem);
   const secRows = await secP;
   const sections = bucketEvents(timeline);
-  if (secRows) shown.forEach((s, i) => { sections[s] = take(secRows[i], `раздел «${SECTION_LABELS[s]}»`, [] as Record<string, unknown>[]).map(toLogItem); });
+  if (secRows) shown.forEach((s, i) => { sections[s] = take(secRows[i], tr("раздел «{0}»", SECTION_LABELS[s]), [] as Record<string, unknown>[]).map(toLogItem); });
   let ambiguous: string[] = [];
   if (amb.ok) ambiguous = [...ambiguousAliases(amb.data, w)].filter((k) => aliases.some((a) => aliasKey(a) === k));
-  else missing.push("проверка неоднозначности");
+  else missing.push(tr("проверка неоднозначности"));
 
   return {
     person, aliases, ambiguous,

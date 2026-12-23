@@ -3,6 +3,7 @@
 // Мастер добавления агента Wazuh: команда установки под ОС, как в Wazuh dashboard
 // («Deploy new agent»). Пароль регистрации не хранится и не подставляется —
 // команда просит ввести его на хосте.
+import { tr } from "@/lib/i18n";
 import { useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { toast } from "sonner";
@@ -26,7 +27,7 @@ function command(os: Os, v: string, manager: string, name: string, group: string
   const env = [`WAZUH_MANAGER=${q(manager)}`, group && `WAZUH_AGENT_GROUP=${q(group)}`, name && `WAZUH_AGENT_NAME=${q(name)}`, withPassword && `WAZUH_REGISTRATION_PASSWORD="$REG_PASSWORD"`]
     .filter(Boolean)
     .join(" ");
-  const ask = withPassword ? `read -rs -p "Пароль регистрации агента: " REG_PASSWORD && echo && ` : "";
+  const ask = withPassword ? tr("read -rs -p \"Пароль регистрации агента: \" REG_PASSWORD && echo && ") : "";
   switch (os) {
     case "deb":
       return `${ask}wget -q https://packages.wazuh.com/4.x/apt/pool/main/w/wazuh-agent/wazuh-agent_${v}-1_amd64.deb && sudo ${env} dpkg -i ./wazuh-agent_${v}-1_amd64.deb && sudo systemctl daemon-reload && sudo systemctl enable --now wazuh-agent`;
@@ -36,7 +37,7 @@ function command(os: Os, v: string, manager: string, name: string, group: string
       return `${ask}curl -fsSo wazuh-agent.pkg https://packages.wazuh.com/4.x/macos/wazuh-agent-${v}-1.arm64.pkg && echo "${env}" | sudo tee /tmp/wazuh_envs >/dev/null && sudo installer -pkg ./wazuh-agent.pkg -target / && sudo /Library/Ossec/bin/wazuh-control start`;
     case "windows": {
       const props = [`WAZUH_MANAGER="${manager}"`, group && `WAZUH_AGENT_GROUP="${group}"`, name && `WAZUH_AGENT_NAME="${name}"`, withPassword && `WAZUH_REGISTRATION_PASSWORD="$RegPassword"`].filter(Boolean).join(" ");
-      const askPs = withPassword ? `$RegPassword = Read-Host -Prompt 'Пароль регистрации агента'; ` : "";
+      const askPs = withPassword ? tr("$RegPassword = Read-Host -Prompt 'Пароль регистрации агента'; ") : "";
       return `${askPs}Invoke-WebRequest -Uri https://packages.wazuh.com/4.x/windows/wazuh-agent-${v}-1.msi -OutFile $env:tmp\\wazuh-agent.msi; msiexec.exe /i $env:tmp\\wazuh-agent.msi /q ${props}; NET START WazuhSvc`;
     }
   }
@@ -62,7 +63,7 @@ export function AgentWizard({ version, managerHost, groups, passwordRequired }: 
       setTimeout(() => setCopied(false), 1500);
     } catch {
       // Буфер недоступен (http без TLS) — команду можно выделить руками.
-      toast.error("Буфер обмена недоступен — выделите команду вручную");
+      toast.error(tr("Буфер обмена недоступен — выделите команду вручную"));
     }
   };
 
@@ -70,22 +71,22 @@ export function AgentWizard({ version, managerHost, groups, passwordRequired }: 
     <div className="space-y-4">
       <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <div className="min-w-0 space-y-2">
-          <Label htmlFor="agent-os" className="c-label">ОС хоста</Label>
+          <Label htmlFor="agent-os" className="c-label">{tr("ОС хоста")}</Label>
           <Select value={os} onValueChange={(x) => setOs(x as Os)}>
             <SelectTrigger id="agent-os" className="h-9 w-full min-w-0 overflow-hidden"><SelectValue /></SelectTrigger>
             <SelectContent>{OS.map((o) => <SelectItem key={o.v} value={o.v}>{o.l}</SelectItem>)}</SelectContent>
           </Select>
         </div>
         <div className="min-w-0 space-y-2">
-          <Label htmlFor="agent-manager" className="c-label">Адрес менеджера</Label>
+          <Label htmlFor="agent-manager" className="c-label">{tr("Адрес менеджера")}</Label>
           <Input id="agent-manager" value={manager} onChange={(e) => setManager(e.target.value.trim())} placeholder="wazuh.example.org" className="h-9 px-3 font-mono" />
         </div>
         <div className="min-w-0 space-y-2">
-          <Label htmlFor="agent-name" className="c-label">Имя агента</Label>
-          <Input id="agent-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="по умолчанию — имя хоста" className="h-9 px-3 font-mono" />
+          <Label htmlFor="agent-name" className="c-label">{tr("Имя агента")}</Label>
+          <Input id="agent-name" value={name} onChange={(e) => setName(e.target.value)} placeholder={tr("по умолчанию — имя хоста")} className="h-9 px-3 font-mono" />
         </div>
         <div className="min-w-0 space-y-2">
-          <Label htmlFor="agent-group" className="c-label">Группа</Label>
+          <Label htmlFor="agent-group" className="c-label">{tr("Группа")}</Label>
           {groups.length > 0 ? (
             <Select value={group} onValueChange={setGroup}>
               <SelectTrigger id="agent-group" className="h-9 w-full min-w-0 overflow-hidden"><SelectValue /></SelectTrigger>
@@ -100,17 +101,17 @@ export function AgentWizard({ version, managerHost, groups, passwordRequired }: 
         <>
           <pre className="c-well overflow-x-auto p-3 font-mono text-[12px] leading-[1.5] whitespace-pre-wrap break-all">{cmd}</pre>
           <div className="flex flex-wrap items-center gap-3">
-            <Button type="button" variant="secondary" size="sm" onClick={copy}>{copied ? <Check strokeWidth={1.5} /> : <Copy strokeWidth={1.5} />}{copied ? "Скопировано" : "Копировать команду"}</Button>
+            <Button type="button" variant="secondary" size="sm" onClick={copy}>{copied ? <Check strokeWidth={1.5} /> : <Copy strokeWidth={1.5} />}{copied ? tr("Скопировано") : tr("Копировать команду")}</Button>
             <span className="font-mono text-xs text-muted-foreground">
-              Wazuh {v} · порты 1514/tcp (события) и 1515/tcp (регистрация) до менеджера
-              {passwordRequired && " · менеджер требует пароль регистрации — команда спросит его"}
+              Wazuh {v}{tr(" · порты 1514/tcp (события) и 1515/tcp (регистрация) до менеджера")}
+              {passwordRequired && tr(" · менеджер требует пароль регистрации — команда спросит его")}
             </span>
           </div>
         </>
       ) : !v ? (
-        <p role="status" className="text-sm text-[var(--status-warn)]">Версия менеджера неизвестна (Wazuh API недоступен) — команда установки заблокирована: агент должен совпадать по версии с менеджером.</p>
+        <p role="status" className="text-sm text-[var(--status-warn)]">{tr("Версия менеджера неизвестна (Wazuh API недоступен) — команда установки заблокирована: агент должен совпадать по версии с менеджером.")}</p>
       ) : (
-        <p className="text-sm text-muted-foreground">Укажите адрес менеджера (или задайте WAZUH_MANAGER_HOST в .env).</p>
+        <p className="text-sm text-muted-foreground">{tr("Укажите адрес менеджера (или задайте WAZUH_MANAGER_HOST в .env).")}</p>
       )}
     </div>
   );

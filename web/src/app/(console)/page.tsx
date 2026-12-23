@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import type { Metadata } from "next";
 import Link from "@/components/console/link";
 import { Suspense } from "react";
@@ -28,7 +29,7 @@ import { requirePageSession } from "@/lib/auth";
 import { wazuhEnabled } from "@/lib/integrations";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Обзор" };
+export const metadata: Metadata = { title: tr("Обзор") };
 
 const REFRESH_SEC = 30;
 
@@ -41,7 +42,7 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
 
   return (
     <>
-      <PageHeader title="Обзор">
+      <PageHeader title={tr("Обзор")}>
         <div className="flex flex-wrap items-center gap-4">
           <AutoRefresh seconds={REFRESH_SEC} />
           <RangePicker value={range} />
@@ -52,7 +53,7 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
       <Suspense
         fallback={
           <>
-            <PanelSkeleton label="Требует внимания" lines={3} />
+            <PanelSkeleton label={tr("Требует внимания")} lines={3} />
             <StatRowSkeleton />
           </>
         }
@@ -62,20 +63,20 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
 
       {wazuh && (
         <>
-          <div className="c-label">Источник Wazuh · алерты менеджера</div>
+          <div className="c-label">{tr("Источник Wazuh · алерты менеджера")}</div>
           <Suspense fallback={<StatRowSkeleton />}>
             <WazuhRow range={range} />
           </Suspense>
 
-          <Suspense fallback={<ChartSkeleton label="Алерты по времени и серьёзности" />}>
+          <Suspense fallback={<ChartSkeleton label={tr("Алерты по времени и серьёзности")} />}>
             <SeriesPanel range={range} />
           </Suspense>
 
           <Suspense
             fallback={
               <div className="grid gap-6 lg:grid-cols-2">
-                <PanelSkeleton label="Топ правил" lines={6} />
-                <PanelSkeleton label="Тактики MITRE ATT&CK" lines={6} />
+                <PanelSkeleton label={tr("Топ правил")} lines={6} />
+                <PanelSkeleton label={tr("Тактики MITRE ATT&CK")} lines={6} />
               </div>
             }
           >
@@ -134,33 +135,33 @@ async function SiemOverview({ range }: { range: RangeKey }) {
 
       <div className="grid grid-cols-2 gap-6 md:grid-cols-4">
         <StatTile
-          label="Открыто сейчас"
+          label={tr("Открыто сейчас")}
           value={fmtNum(inc.open)}
           tone={inc.criticalOpen > 0 || inc.escalated > 0 ? "err" : inc.open > 0 ? "warn" : "ok"}
           href="/incidents?queue=open"
-          sub={inc.criticalOpen > 0 ? `из них критичных: ${fmtNum(inc.criticalOpen)}` : "за всё время, без учёта периода"}
+          sub={inc.criticalOpen > 0 ? tr("из них критичных: {0}", fmtNum(inc.criticalOpen)) : tr("за всё время, без учёта периода")}
         />
         <StatTile
-          label="Эскалировано сейчас"
+          label={tr("Эскалировано сейчас")}
           value={fmtNum(inc.escalated)}
           tone={inc.escalated > 0 ? "err" : undefined}
           href="/incidents?status=escalated"
-          sub={inc.escalated > 0 ? "ждут решения старшей смены" : "эскалаций нет"}
+          sub={inc.escalated > 0 ? tr("ждут решения старшей смены") : tr("эскалаций нет")}
         />
         <StatTile
-          label={`Событий за ${period}`}
+          label={tr("Событий за {0}", period)}
           value={fmtNum(eventsTotal)}
           tone={eventsTotal === 0 ? "err" : undefined}
-          sub="по времени приёма в ARGUS"
-          note={eventsTotal === 0 ? "приём событий стоит" : undefined}
+          sub={tr("по времени приёма в ARGUS")}
+          note={eventsTotal === 0 ? tr("приём событий стоит") : undefined}
           noteTone="err"
         />
         <StatTile
-          label="Молчат источники"
+          label={tr("Молчат источники")}
           value={`${fmtNum(silentTotal)} / ${fmtNum(sourcesTotal)}`}
           tone={sourcesTotal === 0 ? "warn" : silentTotal > 0 ? "err" : unchecked > 0 ? "warn" : "ok"}
           href="/sources?status=silent"
-          sub={sourcesTotal === 0 ? "источников ещё нет" : unchecked > 0 ? `ещё ${fmtNum(unchecked)} давно без событий не проверены` : silentTotal > 0 ? "дольше своего обычного ритма" : "все шлют события в своём ритме"}
+          sub={sourcesTotal === 0 ? tr("источников ещё нет") : unchecked > 0 ? tr("ещё {0} давно без событий не проверены", fmtNum(unchecked)) : silentTotal > 0 ? tr("дольше своего обычного ритма") : tr("все шлют события в своём ритме")}
         />
       </div>
 
@@ -199,55 +200,55 @@ function Attention({
   const rows: React.ReactNode[] = [];
   if (engineDown) {
     rows.push(
-      <FeedRow key="engine" icon={ServerCrash} flagged title="Движок корреляции не отвечает — новые инциденты не создаются"
-        meta={["события продолжают приниматься и сохраняются", <>проверено <Ago ts={engineCheckedAt} now={now} /></>]} href="/rules" linkTitle="Правила корреляции и состояние движка" />,
+      <FeedRow key="engine" icon={ServerCrash} flagged title={tr("Движок корреляции не отвечает — новые инциденты не создаются")}
+        meta={[tr("события продолжают приниматься и сохраняются"), <>{tr("проверено ")}<Ago ts={engineCheckedAt} now={now} /></>]} href="/rules" linkTitle={tr("Правила корреляции и состояние движка")} />,
     );
   }
   if (intakeStopped) {
     rows.push(
-      <FeedRow key="intake" icon={Unplug} flagged title="Приём событий стоит: за последнюю минуту не пришло ни одного события"
-        meta={[`${countOf(sourcesTotal, SOURCES_FORMS)} за 30 суток`, "проверьте коллектор"]} href="/sources" linkTitle="Источники" />,
+      <FeedRow key="intake" icon={Unplug} flagged title={tr("Приём событий стоит: за последнюю минуту не пришло ни одного события")}
+        meta={[tr("{0} за 30 суток", countOf(sourcesTotal, SOURCES_FORMS)), tr("проверьте коллектор")]} href="/sources" linkTitle={tr("Источники")} />,
     );
   }
   if (silentTotal > 0) {
     const longest = silent[0];
     rows.push(
-      <FeedRow key="silent" icon={RadioTower} flagged title={`Молчат ${fmtNum(silentTotal)} из ${countOf(sourcesTotal, SOURCES_FORMS)}`}
-        meta={["дольше своего обычного ритма", longest ? `дольше всех — ${longest.source}, ${sourceStatusPhrase(longest).head.toLowerCase()}` : null]}
-        href="/sources?status=silent" linkTitle="Молчащие источники" />,
+      <FeedRow key="silent" icon={RadioTower} flagged title={tr("Молчат {0} из {1}", fmtNum(silentTotal), countOf(sourcesTotal, SOURCES_FORMS))}
+        meta={[tr("дольше своего обычного ритма"), longest ? tr("дольше всех — {0}, {1}", longest.source, sourceStatusPhrase(longest).head.toLowerCase()) : null]}
+        href="/sources?status=silent" linkTitle={tr("Молчащие источники")} />,
     );
   }
   if (unchecked > 0) {
     rows.push(
-      <FeedRow key="unchecked" icon={RadioTower} tone="warn" title={`Ещё ${countOf(unchecked, SOURCES_FORMS)} давно без событий — ритм не проверен`}
-        meta={["в список не вошли: тихих дольше часа больше предела выдачи"]} href="/sources" linkTitle="Источники" />,
+      <FeedRow key="unchecked" icon={RadioTower} tone="warn" title={tr("Ещё {0} давно без событий — ритм не проверен", countOf(unchecked, SOURCES_FORMS))}
+        meta={[tr("в список не вошли: тихих дольше часа больше предела выдачи")]} href="/sources" linkTitle={tr("Источники")} />,
     );
   }
   if (escalated > 0) {
     rows.push(
-      <FeedRow key="escalated" icon={Siren} flagged title={`Эскалировано: ${countOf(escalated, INCIDENTS_FORMS)}`}
-        meta={["ждут решения старшей смены"]} href="/incidents?status=escalated" linkTitle="Эскалированные инциденты" />,
+      <FeedRow key="escalated" icon={Siren} flagged title={tr("Эскалировано: {0}", countOf(escalated, INCIDENTS_FORMS))}
+        meta={[tr("ждут решения старшей смены")]} href="/incidents?status=escalated" linkTitle={tr("Эскалированные инциденты")} />,
     );
   }
   const shown = critical.slice(0, 5);
   for (const i of shown) {
     rows.push(
-      <FeedRow key={`inc-${i.incident_id}`} icon={OctagonAlert} flagged title={i.rule_title || i.rule_id} badge={{ label: "критический" }}
-        meta={incidentMeta(i)} time={<Ago ts={i.created_at} now={now} />} href={`/incidents/${encodeURIComponent(i.incident_id)}`} linkTitle={`Открыть ${i.incident_id}`} />,
+      <FeedRow key={`inc-${i.incident_id}`} icon={OctagonAlert} flagged title={i.rule_title || i.rule_id} badge={{ label: tr("критический") }}
+        meta={incidentMeta(i)} time={<Ago ts={i.created_at} now={now} />} href={`/incidents/${encodeURIComponent(i.incident_id)}`} linkTitle={tr("Открыть {0}", i.incident_id)} />,
     );
   }
   if (criticalTotal > shown.length) {
     rows.push(
-      <FeedRow key="more-critical" icon={ArrowRight} tone="err" title={`Ещё ${fmtNum(criticalTotal - shown.length)} открытых критичных`}
-        href="/incidents?queue=open&level=critical" linkTitle="Все открытые критичные инциденты" />,
+      <FeedRow key="more-critical" icon={ArrowRight} tone="err" title={tr("Ещё {0} открытых критичных", fmtNum(criticalTotal - shown.length))}
+        href="/incidents?queue=open&level=critical" linkTitle={tr("Все открытые критичные инциденты")} />,
     );
   }
   const problems = rows.length;
   return (
-    <Panel label="Требует внимания" tone={problems > 0 ? "err" : undefined} meta={problems > 0 ? countOf(problems, ["пункт", "пункта", "пунктов"]) : undefined}>
-      <FeedList label="Что требует внимания">
+    <Panel label={tr("Требует внимания")} tone={problems > 0 ? "err" : undefined} meta={problems > 0 ? countOf(problems, [tr("пункт"), tr("пункта"), tr("пунктов")]) : undefined}>
+      <FeedList label={tr("Что требует внимания")}>
         <ul className="divide-y divide-border/70">
-          {problems > 0 ? rows : <FeedRow icon={CircleCheck} tone="ok" title="Всё в порядке" meta={["службы отвечают, источники шлют события в своём ритме, критичных инцидентов нет"]} />}
+          {problems > 0 ? rows : <FeedRow icon={CircleCheck} tone="ok" title={tr("Всё в порядке")} meta={[tr("службы отвечают, источники шлют события в своём ритме, критичных инцидентов нет")]} />}
         </ul>
       </FeedList>
     </Panel>
@@ -257,12 +258,12 @@ function Attention({
 function RecentIncidents({ rows, total, now }: { rows: IncidentBrief[]; total: number; now: Date }) {
   return (
     <Panel
-      label="Последние инциденты"
-      meta={total > 0 ? `всего ${fmtNum(total)}` : undefined}
-      actions={<Button asChild variant="ghost" size="xs"><Link href="/incidents">Все инциденты →</Link></Button>}
+      label={tr("Последние инциденты")}
+      meta={total > 0 ? tr("всего {0}", fmtNum(total)) : undefined}
+      actions={<Button asChild variant="ghost" size="xs"><Link href="/incidents">{tr("Все инциденты →")}</Link></Button>}
     >
       {rows.length === 0 ? (
-        <Empty icon={ShieldCheck} title="Инцидентов пока нет" hint="Появятся, когда правила корреляции найдут подозрительную активность." />
+        <Empty icon={ShieldCheck} title={tr("Инцидентов пока нет")} hint={tr("Появятся, когда правила корреляции найдут подозрительную активность.")} />
       ) : (
         <FeedList>
           {groupFeedByDay(rows, (i) => i.created_at, now).map((g) => (
@@ -284,7 +285,7 @@ function RecentIncidents({ rows, total, now }: { rows: IncidentBrief[]; total: n
                     flagged={hot}
                     tone={hot || final ? tone : undefined}
                     href={`/incidents/${encodeURIComponent(i.incident_id)}`}
-                    linkTitle={`Открыть ${i.incident_id}`}
+                    linkTitle={tr("Открыть {0}", i.incident_id)}
                   />
                 );
               })}
@@ -302,11 +303,11 @@ function ClassesPanel({ classes, known, period }: { classes: ClassCount[]; known
   const seen = new Set(classes.map((c) => c.source_class));
   const missing = [...new Set(known)].filter((k) => k && !seen.has(k)).sort();
   return (
-    <Panel label="Получено по классам" meta={`по времени приёма · ${period}`}>
+    <Panel label={tr("Получено по классам")} meta={tr("по времени приёма · {0}", period)}>
       {classes.length === 0 ? (
         <Empty
-          title="За период событий не поступало"
-          action={<Button asChild variant="secondary" size="sm"><Link href="/sources">Проверить источники →</Link></Button>}
+          title={tr("За период событий не поступало")}
+          action={<Button asChild variant="secondary" size="sm"><Link href="/sources">{tr("Проверить источники →")}</Link></Button>}
         />
       ) : (
         <ul className="flex flex-col gap-1">
@@ -333,7 +334,7 @@ function ClassesPanel({ classes, known, period }: { classes: ClassCount[]; known
       )}
       {missing.length > 0 && (
         <p className="mt-3 border-t border-border px-3 pt-3 text-xs text-[var(--status-err)]">
-          Нет событий за {period}: {missing.join(" · ")}
+          {tr("Нет событий за ")}{period}: {missing.join(" · ")}
         </p>
       )}
     </Panel>
@@ -346,18 +347,18 @@ async function WazuhRow({ range }: { range: RangeKey }) {
   const stats = r.data;
   return (
     <div className="grid grid-cols-2 gap-6 md:grid-cols-4">
-      <StatTile label="Алертов Wazuh" value={fmtNum(stats.total)} />
+      <StatTile label={tr("Алертов Wazuh")} value={fmtNum(stats.total)} />
       <StatTile
-        label="Критичных (уровень 12+)"
+        label={tr("Критичных (уровень 12+)")}
         value={fmtNum(stats.critical)}
         led={stats.critical > 0 ? "var(--status-err)" : "var(--status-ok)"}
       />
-      <StatTile label="Агентов слали" value={fmtNum(stats.agents)} />
+      <StatTile label={tr("Агентов слали")} value={fmtNum(stats.agents)} />
       <StatTile
-        label="Соответствие политикам"
+        label={tr("Соответствие политикам")}
         value={stats.compliance === null ? "—" : fmtNum(stats.compliance, 1)}
         unit={stats.compliance === null ? undefined : "%"}
-        hint={stats.compliance === null ? "policyd ещё не оценивал" : "доля соблюдённых проверок в последнем раунде policyd"}
+        hint={stats.compliance === null ? tr("policyd ещё не оценивал") : tr("доля соблюдённых проверок в последнем раунде policyd")}
         led={
           stats.compliance === null
             ? "var(--status-warn)"
@@ -374,8 +375,8 @@ async function SeriesPanel({ range }: { range: RangeKey }) {
   const r = await safeQuery(() => alertsSeries(range));
   if (!r.ok) return <StorageUnavailable reason={r.error} />;
   return (
-    <Panel label="Алерты по времени и серьёзности" meta="время UTC">
-      {r.data.length === 0 ? <Empty>Нет данных за период</Empty> : <AlertsSeriesChart data={r.data} longRange={isLongRange(range)} />}
+    <Panel label={tr("Алерты по времени и серьёзности")} meta={tr("время UTC")}>
+      {r.data.length === 0 ? <Empty>{tr("Нет данных за период")}</Empty> : <AlertsSeriesChart data={r.data} longRange={isLongRange(range)} />}
     </Panel>
   );
 }
@@ -386,11 +387,11 @@ async function TopPanels({ range }: { range: RangeKey }) {
   const [rules, tactics] = r.data;
   return (
     <div className="grid gap-6 lg:grid-cols-2">
-      <Panel label="Топ правил">
-        {rules.length > 0 ? <TopRulesChart rules={rules} /> : <Empty>Нет данных за период</Empty>}
+      <Panel label={tr("Топ правил")}>
+        {rules.length > 0 ? <TopRulesChart rules={rules} /> : <Empty>{tr("Нет данных за период")}</Empty>}
       </Panel>
-      <Panel label="Тактики MITRE ATT&CK">
-        {tactics.length > 0 ? <TacticsChart tactics={tactics} /> : <Empty>Нет данных за период</Empty>}
+      <Panel label={tr("Тактики MITRE ATT&CK")}>
+        {tactics.length > 0 ? <TacticsChart tactics={tactics} /> : <Empty>{tr("Нет данных за период")}</Empty>}
       </Panel>
     </div>
   );

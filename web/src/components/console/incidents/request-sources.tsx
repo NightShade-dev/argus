@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import Link from "@/components/console/link";
 import { Copyable } from "@/components/console/copyable";
 import { IpMarker } from "@/components/console/ip-marker";
@@ -11,9 +12,9 @@ import { toDtParam } from "@/lib/shared/filters";
 import { plural } from "@/lib/shared/plural";
 import { fmtNum } from "@/lib/shared/time";
 
-const EVENTS = ["событие", "события", "событий"] as const;
-const ADDRESSES = ["адрес", "адреса", "адресов"] as const;
-const TARGETS = ["цель", "цели", "целей"] as const;
+const EVENTS = [tr("событие"), tr("события"), tr("событий")] as const;
+const ADDRESSES = [tr("адрес"), tr("адреса"), tr("адресов")] as const;
+const TARGETS = [tr("цель"), tr("цели"), tr("целей")] as const;
 const toParam = (ms: number) => toDtParam(ms);
 
 type IncidentLike = { incident_id: string; actor_name: string; node: string; sources: string[]; first_ts: string; last_ts: string };
@@ -21,8 +22,8 @@ type IncidentLike = { incident_id: string; actor_name: string; node: string; sou
 /** Заглушка на время выборки: карточка не ждёт журнал. */
 export function RequestSourcesSkeleton() {
   return (
-    <div className="mt-3 border-t border-border pt-3" aria-busy="true" aria-label="Откуда запросы: загрузка">
-      <div className="c-label">Откуда запросы</div>
+    <div className="mt-3 border-t border-border pt-3" aria-busy="true" aria-label={tr("Откуда запросы: загрузка")}>
+      <div className="c-label">{tr("Откуда запросы")}</div>
       <Skeleton className="mt-2 h-4 w-64 max-w-full" />
       <Skeleton className="mt-1.5 h-4 w-48 max-w-full" />
     </div>
@@ -42,7 +43,7 @@ export async function RequestSourcesSection({ inc, http, actorIp, canEdit }: {
   if (!gr.ok) return <Shell><Unavailable /></Shell>;
   const res = requestSourceScope(inc, gr.data, { http, actorIp });
   if (!res.scope) {
-    return <Shell><p className="mt-1 text-sm text-muted-foreground">Нельзя определить: {res.reason}.</p></Shell>;
+    return <Shell><p className="mt-1 text-sm text-muted-foreground">{tr("Нельзя определить: ")}{res.reason}.</p></Shell>;
   }
   const scope = res.scope;
   const dr = await safeQuery(() => incidentRequestSources(scope));
@@ -59,8 +60,8 @@ function Shell({ scope, children }: { scope?: RequestSourceScope; children: Reac
   return (
     <div className="mt-3 border-t border-border pt-3" data-slot="request-sources">
       <div className="c-label">
-        Откуда запросы
-        {scope && <span className="ml-2 normal-case text-[var(--text-tertiary)]">{note}{scope.capped ? " · первые 6 ч инцидента" : ""}</span>}
+        {tr("Откуда запросы")}
+        {scope && <span className="ml-2 normal-case text-[var(--text-tertiary)]">{note}{scope.capped ? tr(" · первые 6 ч инцидента") : ""}</span>}
       </div>
       {children}
     </div>
@@ -68,15 +69,15 @@ function Shell({ scope, children }: { scope?: RequestSourceScope; children: Reac
 }
 
 const SCOPE_NOTE: Record<RequestSourceScope["kind"], string> = {
-  client: "адрес клиента — субъект инцидента",
-  target: "кто обращался к адресу-цели",
-  actor: "события субъекта",
-  node: "события узла",
-  actor_node: "события субъекта на узле",
+  client: tr("адрес клиента — субъект инцидента"),
+  target: tr("кто обращался к адресу-цели"),
+  actor: tr("события субъекта"),
+  node: tr("события узла"),
+  actor_node: tr("события субъекта на узле"),
 };
 
 function Unavailable() {
-  return <p role="status" className="mt-1 text-sm text-muted-foreground">Адреса клиентов временно недоступны — обновите данные.</p>;
+  return <p role="status" className="mt-1 text-sm text-muted-foreground">{tr("Адреса клиентов временно недоступны — обновите данные.")}</p>;
 }
 
 /** Отрисовка по готовым данным (выделено для тестов). */
@@ -97,12 +98,12 @@ export function RequestSources({ scope, data, marks }: {
         <div className="min-w-0">
           {target && (
             <p className="mt-1 text-[13px] text-muted-foreground">
-              Цель: <span className="font-mono text-[12px] text-foreground" translate="no"><Copyable value={target} href={`/network?ip=${encodeURIComponent(target)}`} label="IP" /></span>
+              {tr("Цель: ")}<span className="font-mono text-[12px] text-foreground" translate="no"><Copyable value={target} href={`/network?ip=${encodeURIComponent(target)}`} label="IP" /></span>
               {marks.get(target) && <> <IpMarker mark={marks.get(target)!} /></>}
             </p>
           )}
           {data.rows.length === 0 ? (
-            <p className="mt-1 text-sm text-muted-foreground">В событиях за время инцидента адреса клиента нет.</p>
+            <p className="mt-1 text-sm text-muted-foreground">{tr("В событиях за время инцидента адреса клиента нет.")}</p>
           ) : (
             <ul className="mt-1 space-y-1">
               {data.rows.map((r) => {
@@ -116,13 +117,13 @@ export function RequestSources({ scope, data, marks }: {
                     ) : <span className="min-w-0 break-all font-mono text-[12px]" translate="no">{r.ip}</span>}
                     {ip && marks.get(ip) && <IpMarker mark={marks.get(ip)!} />}
                     <span className="text-muted-foreground">{fmtNum(r.n)} {plural(r.n, EVENTS)}</span>
-                    {ip && <Link prefetch={false} href={ipHref(ip)} className="text-[var(--ring)] hover:underline">в журнале</Link>}
+                    {ip && <Link prefetch={false} href={ipHref(ip)} className="text-[var(--ring)] hover:underline">{tr("в журнале")}</Link>}
                   </li>
                 );
               })}
               {more > 0 && (
                 <li className="text-[13px] text-muted-foreground">
-                  ещё {fmtNum(more)} {plural(more, ADDRESSES)} · <Link prefetch={false} href={scopeHref} className="text-[var(--ring)] hover:underline">все события этой выборки в журнале</Link>
+                  {tr("ещё ")}{fmtNum(more)} {plural(more, ADDRESSES)} · <Link prefetch={false} href={scopeHref} className="text-[var(--ring)] hover:underline">{tr("все события этой выборки в журнале")}</Link>
                 </li>
               )}
             </ul>
@@ -130,7 +131,7 @@ export function RequestSources({ scope, data, marks }: {
         </div>
         {targets.length > 0 && (
           <div className="min-w-0">
-            <div className="text-[13px] text-[var(--text-tertiary)]">Цели запросов</div>
+            <div className="text-[13px] text-[var(--text-tertiary)]">{tr("Цели запросов")}</div>
             <ul className="mt-1 space-y-1 text-[13px]">
               {targets.map((t) => (
                 <li key={t.target} className="flex min-w-0 items-baseline gap-2">
@@ -138,7 +139,7 @@ export function RequestSources({ scope, data, marks }: {
                   <span className="shrink-0 text-muted-foreground">{fmtNum(t.n)} {plural(t.n, EVENTS)}</span>
                 </li>
               ))}
-              {moreTargets > 0 && <li className="text-muted-foreground">ещё {fmtNum(moreTargets)} {plural(moreTargets, TARGETS)}</li>}
+              {moreTargets > 0 && <li className="text-muted-foreground">{tr("ещё ")}{fmtNum(moreTargets)} {plural(moreTargets, TARGETS)}</li>}
             </ul>
           </div>
         )}

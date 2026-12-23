@@ -7,6 +7,7 @@
 // Там, где показано состояние инцидента, конечный статус важнее уровня:
 // «ложное» — зелёный (ok), «закрыт» — синий (info). Цвет никогда не
 // единственный носитель смысла: у бейджа всегда есть подпись.
+import { tr } from "../i18n";
 import type { Tone } from "@/components/console/tone";
 
 export type SeverityThresholds = { medium: number; high: number; critical: number };
@@ -28,7 +29,7 @@ export function severityBand(t: SeverityThresholds, v: number): SeverityBand {
 /** Ступень → тон. Низкая числовая — приглушённо (это большинство ленты и шум). */
 export const BAND_TONE: Record<SeverityBand, Tone> = { critical: "err", high: "high", medium: "warn", low: "muted" };
 /** Подпись ступени — женский род: «серьёзность», «важность». */
-export const BAND_LABEL: Record<SeverityBand, string> = { critical: "критичная", high: "высокая", medium: "средняя", low: "низкая" };
+export const BAND_LABEL: Record<SeverityBand, string> = { critical: tr("критичная"), high: tr("высокая"), medium: tr("средняя"), low: tr("низкая") };
 /** Цвет сегмента графика: те же токены, что у бейджей (низкая — серая серия). */
 export const BAND_COLOR: Record<SeverityBand, string> = {
   critical: "var(--status-err)",
@@ -113,10 +114,10 @@ export type SeverityLegend = { key: SeverityBand; label: string; range: string }
 export function severityBands(t: SeverityThresholds, max: number): SeverityLegend[] {
   const span = (a: number, b: number) => (a === b ? String(a) : `${a}–${b}`);
   return [
-    { key: "critical", label: "критичные", range: span(t.critical, max) },
-    { key: "high", label: "высокие", range: span(t.high, t.critical - 1) },
-    { key: "medium", label: "средние", range: span(t.medium, t.high - 1) },
-    { key: "low", label: "остальные", range: span(0, t.medium - 1) },
+    { key: "critical", label: tr("критичные"), range: span(t.critical, max) },
+    { key: "high", label: tr("высокие"), range: span(t.high, t.critical - 1) },
+    { key: "medium", label: tr("средние"), range: span(t.medium, t.high - 1) },
+    { key: "low", label: tr("остальные"), range: span(0, t.medium - 1) },
   ];
 }
 

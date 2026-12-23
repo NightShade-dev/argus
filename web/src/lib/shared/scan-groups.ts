@@ -1,3 +1,5 @@
+import { tr } from "../i18n";
+
 /**
  * Группировка открытых инцидентов сканов снаружи по подсети источника — только
  * в консоли: движок, инциденты и автоответ не меняются (инцидент на адрес, блок
@@ -44,14 +46,14 @@ export type BlockRow = { executor: string; mode: string; dry_run: number; ok: nu
 export type BlockState = "blocked" | "unblock_failed" | "released" | "simulated" | "ids" | "waiting" | "refused" | "failed" | "none";
 
 export const BLOCK_LABEL: Record<BlockState, string> = {
-  blocked: "заблокирован",
-  unblock_failed: "заблокирован — снять не удалось",
-  released: "блок снят (TTL или оператор)",
-  simulated: "симуляция блока",
-  ids: "IDS: автоответ выключен",
-  waiting: "ожидание доверенных событий",
-  refused: "не блокируется (allowlist / адрес)",
-  failed: "блокировка не выполнена",
+  blocked: tr("заблокирован"),
+  unblock_failed: tr("заблокирован — снять не удалось"),
+  released: tr("блок снят (TTL или оператор)"),
+  simulated: tr("симуляция блока"),
+  ids: tr("IDS: автоответ выключен"),
+  waiting: tr("ожидание доверенных событий"),
+  refused: tr("не блокируется (allowlist / адрес)"),
+  failed: tr("блокировка не выполнена"),
   none: "—",
 };
 
@@ -68,10 +70,10 @@ export function blockState(row: BlockRow | undefined): BlockState {
     if (!row.ok) return "failed";
     return row.dry_run || row.mode === "simulate" ? "simulated" : "blocked";
   }
-  if (row.detail.startsWith("режим IDS")) return "ids";
-  if (row.detail.startsWith("ожидание:")) return "waiting";
-  if (row.detail.startsWith("уже заблокирован")) return "blocked";
-  if (row.detail.startsWith("все исполнители отказали")) return "failed";
+  if (/^(?:режим IDS|IDS mode)/.test(row.detail)) return "ids";
+  if (/^(?:ожидание|waiting):/.test(row.detail)) return "waiting";
+  if (/^(?:уже заблокирован|already blocked)/.test(row.detail)) return "blocked";
+  if (/^(?:все исполнители отказали|all responders failed)/.test(row.detail)) return "failed";
   return "refused";
 }
 

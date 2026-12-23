@@ -2,6 +2,7 @@ package notify
 
 import (
 	"fmt"
+	"github.com/devitex-soft/argus/engine/internal/i18n"
 	"sort"
 	"strings"
 	"sync"
@@ -98,12 +99,12 @@ func (a *Aggregator) Flush() []string {
 		}
 		addrs := strings.Join(w.addrs, ", ")
 		if len(w.seen) > len(w.addrs) {
-			addrs += fmt.Sprintf(" и ещё %d", len(w.seen)-len(w.addrs))
+			addrs += fmt.Sprintf(i18n.T(" и ещё %d"), len(w.seen)-len(w.addrs))
 		}
 		if addrs == "" {
 			addrs = "—"
 		}
-		out = append(out, fmt.Sprintf("⚠ %d инцидентов по правилу «%s» (%s) за %s, из них %d показаны отдельно (адреса: %s)",
+		out = append(out, fmt.Sprintf(i18n.T("⚠ %d инцидентов по правилу «%s» (%s) за %s, из них %d показаны отдельно (адреса: %s)"),
 			w.count, w.title, id, a.window, w.direct, addrs))
 	}
 	return out

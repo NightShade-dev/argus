@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getAuthState, isAuthenticated } from "@/lib/auth";
@@ -8,7 +9,7 @@ import { safeNextPath } from "@/lib/shared/next-path";
 import { Panel } from "@/components/console/panel";
 import { ssoErrorText } from "@/lib/shared/login";
 
-export const metadata: Metadata = { title: "Вход" };
+export const metadata: Metadata = { title: tr("Вход||page") };
 
 /** Стартовый пароль admin ещё не сменён: подсказку про файл показываем только тогда. */
 async function firstRun(): Promise<boolean> {
@@ -35,7 +36,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
           <div className="text-[15px] font-semibold tracking-[-0.01em] text-foreground" aria-hidden>
             argus<span className="text-[var(--text-tertiary)]">/siem</span>
           </div>
-          <h1 className="mt-3 text-[24px] leading-[1.2]">Вход в ARGUS</h1>
+          <h1 className="mt-3 text-[24px] leading-[1.2]">{tr("Вход в ARGUS")}</h1>
         </div>
         {ssoError && sso && (
           <p role="alert" className="border border-[var(--status-err)]/40 bg-[var(--status-err)]/10 px-3 py-2 text-sm leading-relaxed text-foreground">
@@ -47,12 +48,12 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
             <>
               <SsoButton />
               <div className="my-5 flex items-center gap-3 text-[13px] text-muted-foreground" aria-hidden>
-                <span className="h-px flex-1 bg-border" />или<span className="h-px flex-1 bg-border" />
+                <span className="h-px flex-1 bg-border" />{tr("или")}<span className="h-px flex-1 bg-border" />
               </div>
               <details className="group" open={initial}>
                 <summary className="flex cursor-pointer items-center justify-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
                   <span aria-hidden className="inline-block transition-transform group-open:rotate-90">›</span>
-                  Войти по паролю ARGUS
+                  {tr("Войти по паролю ARGUS")}
                 </summary>
                 <div className="mt-5"><LoginForm next={next} /></div>
               </details>
@@ -63,8 +64,8 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
         </Panel>
         <p className="text-center text-[13px] leading-[1.6] text-[var(--text-tertiary)]">
           {initial
-            ? "Первый запуск: стартовый пароль admin создан при установке и лежит в файле рядом с auth.json в томе консоли. После входа его нужно сменить."
-            : "Нет доступа? Обратитесь к администратору ARGUS."}
+            ? tr("Первый запуск: стартовый пароль admin создан при установке и лежит в файле рядом с auth.json в томе консоли. После входа его нужно сменить.")
+            : tr("Нет доступа? Обратитесь к администратору ARGUS.")}
         </p>
       </div>
     </main>

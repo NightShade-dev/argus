@@ -1,6 +1,7 @@
 # Маркер из отчёта WorkOS. Самодекларация клиента, даже если запрос отклонили.
 # Наличие строки в URL или тексте сообщения к этому признаку не относится.
 title: "Веб-сервис получил запрос с маркером ARTEX в User-Agent"
+title_en: "Web service received a request with the ARTEX marker in User-Agent"
 id: a41c-net-079
 level: medium
 tags: [argus.artex]

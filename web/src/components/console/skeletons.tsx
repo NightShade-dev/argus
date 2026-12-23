@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Panel } from "@/components/console/panel";
 
@@ -16,7 +17,7 @@ export function StatRowSkeleton({ count = 4 }: { count?: number }) {
   );
 }
 
-export function TableSkeleton({ rows = 8, label = "загрузка" }: { rows?: number; label?: string }) {
+export function TableSkeleton({ rows = 8, label = tr("загрузка") }: { rows?: number; label?: string }) {
   return (
     <Panel label={label} meta="…">
       <div className="space-y-2" aria-hidden>
@@ -29,7 +30,7 @@ export function TableSkeleton({ rows = 8, label = "загрузка" }: { rows?:
   );
 }
 
-export function ChartSkeleton({ label = "загрузка", height = 288 }: { label?: string; height?: number }) {
+export function ChartSkeleton({ label = tr("загрузка"), height = 288 }: { label?: string; height?: number }) {
   return (
     <Panel label={label} meta="…">
       <div className="flex items-end gap-1" style={{ height }} aria-hidden>
@@ -41,7 +42,7 @@ export function ChartSkeleton({ label = "загрузка", height = 288 }: { la
   );
 }
 
-export function PanelSkeleton({ label = "загрузка", lines = 4 }: { label?: string; lines?: number }) {
+export function PanelSkeleton({ label = tr("загрузка"), lines = 4 }: { label?: string; lines?: number }) {
   return (
     <Panel label={label} meta="…">
       <div className="space-y-3" aria-hidden>
@@ -56,7 +57,7 @@ export function PanelSkeleton({ label = "загрузка", lines = 4 }: { label
 /** Скелет всей страницы: заголовок, плитки, окно. */
 export function PageSkeleton() {
   return (
-    <div className="space-y-8" role="status" aria-live="polite" aria-label="Загрузка страницы">
+    <div className="space-y-8" role="status" aria-live="polite" aria-label={tr("Загрузка страницы")}>
       <div className="flex flex-wrap items-center justify-between gap-4">
         <Skeleton className="h-9 w-48" />
         <Skeleton className="h-7 w-64" />
@@ -64,7 +65,7 @@ export function PageSkeleton() {
       <StatRowSkeleton />
       <ChartSkeleton />
       <TableSkeleton />
-      <span className="sr-only">Загрузка…</span>
+      <span className="sr-only">{tr("Загрузка…")}</span>
     </div>
   );
 }

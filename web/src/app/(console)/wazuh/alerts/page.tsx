@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import type { Metadata } from "next";
 import Link from "@/components/console/link";
 import { Bell, BellOff, SearchX } from "lucide-react";
@@ -38,7 +39,7 @@ export const dynamic = "force-dynamic";
 
 /** Поля AlertsExtraFields (описание, агент) — уходят той же формой, что уровень и интервал. */
 const ALERTS_EXTRA_KEYS = ["q", "agent"];
-export const metadata: Metadata = { title: "Алерты Wazuh" };
+export const metadata: Metadata = { title: tr("Алерты Wazuh") };
 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
 
@@ -83,11 +84,11 @@ export default async function AlertsPage({ searchParams }: PageProps<"/wazuh/ale
 
   return (
     <>
-      <PageHeader title="Алерты Wazuh">
+      <PageHeader title={tr("Алерты Wazuh")}>
         <RangePicker value={range} />
       </PageHeader>
 
-      <Panel label="Фильтры" meta="время в UTC">
+      <Panel label={tr("Фильтры")} meta={tr("время в UTC")}>
         <RangeFilters
           time
           fields={[ALERT_LEVEL_FIELD]}
@@ -142,13 +143,13 @@ function AlertsTable({
   const sortHref = (s: string, d: "asc" | "desc") => href({ sort: s === "ts" && d === "desc" ? undefined : s, dir: s === "ts" && d === "desc" ? undefined : d, page: undefined });
   return (
     <Panel
-      label={`Алерты · ${fmtNum(list.total)}`}
-      meta={muted.length > 0 ? `заглушено правил: ${fmtNum(muted.length)} · по ${ALERTS_PAGE_SIZE} на странице` : `по ${ALERTS_PAGE_SIZE} на странице`}
+      label={tr("Алерты · {0}", fmtNum(list.total))}
+      meta={muted.length > 0 ? tr("заглушено правил: {0} · по {1} на странице", fmtNum(muted.length), ALERTS_PAGE_SIZE) : tr("по {0} на странице", ALERTS_PAGE_SIZE)}
       actions={
         muted.length > 0 ? (
           <Button asChild variant="ghost" size="sm">
             <Link href={href({ muted: showMuted ? undefined : "1", page: undefined })}>
-              {showMuted ? "Скрыть заглушённые" : `Показать заглушённые (${fmtNum(muted.length)})`}
+              {showMuted ? tr("Скрыть заглушённые") : tr("Показать заглушённые ({0})", fmtNum(muted.length))}
             </Link>
           </Button>
         ) : undefined
@@ -157,8 +158,8 @@ function AlertsTable({
       {list.rows.length === 0 ? (
         <Empty
           icon={SearchX}
-          title="Алертов не найдено"
-          hint={filtersText ? `По фильтрам: ${filtersText}. Измените фильтры или расширьте период.` : "За выбранный период алертов нет. Расширьте период или снимите фильтры."}
+          title={tr("Алертов не найдено")}
+          hint={filtersText ? tr("По фильтрам: {0}. Измените фильтры или расширьте период.", filtersText) : tr("За выбранный период алертов нет. Расширьте период или снимите фильтры.")}
         />
       ) : (
       <div className="c-well overflow-x-auto p-2">
@@ -166,15 +167,15 @@ function AlertsTable({
           <TableHeader>
             <TableRow className="border-border/60">
               <TableHead className="c-label" aria-sort={sort === "ts" ? (dir === "asc" ? "ascending" : "descending") : "none"}>
-                <SortLink label="Время (UTC)" field="ts" sort={sort} dir={dir} href={sortHref} />
+                <SortLink label={tr("Время (UTC)")} field="ts" sort={sort} dir={dir} href={sortHref} />
               </TableHead>
               <TableHead className="c-label" aria-sort={sort === "level" ? (dir === "asc" ? "ascending" : "descending") : "none"}>
-                <SortLink label="Уровень" field="level" sort={sort} dir={dir} href={sortHref} />
+                <SortLink label={tr("Уровень")} field="level" sort={sort} dir={dir} href={sortHref} />
               </TableHead>
-              <TableHead className="c-label">Правило</TableHead>
-              <TableHead className="c-label">Агент</TableHead>
-              <TableHead className="c-label">IP / журнал</TableHead>
-              {canEdit && <TableHead className="c-label text-right"><span className="sr-only">Заглушить</span></TableHead>}
+              <TableHead className="c-label">{tr("Правило")}</TableHead>
+              <TableHead className="c-label">{tr("Агент")}</TableHead>
+              <TableHead className="c-label">{tr("IP / журнал")}</TableHead>
+              {canEdit && <TableHead className="c-label text-right"><span className="sr-only">{tr("Заглушить")}</span></TableHead>}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -201,15 +202,15 @@ function AlertsTable({
                     <div className={cn("text-sm", isMuted ? "text-muted-foreground" : "text-foreground")}>
                       {r.rule_description || "—"}
                       {isMuted && (
-                        <Badge variant="outline" className={cn("ml-2 align-middle", TONE_CLASS.muted)}>заглушено</Badge>
+                        <Badge variant="outline" className={cn("ml-2 align-middle", TONE_CLASS.muted)}>{tr("заглушено")}</Badge>
                       )}
                     </div>
                     <div className="text-xs text-muted-foreground">
-                      <Copyable value={String(r.rule_id)} href={searchHref.rule(r.rule_id)} label="Правило">#{r.rule_id}</Copyable>
+                      <Copyable value={String(r.rule_id)} href={searchHref.rule(r.rule_id)} label={tr("Правило")}>#{r.rule_id}</Copyable>
                     </div>
                   </TableCell>
                   <TableCell className="font-mono text-xs">
-                    {r.agent_name ? <Copyable value={r.agent_name} href={agentHref(r.agent_name)} label="Агент" /> : "—"}
+                    {r.agent_name ? <Copyable value={r.agent_name} href={agentHref(r.agent_name)} label={tr("Агент")} /> : "—"}
                   </TableCell>
                   <TableCell className="font-mono text-xs">
                     {r.srcip ? (
@@ -224,7 +225,7 @@ function AlertsTable({
                     <TableCell className="text-right">
                       <ActionForm
                         action={muteRuleAction}
-                        successText={isMuted ? `Правило #${r.rule_id} снова показывается` : `Правило #${r.rule_id} заглушено: его алерты скрыты в журнале, на обзоре и в дашбордах`}
+                        successText={isMuted ? tr("Правило #{0} снова показывается", r.rule_id) : tr("Правило #{0} заглушено: его алерты скрыты в журнале, на обзоре и в дашбордах", r.rule_id)}
                         className="inline"
                       >
                         <input type="hidden" name="rule_id" value={r.rule_id} />
@@ -235,13 +236,13 @@ function AlertsTable({
                           size="icon"
                           title={
                             isMuted
-                              ? `Включить правило #${r.rule_id} обратно`
-                              : `Заглушить правило #${r.rule_id}: перестанет показываться в алертах, на обзоре и в дашбордах`
+                              ? tr("Включить правило #{0} обратно", r.rule_id)
+                              : tr("Заглушить правило #{0}: перестанет показываться в алертах, на обзоре и в дашбордах", r.rule_id)
                           }
                         >
                           {isMuted ? <Bell strokeWidth={1.5} /> : <BellOff strokeWidth={1.5} />}
                           <span className="sr-only">
-                            {isMuted ? "Включить правило" : "Заглушить правило"}
+                            {isMuted ? tr("Включить правило") : tr("Заглушить правило")}
                           </span>
                         </Button>
                       </ActionForm>

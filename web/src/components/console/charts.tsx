@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import {
   Bar,
   BarChart,
@@ -25,10 +26,10 @@ import { BAND_COLOR, SEVERITY, SEVERITY_MAX, seriesBands, severityBands } from "
 // порогов алертов; серьёзность дублируется легендой и таблицей.
 const ALERT_BANDS = Object.fromEntries(severityBands(SEVERITY.alerts, SEVERITY_MAX.alerts).map((b) => [b.key, b.range]));
 const severityConfig = {
-  low: { label: `Низкая (${ALERT_BANDS.low})`, color: BAND_COLOR.low },
-  medium: { label: `Средняя (${ALERT_BANDS.medium})`, color: BAND_COLOR.medium },
-  high: { label: `Высокая (${ALERT_BANDS.high})`, color: BAND_COLOR.high },
-  critical: { label: `Критичная (${ALERT_BANDS.critical})`, color: BAND_COLOR.critical },
+  low: { label: tr("Низкая ({0})", ALERT_BANDS.low), color: BAND_COLOR.low },
+  medium: { label: tr("Средняя ({0})", ALERT_BANDS.medium), color: BAND_COLOR.medium },
+  high: { label: tr("Высокая ({0})", ALERT_BANDS.high), color: BAND_COLOR.high },
+  critical: { label: tr("Критичная ({0})", ALERT_BANDS.critical), color: BAND_COLOR.critical },
 } satisfies ChartConfig;
 
 const axisTick = { fill: "var(--muted-foreground)", fontSize: 11, fontFamily: "var(--font-plex-mono)" };
@@ -41,7 +42,7 @@ export function AlertsSeriesChart({
   longRange: boolean;
 }) {
   return (
-    <ChartContainer config={severityConfig} className="h-72 w-full" role="img" aria-label="Алерты по времени и серьёзности">
+    <ChartContainer config={severityConfig} className="h-72 w-full" role="img" aria-label={tr("Алерты по времени и серьёзности")}>
       <BarChart data={data.map((p) => ({ bucket: p.bucket, ...seriesBands(p) }))} margin={{ left: 0, right: 8, top: 8 }}>
         <CartesianGrid vertical={false} stroke="var(--border)" strokeOpacity={0.5} />
         <XAxis
@@ -85,7 +86,7 @@ function HBars({
   height: number;
   ariaLabel: string;
 }) {
-  const config = { count: { label: "Алертов", color: "var(--chart-1)" } } satisfies ChartConfig;
+  const config = { count: { label: tr("Алертов"), color: "var(--chart-1)" } } satisfies ChartConfig;
   return (
     <ChartContainer config={config} style={{ height }} className="w-full" role="img" aria-label={ariaLabel}>
       <BarChart data={data} layout="vertical" margin={{ left: 8, right: 40 }}>
@@ -118,7 +119,7 @@ export function TopRulesChart({ rules }: { rules: TopRule[] }) {
     <HBars
       data={rules.map((r) => ({ name: `${r.ruleId} · ${r.description}`, count: r.count }))}
       height={Math.max(160, rules.length * 34)}
-      ariaLabel="Топ правил по числу алертов"
+      ariaLabel={tr("Топ правил по числу алертов")}
     />
   );
 }
@@ -128,7 +129,7 @@ export function TacticsChart({ tactics }: { tactics: TacticCount[] }) {
     <HBars
       data={tactics.map((t) => ({ name: t.tactic, count: t.count }))}
       height={Math.max(160, tactics.length * 34)}
-      ariaLabel="Тактики MITRE ATT&CK по числу алертов"
+      ariaLabel={tr("Тактики MITRE ATT&CK по числу алертов")}
     />
   );
 }

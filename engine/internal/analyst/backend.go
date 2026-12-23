@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/devitex-soft/argus/engine/internal/i18n"
 	"io"
 	"net/http"
 	"regexp"
@@ -76,7 +77,7 @@ func backendFor(p Profile) (Backend, error) {
 	name := backendName(p)
 	b, ok := backends[name]
 	if !ok {
-		return nil, fmt.Errorf("backend %q неизвестен; доступны: %s", name, strings.Join(Backends(), ", "))
+		return nil, fmt.Errorf(i18n.T("backend %q неизвестен; доступны: %s"), name, strings.Join(Backends(), ", "))
 	}
 	return b, nil
 }
@@ -135,13 +136,13 @@ func (openaiBackend) Analyze(ctx context.Context, p Profile, client *http.Client
 		} `json:"usage"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil || len(out.Choices) == 0 {
-		return Verdict{}, 0, errors.New("llm: пустой или нечитаемый ответ")
+		return Verdict{}, 0, errors.New(i18n.T("llm: пустой или нечитаемый ответ"))
 	}
 	content := strings.TrimSpace(out.Choices[0].Message.Content)
 	content = strings.TrimPrefix(strings.TrimSuffix(strings.TrimPrefix(content, "```json"), "```"), "```")
 	var v Verdict
 	if err := json.Unmarshal([]byte(strings.TrimSpace(content)), &v); err != nil {
-		return Verdict{}, out.Usage.TotalTokens, fmt.Errorf("llm: ответ не по схеме: %w", err)
+		return Verdict{}, out.Usage.TotalTokens, fmt.Errorf(i18n.T("llm: ответ не по схеме: %w"), err)
 	}
 	return v, out.Usage.TotalTokens, nil
 }
@@ -162,6 +163,7 @@ func (mockBackend) Analyze(_ context.Context, _ Profile, _ *http.Client, _ strin
 var (
 	mockLevelRe  = regexp.MustCompile(`(?m)^Правило: (.*?) \([^)]*\), уровень (\S+)$`)
 	mockFieldRe  = regexp.MustCompile(`(?m)^(Субъект|Узел|Источники|Событий): (.*)$`)
+	mockSpanRe   = regexp.MustCompile(`^(\d+), с (.*) по (.*)$`)
 	mockChainRe  = regexp.MustCompile(`(?s)Цепочка событий:\n(.*?)(?:\n\n|\nEVENT_DATA>>>|$)`)
 	mockConfByLv = map[string]float32{"critical": 0.9, "high": 0.75, "low": 0.3}
 )
@@ -179,19 +181,27 @@ func mockVerdict(prompt string) Verdict {
 	if !ok {
 		conf = 0.55
 	}
-	ev := []string{"Событий: " + fields["Событий"]}
+	ev := []string{i18n.T("Событий: ") + eventSpan(fields["Событий"])}
 	if m := mockChainRe.FindStringSubmatch(prompt); m != nil {
 		if first := strings.TrimSpace(strings.SplitN(m[1], "\n", 2)[0]); first != "" {
-			ev = append(ev, "первое событие: "+first)
+			ev = append(ev, i18n.T("первое событие: ")+first)
 		}
 	}
 	return Verdict{
-		SummaryRU:   fmt.Sprintf("Сработало правило «%s» по субъекту %s на узле %s: %s из источников %s. Разбор сформирован mock-профилем без обращения к модели.", title, fields["Субъект"], fields["Узел"], firstPart(fields["Событий"]), fields["Источники"]),
+		SummaryRU:   fmt.Sprintf(i18n.T("Сработало правило «%s» по субъекту %s на узле %s: %s из источников %s. Разбор сформирован mock-профилем без обращения к модели."), title, fields["Субъект"], fields["Узел"], firstPart(fields["Событий"]), fields["Источники"]),
 		Evidence:    ev,
-		FirstAction: "Проверить цепочку событий и подтвердить владельцу узла " + fields["Узел"],
+		FirstAction: i18n.T("Проверить цепочку событий и подтвердить владельцу узла ") + fields["Узел"],
 		Confidence:  conf,
-		Missing:     "живая модель: профиль mock",
+		Missing:     i18n.T("живая модель: профиль mock"),
 	}
+}
+
+// eventSpan — «3, с 10:00 по 10:05» на языке установки.
+func eventSpan(s string) string {
+	if m := mockSpanRe.FindStringSubmatch(s); m != nil {
+		return fmt.Sprintf(i18n.T("%s, с %s по %s"), m[1], m[2], m[3])
+	}
+	return s
 }
 
 // firstPart — «3, с 10:00 по 10:05» → «3 событий».
@@ -199,5 +209,5 @@ func firstPart(s string) string {
 	if i := strings.IndexByte(s, ','); i > 0 {
 		s = s[:i]
 	}
-	return strings.TrimSpace(s) + " событий"
+	return strings.TrimSpace(s) + i18n.T(" событий")
 }

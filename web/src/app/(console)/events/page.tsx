@@ -1,3 +1,5 @@
+import { tr } from "@/lib/i18n";
+import { plural as pluralForms } from "@/lib/shared/plural";
 import type { Metadata } from "next";
 import Link from "@/components/console/link";
 import { TriangleAlert, X } from "lucide-react";
@@ -22,13 +24,13 @@ import { barWindow } from "@/lib/shared/histogram";
 import { fmtNum } from "@/lib/shared/time";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Журнал событий" };
+export const metadata: Metadata = { title: tr("Журнал событий") };
 
 export default async function JournalPage({ searchParams }: PageProps<"/events">) {
   const session = await requirePageSession();
   const f = parseJournalParams(await searchParams);
   const [r, engine] = await Promise.all([safeQuery(() => journalSearch(f)), engineState()]);
-  const period = f.from ? "за выбранный интервал" : `за ${RANGES[f.range].label}`;
+  const period = f.from ? tr("за выбранный интервал") : tr("за {0}", RANGES[f.range].label);
   const chips = activeChips(f);
   const filtered = chips.length > 0 || f.q.trim() !== "";
   const exportQs = new URLSearchParams({ index: "events", q: journalQuery(f), range: f.range });
@@ -47,22 +49,22 @@ export default async function JournalPage({ searchParams }: PageProps<"/events">
   return (
     <>
       <PageHeader
-        title="Журнал"
+        title={tr("Журнал")}
         subtitle={
           r.ok && !r.data.error
-            ? `${fmtNum(r.data.total)} ${plural(r.data.total, "событие", "события", "событий")} ${period}${filtered ? " по фильтрам" : ` · ${fmtNum(sourcesN)} ${plural(sourcesN, "источник", "источника", "источников")}`}`
-            : "Все источники в одной ленте"
+            ? `${fmtNum(r.data.total)} ${plural(r.data.total, tr("событие"), tr("события"), tr("событий"))} ${period}${filtered ? tr(" по фильтрам") : ` · ${fmtNum(sourcesN)} ${plural(sourcesN, tr("источник"), tr("источника"), tr("источников"))}`}`
+            : tr("Все источники в одной ленте")
         }
         actions={<RangePicker value={f.range} />}
       />
 
-      <Panel label="Фильтры" meta="время — UTC">
+      <Panel label={tr("Фильтры")} meta={tr("время — UTC")}>
         <JournalFilterBar filters={f} sources={r.ok ? r.data.options.sources : []} hosts={r.ok ? r.data.options.hosts : []} />
         {chips.length > 0 && (
-          <ul className="mt-3 flex flex-wrap items-center gap-2" aria-label="Активные фильтры">
+          <ul className="mt-3 flex flex-wrap items-center gap-2" aria-label={tr("Активные фильтры")}>
             {chips.map((c) => (
               <li key={c.key}>
-                <Link href={c.href} className="inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-[var(--border-strong)] bg-background pr-1.5 pl-2 text-[12px] text-muted-foreground transition-colors hover:border-[#3a3f4a] hover:text-foreground" aria-label={`Убрать фильтр: ${c.label} ${c.value}`}>
+                <Link href={c.href} className="inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-[var(--border-strong)] bg-background pr-1.5 pl-2 text-[12px] text-muted-foreground transition-colors hover:border-[#3a3f4a] hover:text-foreground" aria-label={tr("Убрать фильтр: {0} {1}", c.label, c.value)}>
                   {c.label} <span className="font-mono text-foreground">{c.value}</span>
                   <X strokeWidth={1.5} className="size-3.5" aria-hidden />
                 </Link>
@@ -70,7 +72,7 @@ export default async function JournalPage({ searchParams }: PageProps<"/events">
             ))}
             <li>
               <Button asChild variant="ghost" size="sm">
-                <Link href={journalHref({ q: "", range: f.range })}>сбросить всё</Link>
+                <Link href={journalHref({ q: "", range: f.range })}>{tr("сбросить всё")}</Link>
               </Button>
             </li>
           </ul>
@@ -82,10 +84,10 @@ export default async function JournalPage({ searchParams }: PageProps<"/events">
         <StorageUnavailable reason={r.error} />
       ) : (
         <>
-          <section className="frame" aria-label="События по времени">
+          <section className="frame" aria-label={tr("События по времени")}>
             <div className="frame__inner px-4 pt-4 pb-3">
               {r.data.series.length === 0 ? (
-                <Empty className="py-10 text-center">Нет событий {period}{chips.length ? ` по фильтрам: ${chips.map((c) => `${c.label} ${c.value}`).join(", ")}` : ""}.</Empty>
+                <Empty className="py-10 text-center">{tr("Нет событий ")}{period}{chips.length ? tr(" по фильтрам: {0}", chips.map((c) => `${c.label} ${c.value}`).join(", ")) : ""}.</Empty>
               ) : (
                 <TimeHistogram
                   bars={fillBars(r.data.series, r.data.bucketMinutes, win.startMs, win.endMs)}
@@ -99,7 +101,7 @@ export default async function JournalPage({ searchParams }: PageProps<"/events">
           </section>
 
           <Panel
-            label="Лента"
+            label={tr("Лента")}
             actions={
               <>
                 <DownloadButton href={`/api/search?${exportQs.toString()}&format=csv`} filename={`${exportName}.csv`} size="sm" variant="ghost">CSV</DownloadButton>
@@ -110,22 +112,22 @@ export default async function JournalPage({ searchParams }: PageProps<"/events">
           >
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-[var(--border)] px-4 py-3">
               <FilterTabs
-                label="Фильтр ленты"
+                label={tr("Фильтр ленты")}
                 current={tabCurrent}
-                flag={{ key: "important", label: "Только важное", count: tabs.important, icon: TriangleAlert, href: journalHref(f, { sev: SEVERITY.events.high, sevMax: undefined }) }}
-                items={[{ key: "all", label: "Все", count: tabs.all, href: journalHref(f, { sev: undefined, sevMax: undefined }) }]}
+                flag={{ key: "important", label: tr("Только важное"), count: tabs.important, icon: TriangleAlert, href: journalHref(f, { sev: SEVERITY.events.high, sevMax: undefined }) }}
+                items={[{ key: "all", label: tr("Все"), count: tabs.all, href: journalHref(f, { sev: undefined, sevMax: undefined }) }]}
               />
-              <span className="text-[12px] text-[var(--text-tertiary)]">важное — серьёзность от {SEVERITY.events.high} из {SEVERITY_MAX.events}</span>
+              <span className="text-[12px] text-[var(--text-tertiary)]">{tr("важное — серьёзность от ")}{SEVERITY.events.high}{tr(" из ")}{SEVERITY_MAX.events}</span>
               {capped && (
                 <p role="status" className="basis-full text-[13px] text-[var(--status-warn)] sm:ml-auto sm:basis-auto">
-                  Показаны первые {fmtNum(capLimit)} из {fmtNum(r.data.total)} — сузьте интервал или фильтры
+                  {tr("Показаны первые ")}{fmtNum(capLimit)}{tr(" из ")}{fmtNum(r.data.total)}{tr(" — сузьте интервал или фильтры")}
                 </p>
               )}
             </div>
             {!engine.ok && (
               <p role="status" className="flex items-center gap-2 border-b border-[var(--border)] bg-[color-mix(in_oklab,var(--status-warn)_8%,transparent)] px-4 py-2 text-[13px] text-[var(--status-warn)]">
                 <TriangleAlert strokeWidth={1.5} className="size-4 shrink-0" aria-hidden />
-                Движок корреляции недоступен — связь событий с инцидентами не показывается
+                {tr("Движок корреляции недоступен — связь событий с инцидентами не показывается")}
               </p>
             )}
             <EventFeed
@@ -152,8 +154,5 @@ function pagesOf(total: number, size: number): number {
 }
 
 function plural(n: number, one: string, few: string, many: string): string {
-  const m10 = n % 10, m100 = n % 100;
-  if (m10 === 1 && m100 !== 11) return one;
-  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
-  return many;
+  return pluralForms(n, [one, few, many]);
 }

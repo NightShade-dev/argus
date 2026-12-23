@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { useState } from "react";
 import { Download } from "lucide-react";
 import { toast } from "sonner";
@@ -29,9 +30,9 @@ export function DownloadButton({
     setBusy(true);
     try {
       saveBlob(await fetchDownload(href), filename);
-      toast.success("Файл готов", { description: filename });
+      toast.success(tr("Файл готов"), { description: filename });
     } catch (e) {
-      toast.error("Экспорт не выполнен", { description: e instanceof Error ? e.message : String(e) });
+      toast.error(tr("Экспорт не выполнен"), { description: e instanceof Error ? e.message : String(e) });
     } finally {
       setBusy(false);
     }
@@ -39,7 +40,7 @@ export function DownloadButton({
   return (
     <Button type="button" variant={variant} size={size} onClick={run} disabled={busy} aria-busy={busy}>
       {busy ? <span className="ascii-spin" aria-hidden /> : <Download strokeWidth={1.5} />}
-      {busy ? "Готовлю…" : children}
+      {busy ? tr("Готовлю…") : children}
     </Button>
   );
 }

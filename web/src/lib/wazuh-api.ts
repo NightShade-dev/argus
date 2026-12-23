@@ -2,6 +2,7 @@
 // POST /security/user/authenticate?raw=true (живёт ~900 с), повторная
 // аутентификация на 401. Управляющий контур консоли — группы, агенты,
 // правила — работает через эти вызовы; путь тот же, что у policyd.
+import { tr } from "./i18n";
 import http from "http";
 import https from "https";
 
@@ -54,9 +55,9 @@ function rawRequest(
     );
     // Два таймаута: неактивность сокета И общий wall-clock — капающий
     // по байту ответ не должен держать server action вечно.
-    req.setTimeout(15_000, () => req.destroy(new Error("Wazuh API: таймаут запроса")));
+    req.setTimeout(15_000, () => req.destroy(new Error(tr("Wazuh API: таймаут запроса"))));
     const deadline = setTimeout(
-      () => req.destroy(new Error("Wazuh API: превышен общий таймаут (30 с)")),
+      () => req.destroy(new Error(tr("Wazuh API: превышен общий таймаут (30 с)"))),
       30_000,
     );
     req.on("error", (err) => {
@@ -75,7 +76,7 @@ async function fetchToken(): Promise<string> {
     basicAuth: true,
   });
   if (resp.status !== 200) {
-    throw new WazuhApiError(`аутентификация не прошла (${resp.status})`, resp.status);
+    throw new WazuhApiError(tr("аутентификация не прошла ({0})", resp.status), resp.status);
   }
   return resp.body.trim();
 }
@@ -139,7 +140,7 @@ export async function wzRequest<T = unknown>(
     ?.data?.failed_items;
   if (Array.isArray(failed) && failed.length > 0) {
     const msg = failed[0]?.error?.message ?? JSON.stringify(failed[0]).slice(0, 200);
-    throw new WazuhApiError(`${method} ${path}: операция не выполнена — ${msg}`, resp.status);
+    throw new WazuhApiError(tr("{0} {1}: операция не выполнена — {2}", method, path, msg), resp.status);
   }
   return parsed as T;
 }
@@ -163,12 +164,12 @@ export async function fetchAllItems<T>(path: string, fetchPage: (path: string) =
     const page = items(resp);
     const total = Number(resp.data?.total_affected_items);
     if (!Number.isSafeInteger(total) || total < 0 || page.length === 0 && out.length < total) {
-      throw new WazuhApiError("Wazuh API вернул неполную страницу списка", 502);
+      throw new WazuhApiError(tr("Wazuh API вернул неполную страницу списка"), 502);
     }
     out.push(...page);
     if (out.length >= total) return out;
   }
-  throw new WazuhApiError("Список Wazuh превысил допустимый объём", 502);
+  throw new WazuhApiError(tr("Список Wazuh превысил допустимый объём"), 502);
 }
 
 const allItems = <T,>(path: string): Promise<T[]> => fetchAllItems<T>(path, (p) => wzRequest<ItemsResponse<T>>("GET", p));

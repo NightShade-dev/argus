@@ -16,6 +16,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/devitex-soft/argus/engine/internal/i18n"
 	"log/slog"
 	"net"
 	"net/http"
@@ -141,7 +142,7 @@ func (c Config) Validate() []string {
 		}
 		p, ok := c.Profiles[n]
 		if !ok {
-			problems = append(problems, fmt.Sprintf("%s: профиль %q не описан в profiles", field, n))
+			problems = append(problems, fmt.Sprintf(i18n.T("%s: профиль %q не описан в profiles"), field, n))
 			continue
 		}
 		// Выбранный профиль без адреса модели — ошибка на старте, а не на
@@ -196,13 +197,13 @@ func (p Profile) endpointOK() error {
 		return err
 	}
 	if backendName(p) == BackendLaya && p.Endpoint == "" {
-		return errors.New("laya: задайте ARGUS_LAYA_ENDPOINT")
+		return errors.New(i18n.T("laya: задайте ARGUS_LAYA_ENDPOINT"))
 	}
 	if backendName(p) == BackendMock {
 		return nil
 	}
 	if strings.TrimSpace(p.Endpoint) == "" {
-		return errors.New("endpoint пуст — задайте адрес сервера модели (для on-prem-strict — ARGUS_LLM_LOCAL_ENDPOINT) или выберите профиль mock")
+		return errors.New(i18n.T("endpoint пуст — задайте адрес сервера модели (для on-prem-strict — ARGUS_LLM_LOCAL_ENDPOINT) или выберите профиль mock"))
 	}
 	return nil
 }
@@ -221,16 +222,16 @@ func (a *Analyst) Route(inc *incidents.Incident, ruleProfile string) (string, Pr
 	}
 	p, ok := a.cfg.Profiles[name]
 	if !ok {
-		return name, p, fmt.Errorf("профиль %q не описан в argus.analyst.yml", name)
+		return name, p, fmt.Errorf(i18n.T("профиль %q не описан в argus.analyst.yml"), name)
 	}
 	if _, err := backendFor(p); err != nil {
-		return name, p, fmt.Errorf("профиль %q: %w", name, err)
+		return name, p, fmt.Errorf(i18n.T("профиль %q: %w"), name, err)
 	}
 	if err := p.endpointOK(); err != nil {
-		return name, p, fmt.Errorf("профиль %q: %w", name, err)
+		return name, p, fmt.Errorf(i18n.T("профиль %q: %w"), name, err)
 	}
 	if inc.PII == 1 && p.Cloud() {
-		return name, p, errors.New("инцидент содержит ПДн, а профиль допускает egress — разбор запрещён")
+		return name, p, errors.New(i18n.T("инцидент содержит ПДн, а профиль допускает egress — разбор запрещён"))
 	}
 	return name, p, nil
 }
@@ -270,6 +271,9 @@ func (a *Analyst) Analyze(ctx context.Context, inc *incidents.Incident, ruleProf
 		res.ConfidenceKind = "laya_noul"
 	} else {
 		system = systemPrompt
+		if i18n.English() {
+			system += "\nWrite summary_ru, evidence, first_action and missing in English."
+		}
 		data = a.redact(buildData(inc, cloud), redactFields, cloud, inc)
 		prompt = buildHeader(inc) + "<<<EVENT_DATA\n" + data + "EVENT_DATA>>>\n"
 	}
@@ -297,9 +301,9 @@ func (a *Analyst) Analyze(ctx context.Context, inc *incidents.Incident, ruleProf
 	if backendName(p) == BackendLaya {
 		res.Model = v.modelRevision
 		if !p.ShowLayaHints {
-			res.Shown, res.ShownReason = false, "скрыт: Laya работает в теневом режиме"
+			res.Shown, res.ShownReason = false, i18n.T("скрыт: Laya работает в теневом режиме")
 		} else if !v.layaPositive {
-			res.Shown, res.ShownReason = false, "скрыт: нет сигнала для повышения приоритета"
+			res.Shown, res.ShownReason = false, i18n.T("скрыт: нет сигнала для повышения приоритета")
 		}
 	}
 	return res
@@ -310,15 +314,15 @@ func (a *Analyst) Analyze(ctx context.Context, inc *incidents.Incident, ruleProf
 // данных инцидента, — признаки галлюцинации при любой confidence.
 func decideShown(v Verdict, threshold float32, data string) (bool, string) {
 	if v.Confidence < threshold {
-		return false, fmt.Sprintf("скрыт: confidence %.2f ниже порога %.2f", v.Confidence, threshold)
+		return false, fmt.Sprintf(i18n.T("скрыт: confidence %.2f ниже порога %.2f"), v.Confidence, threshold)
 	}
 	if utf8.RuneCountInString(strings.TrimSpace(v.SummaryRU)) < 20 {
-		return false, "скрыт: summary_ru короче 20 символов"
+		return false, i18n.T("скрыт: summary_ru короче 20 символов")
 	}
 	if !grounded(v.Evidence, data) {
-		return false, "скрыт: ни один пункт evidence не ссылается на данные инцидента"
+		return false, i18n.T("скрыт: ни один пункт evidence не ссылается на данные инцидента")
 	}
-	return true, fmt.Sprintf("показан: confidence %.2f ≥ %.2f, evidence подтверждён данными", v.Confidence, threshold)
+	return true, fmt.Sprintf(i18n.T("показан: confidence %.2f ≥ %.2f, evidence подтверждён данными"), v.Confidence, threshold)
 }
 
 // grounded — хотя бы один пункт evidence содержит токен (≥ 4 символов) из данных инцидента.
@@ -348,7 +352,7 @@ func (a *Analyst) egressGuard(p Profile) error {
 		return err
 	}
 	if u.Scheme != "https" && !(u.Scheme == "http" && p.AllowPlainHTTP) {
-		return fmt.Errorf("egress deny: endpoint %s — нужен https, либо allow_plain_http: true", p.Endpoint)
+		return fmt.Errorf(i18n.T("egress deny: endpoint %s — нужен https, либо allow_plain_http: true"), p.Endpoint)
 	}
 	host := u.Hostname()
 	if hostAllowed(host, p.Allow) {
@@ -356,11 +360,11 @@ func (a *Analyst) egressGuard(p Profile) error {
 	}
 	ips, err := net.LookupIP(host)
 	if err != nil {
-		return fmt.Errorf("egress deny: не удалось разрешить %s: %w", host, err)
+		return fmt.Errorf(i18n.T("egress deny: не удалось разрешить %s: %w"), host, err)
 	}
 	for _, ip := range ips {
 		if !internalIP(ip) {
-			return fmt.Errorf("egress deny: %s → %s публичный адрес, запрос не отправлен", host, ip)
+			return fmt.Errorf(i18n.T("egress deny: %s → %s публичный адрес, запрос не отправлен"), host, ip)
 		}
 	}
 	return nil
@@ -409,7 +413,7 @@ func (a *Analyst) client(name string, p Profile) (*http.Client, error) {
 			var last error
 			for _, ia := range addrs {
 				if !internalIP(ia.IP) && !hostAllowed(host, allow) {
-					last = fmt.Errorf("egress deny: %s → %s публичный адрес, соединение не установлено", host, ia.IP)
+					last = fmt.Errorf(i18n.T("egress deny: %s → %s публичный адрес, соединение не установлено"), host, ia.IP)
 					continue
 				}
 				c, err := dialer.DialContext(ctx, network, net.JoinHostPort(ia.IP.String(), port))
@@ -419,7 +423,7 @@ func (a *Analyst) client(name string, p Profile) (*http.Client, error) {
 				last = err
 			}
 			if last == nil {
-				last = fmt.Errorf("egress deny: %s не разрешается ни в один адрес", host)
+				last = fmt.Errorf(i18n.T("egress deny: %s не разрешается ни в один адрес"), host)
 			}
 			return nil, last
 		}
@@ -431,7 +435,7 @@ func (a *Analyst) client(name string, p Profile) (*http.Client, error) {
 	// Спан вызова модели: метод, хост, код — без пути, query и заголовков (ключ API).
 	c := &http.Client{Timeout: clientTimeout, Transport: telemetry.Transport(tr, false),
 		CheckRedirect: func(req *http.Request, _ []*http.Request) error {
-			return fmt.Errorf("llm: редирект на %s запрещён", req.URL.Redacted())
+			return fmt.Errorf(i18n.T("llm: редирект на %s запрещён"), req.URL.Redacted())
 		}}
 	a.clients[name] = c
 	return c, nil
@@ -631,13 +635,13 @@ const systemPrompt = `Ты аналитик SOC второй линии. Теб�
 func validate(v Verdict) error {
 	switch {
 	case strings.TrimSpace(v.SummaryRU) == "":
-		return errors.New("схема: пустой summary_ru")
+		return errors.New(i18n.T("схема: пустой summary_ru"))
 	case len(v.Evidence) == 0:
-		return errors.New("схема: пустой evidence[]")
+		return errors.New(i18n.T("схема: пустой evidence[]"))
 	case strings.TrimSpace(v.FirstAction) == "":
-		return errors.New("схема: пустой first_action")
+		return errors.New(i18n.T("схема: пустой first_action"))
 	case v.Confidence < 0 || v.Confidence > 1:
-		return errors.New("схема: confidence вне 0..1")
+		return errors.New(i18n.T("схема: confidence вне 0..1"))
 	}
 	return nil
 }

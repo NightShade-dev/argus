@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import Link from "@/components/console/link";
@@ -45,7 +46,7 @@ const ID_RE = /^INC-\d{1,9}$/;
 
 export async function generateMetadata({ params }: PageProps<"/incidents/[id]">): Promise<Metadata> {
   const { id } = await params;
-  return { title: `${ID_RE.test(id) ? id : "Инцидент"} · Инциденты` };
+  return { title: tr("{0} · Инциденты", ID_RE.test(id) ? id : tr("Инцидент")) };
 }
 
 export default async function IncidentPage({ params }: PageProps<"/incidents/[id]">) {
@@ -91,7 +92,7 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
   const comments = cr.ok ? (blind ? blindComments(cr.data) : cr.data) : [];
   const changes = hr.ok ? hr.data : [];
   const firstResponse = fr.ok ? fr.data : null;
-  const missing = [!vr.ok && "анализ модели", !ur.ok && "список сотрудников", !rr.ok && "журнал реагирования", !cr.ok && "записи команды", !hr.ok && "история изменений", !fr.ok && "время первой реакции", !mr.ok && "пометку IP"].filter(Boolean);
+  const missing = [!vr.ok && tr("анализ модели"), !ur.ok && tr("список сотрудников"), !rr.ok && tr("журнал реагирования"), !cr.ok && tr("записи команды"), !hr.ok && tr("история изменений"), !fr.ok && tr("время первой реакции"), !mr.ok && tr("пометку IP")].filter(Boolean);
 
   const techniques = incidentTechniques(inc.tags);
   const tags = plainTags(inc.tags);
@@ -136,20 +137,20 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
   return (
     <IncidentActionBoundary id={inc.incident_id} revision={`${inc.updated_at}|${comments.length}|${changes.length}`}>
       <PageHeader
-        back={{ href: "/incidents", label: "Инциденты" }}
+        back={{ href: "/incidents", label: tr("Инциденты") }}
         title={inc.rule_title || inc.rule_id}
         status={
           <div className="flex flex-wrap items-center gap-2">
             <LevelBadge level={inc.level} status={inc.status} className="px-2 py-0.5 text-xs" />
             <StatusBadge status={inc.status} className="px-2 py-0.5 text-xs" />
             {blind && (
-              <span className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5 text-xs text-muted-foreground" title="Разбор вслепую: анализ модели и старые комментарии агента скрыты до завершения, чтобы ответ аналитика был независимым">
-                <EyeOff className="size-3.5" strokeWidth={1.5} aria-hidden />вслепую
+              <span className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5 text-xs text-muted-foreground" title={tr("Разбор вслепую: анализ модели и старые комментарии агента скрыты до завершения, чтобы ответ аналитика был независимым")}>
+                <EyeOff className="size-3.5" strokeWidth={1.5} aria-hidden />{tr("вслепую")}
               </span>
             )}
           </div>
         }
-        subtitle={<span className="font-mono text-[13px] text-muted-foreground"><Copyable value={inc.incident_id} label="Номер инцидента" /> · <Copyable value={inc.rule_id} label="Правило" /></span>}
+        subtitle={<span className="font-mono text-[13px] text-muted-foreground"><Copyable value={inc.incident_id} label={tr("Номер инцидента")} /> · <Copyable value={inc.rule_id} label={tr("Правило")} /></span>}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {action === "take" && <TakeForm incidentId={inc.incident_id} />}
@@ -161,27 +162,27 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
               blind={blind}
               exceptions={options}
             />}
-            {hasAnalysis && <Button variant="outline" asChild><a href="#analysis">Анализ модели <ArrowDown data-icon="inline-end" aria-hidden /></a></Button>}
+            {hasAnalysis && <Button variant="outline" asChild><a href="#analysis">{tr("Анализ модели ")}<ArrowDown data-icon="inline-end" aria-hidden /></a></Button>}
             <IncidentMoreMenu id={inc.incident_id} />
           </div>
         }
       />
 
-      <section aria-label="Кто, где, когда" className="win p-4">
+      <section aria-label={tr("Кто, где, когда")} className="win p-4">
         <dl className="grid gap-x-8 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Fact label="Кто">
-            {actor ? <Copyable wrap value={actor} href={searchHref.actor(actor)} label="Субъект" /> : <span className="text-muted-foreground">не определён</span>}
+          <Fact label={tr("Кто")}>
+            {actor ? <Copyable wrap value={actor} href={searchHref.actor(actor)} label={tr("Субъект")} /> : <span className="text-muted-foreground">{tr("не определён")}</span>}
             {actorMark && <div className="mt-1"><IpMarker mark={actorMark} full /></div>}
             {(profileAddress || clientEvents) && (
               <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[13px] text-[var(--ring)]">
-                {profileAddress && <Link prefetch={false} href={`/network?ip=${encodeURIComponent(profileAddress)}`} className="hover:underline">Карточка IP</Link>}
-                {clientEvents && <Link prefetch={false} href={`/events?${clientEvents}`} className="hover:underline">События с IP</Link>}
+                {profileAddress && <Link prefetch={false} href={`/network?ip=${encodeURIComponent(profileAddress)}`} className="hover:underline">{tr("Карточка IP")}</Link>}
+                {clientEvents && <Link prefetch={false} href={`/events?${clientEvents}`} className="hover:underline">{tr("События с IP")}</Link>}
               </div>
             )}
           </Fact>
-          <Fact label="Где">{inc.node ? <Copyable wrap value={inc.node} href={searchHref.node(inc.node)} label="Узел" /> : <span className="text-muted-foreground">не определено</span>}</Fact>
-          <Fact label="Когда"><span title={formatTs(inc.first_ts)}>{formatWhen(inc.first_ts, now)} UTC</span> <span className="text-muted-foreground">· <Ago ts={inc.first_ts} now={now} /></span></Fact>
-          <Fact label="Источник">{inc.sources.length ? inc.sources.join(", ") : <span className="text-muted-foreground">—</span>}</Fact>
+          <Fact label={tr("Где")}>{inc.node ? <Copyable wrap value={inc.node} href={searchHref.node(inc.node)} label={tr("Узел")} /> : <span className="text-muted-foreground">{tr("не определено")}</span>}</Fact>
+          <Fact label={tr("Когда")}><span title={formatTs(inc.first_ts)}>{formatWhen(inc.first_ts, now)} UTC</span> <span className="text-muted-foreground">· <Ago ts={inc.first_ts} now={now} /></span></Fact>
+          <Fact label={tr("Источник")}>{inc.sources.length ? inc.sources.join(", ") : <span className="text-muted-foreground">—</span>}</Fact>
         </dl>
         {/* Выборка журнала — своим блоком: карточка не ждёт её. */}
         <Suspense fallback={<RequestSourcesSkeleton />}>
@@ -192,56 +193,56 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
             <span className="inline-flex items-center gap-2" style={{ color: reaction.tone === "muted" ? undefined : TONE_COLOR[reaction.tone] }}>
               <Led color={reaction.tone === "muted" ? "var(--text-tertiary)" : TONE_COLOR[reaction.tone]} />{reaction.text}
             </span>
-          ) : <span className="text-muted-foreground">Срок реакции: нет данных</span>}
-          <span className="text-muted-foreground">{inc.owner ? <>Ответственный: <span className="text-foreground">{inc.owner}</span></> : "Без ответственного"}</span>
+          ) : <span className="text-muted-foreground">{tr("Срок реакции: нет данных")}</span>}
+          <span className="text-muted-foreground">{inc.owner ? <>{tr("Ответственный: ")}<span className="text-foreground">{inc.owner}</span></> : tr("Без ответственного")}</span>
         </div>
       </section>
 
       {missing.length > 0 && <Alert>
-        <AlertTitle>Часть данных временно недоступна</AlertTitle>
-        <AlertDescription>Не удалось загрузить: {missing.join(", ")}. Карточка и действия доступны. Обновите данные, чтобы повторить загрузку.</AlertDescription>
+        <AlertTitle>{tr("Часть данных временно недоступна")}</AlertTitle>
+        <AlertDescription>{tr("Не удалось загрузить: ")}{missing.join(", ")}{tr(". Карточка и действия доступны. Обновите данные, чтобы повторить загрузку.")}</AlertDescription>
       </Alert>}
       <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-6">
           {(inc.status === "closed" || inc.status === "false_positive") && (
-            <Panel label="Завершение" meta={closure?.kind === "auto_close" ? "автоматически" : "аналитик"}>
-              {!hr.ok ? <p role="status" className="text-sm text-muted-foreground">История завершения временно недоступна.</p> : <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[9rem_1fr]">
-                <dt className="text-muted-foreground">Кем</dt><dd>{closure ? closure.kind === "auto_close" ? "ARGUS (автоматически)" : closure.actor : "не записано в истории"}</dd>
-                <dt className="text-muted-foreground">Когда</dt><dd>{closure ? <span title={formatTs(closure.changed_at)}>{formatWhen(closure.changed_at, now)} UTC</span> : "не записано в истории"}</dd>
-                {closure && closureLabelText(closure) && <><dt className="text-muted-foreground">Ответ</dt><dd>{closureLabelText(closure)}</dd></>}
-                <dt className="text-muted-foreground">Причина</dt><dd className="whitespace-pre-wrap">{closure?.reason || "не записана"}</dd>
+            <Panel label={tr("Завершение")} meta={closure?.kind === "auto_close" ? tr("автоматически") : tr("аналитик")}>
+              {!hr.ok ? <p role="status" className="text-sm text-muted-foreground">{tr("История завершения временно недоступна.")}</p> : <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[9rem_1fr]">
+                <dt className="text-muted-foreground">{tr("Кем")}</dt><dd>{closure ? closure.kind === "auto_close" ? tr("ARGUS (автоматически)") : closure.actor : tr("не записано в истории")}</dd>
+                <dt className="text-muted-foreground">{tr("Когда")}</dt><dd>{closure ? <span title={formatTs(closure.changed_at)}>{formatWhen(closure.changed_at, now)} UTC</span> : tr("не записано в истории")}</dd>
+                {closure && closureLabelText(closure) && <><dt className="text-muted-foreground">{tr("Ответ")}</dt><dd>{closureLabelText(closure)}</dd></>}
+                <dt className="text-muted-foreground">{tr("Причина")}</dt><dd className="whitespace-pre-wrap">{closure?.reason || tr("не записана")}</dd>
               </dl>}
             </Panel>
           )}
-          <Panel label="Цепочка событий" meta={`${fmtNum(inc.event_count)} ${plural(inc.event_count, ["событие", "события", "событий"])} · ${span}`}>
+          <Panel label={tr("Цепочка событий")} meta={`${fmtNum(inc.event_count)} ${plural(inc.event_count, [tr("событие"), tr("события"), tr("событий")])} · ${span}`}>
             {inc.chain.length > 0 ? <ChainTable chain={inc.chain} date={formatTs(inc.first_ts, "date")} /> : (
-              <Empty icon={ListTree} title={`${inc.event_count > 0 ? `Событий: ${fmtNum(inc.event_count)}. ` : ""}Строки цепочки движок не сохранил`}
-                hint="Сами события есть в журнале — откройте его за время инцидента."
-                action={<Link href={journalHref} className="text-[13px] text-[var(--ring)] hover:underline">Открыть в журнале за {formatTs(inc.first_ts, "time")}</Link>} />
+              <Empty icon={ListTree} title={tr("{0}Строки цепочки движок не сохранил", inc.event_count > 0 ? tr("Событий: {0}. ", fmtNum(inc.event_count)) : "")}
+                hint={tr("Сами события есть в журнале — откройте его за время инцидента.")}
+                action={<Link href={journalHref} className="text-[13px] text-[var(--ring)] hover:underline">{tr("Открыть в журнале за ")}{formatTs(inc.first_ts, "time")}</Link>} />
             )}
             <dl className="mt-4 grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13px] [overflow-wrap:anywhere] sm:gap-x-6">
-              <dt className="text-[var(--text-tertiary)]">Правило</dt>
-              <dd><Copyable wrap value={inc.rule_id} label="Правило" />{tags.length > 0 && <span className="text-muted-foreground"> · {tags.join(", ")}</span>}</dd>
+              <dt className="text-[var(--text-tertiary)]">{tr("Правило")}</dt>
+              <dd><Copyable wrap value={inc.rule_id} label={tr("Правило")} />{tags.length > 0 && <span className="text-muted-foreground"> · {tags.join(", ")}</span>}</dd>
               <dt className="text-[var(--text-tertiary)]">ATT&amp;CK</dt>
               <dd>{techniques.length ? techniques.map((m) => (
                 <a key={m} href={attackHref(m)} target="_blank" rel="noreferrer" className="mr-2 font-mono text-[12px] text-[var(--ring)] hover:underline">{m}</a>
-              )) : <span className="text-muted-foreground">не указано в правиле</span>}</dd>
-              <dt className="text-[var(--text-tertiary)]">Персональные данные</dt>
-              <dd>{inc.pii === 1 ? <span className="text-[var(--status-warn)]">есть — разбор только локальной моделью</span> : "нет"}</dd>
+              )) : <span className="text-muted-foreground">{tr("не указано в правиле")}</span>}</dd>
+              <dt className="text-[var(--text-tertiary)]">{tr("Персональные данные")}</dt>
+              <dd>{inc.pii === 1 ? <span className="text-[var(--status-warn)]">{tr("есть — разбор только локальной моделью")}</span> : tr("нет")}</dd>
             </dl>
-            {inc.chain.length > 0 && <p className="mt-3 text-[13px]"><Link href={journalHref} className="text-[var(--ring)] hover:underline">Все события в журнале за время инцидента →</Link></p>}
+            {inc.chain.length > 0 && <p className="mt-3 text-[13px]"><Link href={journalHref} className="text-[var(--ring)] hover:underline">{tr("Все события в журнале за время инцидента →")}</Link></p>}
           </Panel>
 
-          <Panel label="Работа по инциденту" id="work" meta={inc.owner ? `ответственный: ${inc.owner}` : "без ответственного"}>
+          <Panel label={tr("Работа по инциденту")} id="work" meta={inc.owner ? tr("ответственный: {0}", inc.owner) : tr("без ответственного")}>
             {changes.length > 0 && (
-              <FeedList label="История изменений" className="mb-5 p-1">
-                <FeedDay heading={changes.length === 200 ? "История · последние 200" : "История"}>
+              <FeedList label={tr("История изменений")} className="mb-5 p-1">
+                <FeedDay heading={changes.length === 200 ? tr("История · последние 200") : tr("История")}>
                   {changes.map((c) => {
                     const label = closureLabelText(c);
                     return (
                       <FeedRow key={c.event_id} icon={CheckCheck}
                         title={<><span className="font-semibold">{c.kind === "auto_close" || c.actor === "argus" ? "ARGUS" : c.actor}</span> <span className="font-normal text-[var(--fg-2)]">{changeVerb(c.kind, c.status)}{c.kind === "assign" && c.owner ? ` ${c.owner}` : ""}</span></>}
-                        meta={[INCIDENT_STATUSES[c.status] ?? c.status, label, c.reason && `«${c.reason}»`]}
+                        meta={[INCIDENT_STATUSES[c.status] ?? c.status, label, c.reason && tr("«{0}»", c.reason)]}
                         time={<Ago ts={c.changed_at} now={now} />} />
                     );
                   })}
@@ -256,47 +257,47 @@ export default async function IncidentPage({ params }: PageProps<"/incidents/[id
               isAdmin={session.role === "admin"}
               users={users.map((u) => ({ name: u.name, role: u.role }))}
               takeInHeader={action === "take"}
-            /> : <p className="text-sm text-muted-foreground">Менять статус и ответственного может аналитик.</p>}
+            /> : <p className="text-sm text-muted-foreground">{tr("Менять статус и ответственного может аналитик.")}</p>}
           </Panel>
 
           {canEdit && (blockable.length > 0 || activeBlocks.length > 0) && (
-            <Panel label="Блокировка адреса" meta={respondMode}>
+            <Panel label={tr("Блокировка адреса")} meta={respondMode}>
               <div className="space-y-2">
                 {blockable.filter((ip) => !activeIps.has(ip)).map((ip) => <BlockIpButton key={ip} incidentId={inc.incident_id} ip={ip} />)}
                 {activeBlocks.length > 0 && (
                   <div className="mt-3 border-t border-border pt-3">
-                    <div className="c-label mb-2">Активные блокировки</div>
+                    <div className="c-label mb-2">{tr("Активные блокировки")}</div>
                     <ul className="space-y-1.5">
                       {activeBlocks.map((b) => (
                         <li key={`${b.ip}|${b.incident}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
                           <Led color="var(--status-err)" />
                           <span className="min-w-0 break-all font-mono text-[12px]"><Copyable value={b.ip} href={searchHref.srcip(b.ip)} label="IP" /></span>
-                          <span className="text-muted-foreground">{!b.until || b.until.startsWith("0001-") ? "бессрочно" : `до ${formatWhen(b.until, now)} UTC`}{b.manual ? " · вручную" : ""}{b.executors?.length ? ` · ${b.executors.join(", ")}` : ""}</span>
+                          <span className="text-muted-foreground">{!b.until || b.until.startsWith("0001-") ? tr("бессрочно") : tr("до {0} UTC", formatWhen(b.until, now))}{b.manual ? tr(" · вручную") : ""}{b.executors?.length ? ` · ${b.executors.join(", ")}` : ""}</span>
                           <UnblockIpButton ip={b.ip} incidentId={inc.incident_id} action={unblockIpAction} />
                         </li>
                       ))}
                     </ul>
                   </div>
                 )}
-                {respond?.error && <p className="text-[13px] text-[var(--status-warn)]">Движок реагирования недоступен — блокировка сейчас не сработает.</p>}
+                {respond?.error && <p className="text-[13px] text-[var(--status-warn)]">{tr("Движок реагирования недоступен — блокировка сейчас не сработает.")}</p>}
               </div>
             </Panel>
           )}
 
           {responses.length > 0 && (
-            <Panel label="Реагирование" meta={`${fmtNum(responses.length)} ${plural(responses.length, ["запись", "записи", "записей"])}`}>
+            <Panel label={tr("Реагирование")} meta={`${fmtNum(responses.length)} ${plural(responses.length, [tr("запись"), tr("записи"), tr("записей")])}`}>
               <ResponseLog rows={responses} compact />
             </Panel>
           )}
 
           {(inc.enrichment?.length ?? 0) > 0 && (
-            <Panel label="Контекст из внешних систем" meta={`${fmtNum(inc.enrichment.length)} ${plural(inc.enrichment.length, ["строка", "строки", "строк"])}`}>
+            <Panel label={tr("Контекст из внешних систем")} meta={`${fmtNum(inc.enrichment.length)} ${plural(inc.enrichment.length, [tr("строка"), tr("строки"), tr("строк")])}`}>
               <IncidentContext lines={inc.enrichment} />
             </Panel>
           )}
 
           {similar.length > 0 && (
-            <Panel label="Похожие закрытые инциденты" meta="за 90 дней">
+            <Panel label={tr("Похожие закрытые инциденты")} meta={tr("за 90 дней")}>
               <FeedList className="p-1">
                 <ul className="divide-y divide-border/70">
                   {similar.map((s) => (

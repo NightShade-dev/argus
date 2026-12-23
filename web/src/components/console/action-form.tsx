@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { actionErrorText } from "@/lib/shared/action-error";
@@ -41,7 +42,7 @@ async function runAction<R extends ActionResult>(
     }
     // Выполнено с оговоркой движка (FormState.warning) — не тихий успех.
     const warning = r && typeof r === "object" && "warning" in r && typeof r.warning === "string" ? r.warning : "";
-    if (warning) toast.warning(successText ?? "Выполнено с оговоркой", { description: warning, duration: Infinity });
+    if (warning) toast.warning(successText ?? tr("Выполнено с оговоркой"), { description: warning, duration: Infinity });
     else if (successText) toast.success(successText);
     onDone?.(r);
   } catch (e) {
@@ -96,7 +97,7 @@ export function ConfirmActionForm<R extends ActionResult = ActionResult>({
   action,
   title,
   description,
-  confirmLabel = "Да, выполнить",
+  confirmLabel = tr("Да, выполнить"),
   successText,
   className,
   children,
@@ -154,10 +155,10 @@ export function ConfirmActionForm<R extends ActionResult = ActionResult>({
             </p>
           )}
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={pending}>Отмена</AlertDialogCancel>
+            <AlertDialogCancel disabled={pending}>{tr("Отмена")}</AlertDialogCancel>
             <AlertDialogAction disabled={pending} aria-busy={pending} onClick={(e) => { e.preventDefault(); confirm(); }}>
               {pending ? <span className="ascii-spin" aria-hidden /> : null}
-              {pending ? "Выполняю…" : confirmLabel}
+              {pending ? tr("Выполняю…") : confirmLabel}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { apiGuard } from "@/lib/auth";
 import { incidentComments, incidentGet, incidentStateHistory, verdictGet } from "@/lib/argus-queries-export";
 import { incidentMarkdown } from "@/lib/shared/incident-wiki";
@@ -7,12 +8,12 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   const guard = await apiGuard(req);
   if (guard.response) return guard.response;
   const { id } = await ctx.params;
-  if (!/^INC-\d{1,9}$/.test(id)) return Response.json({ error: "некорректный id" }, { status: 400 });
+  if (!/^INC-\d{1,9}$/.test(id)) return Response.json({ error: tr("некорректный id") }, { status: 400 });
   try {
     const [incident, verdict, history, comments] = await Promise.all([
       incidentGet(id), verdictGet(id), incidentStateHistory(id, 10_000), incidentComments(id, 10_000),
     ]);
-    if (!incident) return Response.json({ error: "не найден" }, { status: 404 });
+    if (!incident) return Response.json({ error: tr("не найден") }, { status: 404 });
     const blind = hideVerdicts(incident);
     return new Response(incidentMarkdown(incident, blind ? null : verdict, history, blind ? blindComments(comments) : comments, { blind }), {
       headers: {
@@ -23,6 +24,6 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     });
   } catch (err) {
     console.error("api/incidents/[id]/markdown:", err instanceof Error ? err.message : err);
-    return Response.json({ error: "досье временно недоступно" }, { status: 503 });
+    return Response.json({ error: tr("досье временно недоступно") }, { status: 503 });
   }
 }

@@ -1,6 +1,7 @@
 // Лента активности субъекта на общих FeedList/FeedDay/FeedRow: дни, строки
 // «что · откуда · ×N», команды третьей строкой моно; отказы и инциденты
 // подсвечены. Фильтры — общим FilterTabs (ссылки, без JS).
+import { tr } from "@/lib/i18n";
 import { Activity, AppWindow, LogIn, PencilLine, ShieldAlert, Siren, SquareTerminal, type LucideIcon } from "lucide-react";
 import { FeedDay, FeedList, FeedRow } from "@/components/console/feed";
 import { FilterTabs, type FilterTab } from "@/components/console/filter-tabs";
@@ -49,15 +50,15 @@ function Row({ it, now }: { it: FeedItem; now: number }) {
         flagged={!isFinalStatus(inc.status)}
         tone={incidentStateTone(inc.level, inc.status)}
         href={it.href ?? undefined}
-        linkTitle={`Открыть инцидент · правило ${inc.rule_id}`}
+        linkTitle={tr("Открыть инцидент · правило {0}", inc.rule_id)}
       />
     );
   }
   const icon = it.flagged && it.kind === "login" ? ShieldAlert : ICON[it.kind];
   const details = it.details.slice(0, 3).join(" · ") + (it.details.length > 3 ? " …" : "");
   const meta: React.ReactNode[] = [
-    it.from ? <From key="from" text={it.from} /> : <span key="from" title="Источник не передал IP">адрес неизвестен</span>,
-    it.actor ? <span key="actor">как <span className="font-mono">{it.actor}</span></span> : null,
+    it.from ? <From key="from" text={it.from} /> : <span key="from" title={tr("Источник не передал IP")}>{tr("адрес неизвестен")}</span>,
+    it.actor ? <span key="actor">{tr("как ")}<span className="font-mono">{it.actor}</span></span> : null,
     !it.badge && it.count > 1 ? <span key="n" className="font-mono">×{fmtNum(it.count)}</span> : null,
   ];
   if (details) {
@@ -75,8 +76,8 @@ function Row({ it, now }: { it: FeedItem; now: number }) {
       flagged={it.flagged}
       href={it.href ?? undefined}
       linkTitle={it.href
-        ? `Открыть события в журнале${it.action ? ` · ${it.action}` : ""}`
-        : "Ссылку в журнал построить нельзя: длинное значение или вне интервала владения алиасом"}
+        ? tr("Открыть события в журнале{0}", it.action ? ` · ${it.action}` : "")
+        : tr("Ссылку в журнал построить нельзя: длинное значение или вне интервала владения алиасом")}
     />
   );
 }
@@ -87,10 +88,10 @@ export function ActorFeed({ items, filter, now, hrefFor }: { items: FeedItem[]; 
   const days = groupFeedByDay(shown.slice(0, FEED_MAX), (i) => i.at, new Date(now));
   const tab = (f: FeedFilter): FilterTab => ({ key: f, label: FEED_FILTER_LABELS[f], href: hrefFor(f), count: f === "all" ? undefined : counts[f] });
   return (
-    <Panel label="Активность" meta="входы, команды, приложения и изменения · время UTC" bodyClassName="p-0">
+    <Panel label={tr("Активность")} meta={tr("входы, команды, приложения и изменения · время UTC")} bodyClassName="p-0">
       <div id="activity" className="scroll-mt-20 border-b border-border px-4 py-3">
         <FilterTabs
-          label="Фильтр ленты"
+          label={tr("Фильтр ленты")}
           current={filter}
           flag={tab("flagged")}
           items={FEED_FILTERS.filter((f) => f !== "flagged").map(tab)}
@@ -98,17 +99,17 @@ export function ActorFeed({ items, filter, now, hrefFor }: { items: FeedItem[]; 
       </div>
       {shown.length === 0 ? (
         <Empty className="px-4 py-8 text-center">
-          {filter === "flagged" ? "Отказов и инцидентов в периоде нет." : "Действий этого вида в периоде нет."}
+          {filter === "flagged" ? tr("Отказов и инцидентов в периоде нет.") : tr("Действий этого вида в периоде нет.")}
         </Empty>
       ) : (
-        <FeedList label="Лента активности" className="rounded-none border-0 p-1.5">
+        <FeedList label={tr("Лента активности")} className="rounded-none border-0 p-1.5">
           {days.map((d) => (
             <FeedDay key={d.key} heading={d.heading} sticky>
               {d.items.map((it) => <Row key={it.key} it={it} now={now} />)}
             </FeedDay>
           ))}
           {shown.length > FEED_MAX && (
-            <p className="px-3 py-3 text-xs text-muted-foreground">Показаны последние {fmtNum(FEED_MAX)} из {fmtNum(shown.length)} — остальное в сеансах ниже и в журнале.</p>
+            <p className="px-3 py-3 text-xs text-muted-foreground">{tr("Показаны последние ")}{fmtNum(FEED_MAX)}{tr(" из ")}{fmtNum(shown.length)}{tr(" — остальное в сеансах ниже и в журнале.")}</p>
           )}
         </FeedList>
       )}

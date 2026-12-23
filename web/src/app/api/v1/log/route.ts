@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { apiGuard } from "@/lib/auth";
 import { chQuery } from "@/lib/argus-queries-export";
 import { SEARCH_SETTINGS } from "@/lib/search";
@@ -30,6 +31,6 @@ export async function GET(req: Request): Promise<Response> {
     return Response.json({ items, count: items.length }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     console.error("api/v1/log:", err instanceof Error ? err.message : err);
-    return Response.json({ error: "хранилище недоступно или запрос отклонён" }, { status: 503 });
+    return Response.json({ error: tr("хранилище недоступно или запрос отклонён") }, { status: 503 });
   }
 }

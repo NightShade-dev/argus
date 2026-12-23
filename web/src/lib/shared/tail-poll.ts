@@ -1,6 +1,7 @@
 // Live-tail журнала: один такт опроса GET /api/events/tail как чистая функция
 // над fetch, курсором и состоянием ленты. Компонент EventFeed только применяет
 // результат к своим ref/state — логика догона, 429 и ошибок проверяется без DOM.
+import { tr } from "../i18n";
 import { journalParams, mergeTail, type IncidentRef, type JournalEvent, type JournalFilters, type TailState } from "./journal";
 import { formatTs } from "./time";
 
@@ -85,7 +86,7 @@ export async function pollTail(input: TailInput): Promise<TailResult> {
       if (res.status !== 429 && !res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
     } catch (e) {
       if (round === 0) throw e;
-      return { cursor, state, added, trimmed, pending, throttled: 0, incidents, error: e instanceof Error ? e.message : "ошибка" };
+      return { cursor, state, added, trimmed, pending, throttled: 0, incidents, error: e instanceof Error ? e.message : tr("ошибка") };
     }
     if (res.status === 429) {
       return { cursor, state, added, trimmed, pending, throttled: throttleSeconds(res.headers.get("Retry-After")), incidents, error: null };
@@ -120,14 +121,14 @@ export function nextStatus(prev: TailStatus | null, r: Pick<TailResult, "added" 
  * слежения. Без счётчика — следующий за prev.
  */
 export function errorStatus(prev: TailStatus | null, e: unknown, at = new Date().toISOString(), failures = (prev?.failures ?? 0) + 1): TailStatus {
-  return { at, added: prev?.added ?? 0, trimmed: prev?.trimmed ?? 0, pending: prev?.pending ?? 0, throttled: 0, error: e instanceof Error ? e.message : "ошибка", failures };
+  return { at, added: prev?.added ?? 0, trimmed: prev?.trimmed ?? 0, pending: prev?.pending ?? 0, throttled: 0, error: e instanceof Error ? e.message : tr("ошибка"), failures };
 }
 
 /** Подпись состояния ленты рядом с кнопкой live-tail. */
 export function tailStatusText(status: TailStatus | null, live: boolean, liveAllowed: boolean): string {
-  if (!liveAllowed) return "слежение недоступно для прошлого интервала";
-  if (!status) return live ? "ждём новые события…" : "новые события не подгружаются";
-  if (status.error) return `ошибка обновления: ${status.error} — повторим через ${retryDelayMs(status.failures ?? 1) / 1000} с, события не пропадут`;
-  if (status.throttled) return `пауза ${status.throttled} с, догоняем — события не пропадут`;
-  return `обновлено ${formatTs(status.at, "time")} UTC · пришло с начала слежения ${status.added}${status.pending ? ` · догоняем, в очереди ещё ${status.pending}` : ""}`;
+  if (!liveAllowed) return tr("слежение недоступно для прошлого интервала");
+  if (!status) return live ? tr("ждём новые события…") : tr("новые события не подгружаются");
+  if (status.error) return tr("ошибка обновления: {0} — повторим через {1} с, события не пропадут", status.error, retryDelayMs(status.failures ?? 1) / 1000);
+  if (status.throttled) return tr("пауза {0} с, догоняем — события не пропадут", status.throttled);
+  return tr("обновлено {0} UTC · пришло с начала слежения {1}{2}", formatTs(status.at, "time"), status.added, status.pending ? tr(" · догоняем, в очереди ещё {0}", status.pending) : "");
 }

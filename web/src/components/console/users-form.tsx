@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { useActionState, useEffect, useState } from "react";
 import { KeyRound, Mail, Trash2, UserPlus } from "lucide-react";
 import { toast } from "sonner";
@@ -17,7 +18,7 @@ const initial: CreateUserState = { error: null };
 function OneTimePassword({ name, password }: { name: string; password: string }) {
   return (
     <div className="border border-[var(--status-warn)]/40 bg-[var(--surface-deep)] p-3 font-mono text-xs">
-      <div className="c-label mb-1">Пароль показывается один раз</div>
+      <div className="c-label mb-1">{tr("Пароль показывается один раз")}</div>
       <div>User: {name}</div>
       <div>Password: <span className="text-foreground select-all">{password}</span></div>
     </div>
@@ -33,30 +34,30 @@ export function CreateUserForm() {
   const touched = touchedFor === state;
   useEffect(() => {
     if (state.error) toast.error(state.error);
-    else if (state.ok) toast.success(`Пользователь ${state.name} создан`);
+    else if (state.ok) toast.success(tr("Пользователь {0} создан", state.name));
   }, [state]);
   return (
     <form action={action} className="space-y-4" aria-busy={pending || undefined}>
       <input type="hidden" name="role" value={role} />
       <div className="flex flex-wrap items-end gap-3">
         <div className="space-y-2">
-          <Label htmlFor="new-user" className="c-label">Имя</Label>
+          <Label htmlFor="new-user" className="c-label">{tr("Имя")}</Label>
           <Input id="new-user" name="name" placeholder="i.petrov" className="h-10 w-48 px-3" required onChange={() => setTouchedFor(state)} />
         </div>
         <div className="space-y-2">
-          <Label htmlFor="new-user-role" className="c-label">Роль</Label>
+          <Label htmlFor="new-user-role" className="c-label">{tr("Роль")}</Label>
           <Select value={role} onValueChange={setRole}>
             <SelectTrigger id="new-user-role" className="h-10 w-44"><SelectValue /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="viewer">наблюдатель</SelectItem>
-              <SelectItem value="analyst">аналитик</SelectItem>
-              <SelectItem value="admin">администратор</SelectItem>
+              <SelectItem value="viewer">{tr("наблюдатель")}</SelectItem>
+              <SelectItem value="analyst">{tr("аналитик")}</SelectItem>
+              <SelectItem value="admin">{tr("администратор")}</SelectItem>
             </SelectContent>
           </Select>
         </div>
         <Button type="submit" variant="secondary" disabled={pending} className="min-h-10">
           <UserPlus strokeWidth={1.5} />
-          {pending ? "Создание…" : "Создать"}
+          {pending ? tr("Создание…") : tr("Создать")}
         </Button>
       </div>
       {state.error && !touched && <p role="alert" className="text-sm text-destructive">{state.error}</p>}
@@ -72,18 +73,18 @@ export function ResetPasswordButton({ name }: { name: string }) {
   return (
     <ConfirmActionForm
       action={(fd) => resetUserPasswordAction(initial, fd)}
-      title={`Сбросить пароль ${name}?`}
-      description="Сессии пользователя будут отозваны. Новый пароль будет показан один раз — сразу передайте его владельцу."
-      confirmLabel="Да, сбросить"
-      successText={`Пароль ${name} сброшен`}
+      title={tr("Сбросить пароль {0}?", name)}
+      description={tr("Сессии пользователя будут отозваны. Новый пароль будет показан один раз — сразу передайте его владельцу.")}
+      confirmLabel={tr("Да, сбросить")}
+      successText={tr("Пароль {0} сброшен", name)}
       onDone={(r) => {
         if (r?.ok && r.password && r.name) setShown({ name: r.name, password: r.password });
       }}
     >
       <input type="hidden" name="name" value={name} />
-      <Button type="submit" variant="ghost" size="icon" title={`Сбросить пароль ${name}`}>
+      <Button type="submit" variant="ghost" size="icon" title={tr("Сбросить пароль {0}", name)}>
         <KeyRound strokeWidth={1.5} />
-        <span className="sr-only">Сбросить пароль</span>
+        <span className="sr-only">{tr("Сбросить пароль")}</span>
       </Button>
     </ConfirmActionForm>
   );
@@ -93,15 +94,15 @@ export function DeleteUserButton({ name }: { name: string }) {
   return (
     <ConfirmActionForm
       action={deleteUserAction}
-      title={`Удалить пользователя ${name}?`}
-      description="Его сессии перестанут действовать сразу."
-      confirmLabel="Удалить"
-      successText={`Пользователь ${name} удалён`}
+      title={tr("Удалить пользователя {0}?", name)}
+      description={tr("Его сессии перестанут действовать сразу.")}
+      confirmLabel={tr("Удалить")}
+      successText={tr("Пользователь {0} удалён", name)}
     >
       <input type="hidden" name="name" value={name} />
-      <Button type="submit" variant="ghost" size="icon" title={`Удалить ${name}`}>
+      <Button type="submit" variant="ghost" size="icon" title={tr("Удалить {0}", name)}>
         <Trash2 strokeWidth={1.5} />
-        <span className="sr-only">Удалить</span>
+        <span className="sr-only">{tr("Удалить")}</span>
       </Button>
     </ConfirmActionForm>
   );
@@ -112,17 +113,17 @@ export function UserEmailForm({ name, email }: { name: string; email: string }) 
   const [state, action, pending] = useActionState(setUserEmailAction, initial);
   useEffect(() => {
     if (state.error) toast.error(state.error);
-    else if (state.ok) toast.success(`Адрес ${name} сохранён`);
+    else if (state.ok) toast.success(tr("Адрес {0} сохранён", name));
   }, [state, name]);
   const id = `email-${name}`;
   return (
     <form action={action} className="mt-1.5 flex flex-wrap items-center gap-2" aria-busy={pending || undefined}>
       <input type="hidden" name="name" value={name} />
-      <Label htmlFor={id} className="sr-only">Почта {name}</Label>
-      <Input id={id} name="email" type="email" defaultValue={email} maxLength={EMAIL_MAX} placeholder="почта для уведомлений" className="h-8 w-64 px-2 text-[13px]" />
-      <Button type="submit" variant="ghost" size="sm" disabled={pending} title={`Сохранить почту ${name}`}>
+      <Label htmlFor={id} className="sr-only">{tr("Почта ")}{name}</Label>
+      <Input id={id} name="email" type="email" defaultValue={email} maxLength={EMAIL_MAX} placeholder={tr("почта для уведомлений")} className="h-8 w-64 px-2 text-[13px]" />
+      <Button type="submit" variant="ghost" size="sm" disabled={pending} title={tr("Сохранить почту {0}", name)}>
         <Mail strokeWidth={1.5} />
-        {pending ? "Сохраняю…" : "Сохранить"}
+        {pending ? tr("Сохраняю…") : tr("Сохранить")}
       </Button>
     </form>
   );

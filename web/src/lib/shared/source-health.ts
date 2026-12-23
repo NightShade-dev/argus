@@ -17,6 +17,8 @@
 // двух, ритм неизвестен — порог минимальный, в UI «мало данных». Источники мимо
 // коллектора (телеметрия движка argus.system) heartbeat не имеют — у них тоже порог
 // минимальный, но в списке они остаются (проекция p_source_last, миграция 0031).
+import { NUMBER_LOCALE, tr } from "../i18n";
+
 export const SILENCE_MIN_SEC = 300;
 export const SILENCE_FACTOR = 3;
 /** Окно ритма — по collector_health_log (TTL 90 суток), а не по таблице событий. */
@@ -35,24 +37,24 @@ export function isAlive(nowSec: number, lastSec: number, thresholdSec: number): 
 
 /** Длительность по-русски: «45 с», «4 мин», «2,5 ч», «1,2 сут». */
 export function formatDuration(sec: number): string {
-  const one = (v: number, unit: string) => `${v.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} ${unit}`;
+  const one = (v: number, unit: string) => `${v.toLocaleString(NUMBER_LOCALE, { maximumFractionDigits: 1 })} ${unit}`;
   if (!Number.isFinite(sec) || sec < 0) return "—";
-  if (sec < 60) return `${Math.round(sec)} с`;
-  if (sec < 90 * 60) return one(sec / 60, "мин");
-  if (sec < 36 * 3600) return one(sec / 3600, "ч");
-  return one(sec / 86400, "сут");
+  if (sec < 60) return tr("{0} с", Math.round(sec));
+  if (sec < 90 * 60) return one(sec / 60, tr("мин"));
+  if (sec < 36 * 3600) return one(sec / 3600, tr("ч"));
+  return one(sec / 86400, tr("сут"));
 }
 
 /** «мало данных» (меньше двух разрывов), «непрерывно», «раз в 4 мин», «раз в 2,5 ч», «раз в 1,2 сут». */
 export function formatRhythm(sec: number | null): string {
-  if (sec === null) return "мало данных";
-  if (sec <= 90) return "непрерывно";
-  return `раз в ${formatDuration(sec)}`;
+  if (sec === null) return tr("мало данных");
+  if (sec <= 90) return tr("непрерывно");
+  return tr("раз в {0}", formatDuration(sec));
 }
 
 export const formatThreshold = formatDuration;
 
 /** Подсказка статуса — из констант, чтобы текст не расходился с расчётом. */
 export function describeThreshold(thresholdSec: number, silentForSec: number): string {
-  return `порог тишины для этого источника: ${formatDuration(thresholdSec)} (${SILENCE_FACTOR} × ритм, не меньше ${formatDuration(SILENCE_MIN_SEC)}); с последнего события: ${formatDuration(silentForSec)}`;
+  return tr("порог тишины для этого источника: {0} ({1} × ритм, не меньше {2}); с последнего события: {3}", formatDuration(thresholdSec), SILENCE_FACTOR, formatDuration(SILENCE_MIN_SEC), formatDuration(silentForSec));
 }

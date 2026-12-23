@@ -1,6 +1,8 @@
 // Единое форматирование времени и чисел консоли. Все таймстампы ClickHouse —
 // UTC (DateTime64 без зоны); показываем их в UTC с явной пометкой зоны, чтобы
 // график, таблица и внешние системы SOC сходились по времени.
+import { NUMBER_LOCALE, tr } from "../i18n";
+
 
 export type TsMode = "full" | "date" | "time" | "short" | "datetime";
 
@@ -66,27 +68,27 @@ export function formatAgo(value: string | number | Date | null | undefined, now:
   const d = toDate(value);
   if (!d) return "—";
   const s = Math.max(0, Math.round((now.getTime() - d.getTime()) / 1000));
-  if (s < 60) return `${s} с назад`;
-  if (s < 3600) return `${Math.floor(s / 60)} мин назад`;
-  if (s < 86400) return `${Math.floor(s / 3600)} ч назад`;
-  return `${Math.floor(s / 86400)} дн назад`;
+  if (s < 60) return tr("{0} с назад", s);
+  if (s < 3600) return tr("{0} мин назад", Math.floor(s / 60));
+  if (s < 86400) return tr("{0} ч назад", Math.floor(s / 3600));
+  return tr("{0} дн назад", Math.floor(s / 86400));
 }
 
 /** Числа с разделителями по-русски: 1 234 567. */
 export function fmtNum(n: number | string | null | undefined, digits = 0): string {
   const v = typeof n === "string" ? Number(n) : n;
   if (v == null || Number.isNaN(v)) return "—";
-  return v.toLocaleString("ru-RU", { maximumFractionDigits: digits, minimumFractionDigits: digits });
+  return v.toLocaleString(NUMBER_LOCALE, { maximumFractionDigits: digits, minimumFractionDigits: digits });
 }
 
 /** Длительность в мс → «12 мс» / «1,4 с». */
 export function fmtMs(ms: number): string {
   if (!Number.isFinite(ms)) return "—";
-  return ms < 1000 ? `${Math.round(ms)} мс` : `${fmtNum(ms / 1000, 1)} с`;
+  return ms < 1000 ? tr("{0} мс", Math.round(ms)) : tr("{0} с", fmtNum(ms / 1000, 1));
 }
 
-const WEEKDAYS_SHORT = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
-const MONTHS_GEN = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+const WEEKDAYS_SHORT = [tr("вс"), tr("пн"), tr("вт"), tr("ср"), tr("чт"), tr("пт"), tr("сб")];
+const MONTHS_GEN = [tr("января"), tr("февраля"), tr("марта"), tr("апреля"), tr("мая"), tr("июня"), tr("июля"), tr("августа"), tr("сентября"), tr("октября"), tr("ноября"), tr("декабря")];
 const DAY_MS = 86_400_000;
 
 /**
@@ -111,7 +113,7 @@ export function dayHeading(value: string | number | Date | null | undefined, now
   const key = utcDayKey(value);
   if (key === null) return "—";
   const today = Math.floor(now.getTime() / DAY_MS);
-  if (key === today) return "Сегодня";
-  if (key === today - 1) return "Вчера";
+  if (key === today) return tr("Сегодня");
+  if (key === today - 1) return tr("Вчера");
   return formatDay(value, now);
 }

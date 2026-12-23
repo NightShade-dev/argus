@@ -8,6 +8,7 @@ package enrich
 import (
 	"context"
 	"fmt"
+	"github.com/devitex-soft/argus/engine/internal/i18n"
 	"os"
 	"strings"
 	"time"
@@ -73,13 +74,13 @@ func (en *Enricher) Run(ctx context.Context, inc *incidents.Incident, spec []any
 			out = append(out, en.events(ctx, inc, "ngfw", "", inc.ActorName, ip, first.Add(-d), last.Add(d), "ngfw.sessions")...)
 		case "cmdb.owner":
 			if n, ok := en.cmdb[inc.Node]; ok {
-				out = append(out, fmt.Sprintf("cmdb: %s — владелец %s, команда %s, критичность %s %s",
+				out = append(out, fmt.Sprintf(i18n.T("cmdb: %s — владелец %s, команда %s, критичность %s %s"),
 					inc.Node, or(n.Owner, "?"), or(n.Team, "?"), or(n.Criticality, "?"), n.Note))
 			} else if inc.Node != "" {
-				out = append(out, "cmdb: узел "+inc.Node+" в CMDB не найден")
+				out = append(out, i18n.T("cmdb: узел ")+inc.Node+i18n.T(" в CMDB не найден"))
 			}
 		default:
-			out = append(out, "enrich: неизвестный источник "+name)
+			out = append(out, i18n.T("enrich: неизвестный источник ")+name)
 		}
 	}
 	return out
@@ -93,13 +94,13 @@ func (en *Enricher) events(ctx context.Context, inc *incidents.Incident, class, 
 	}
 	evs, err := en.src.EventsAround(ctx, class, node, actor, ip, from, to, 12)
 	if err != nil {
-		return []string{label + ": ошибка запроса — " + err.Error()}
+		return []string{label + i18n.T(": ошибка запроса — ") + err.Error()}
 	}
 	if len(evs) == 0 {
-		return []string{label + ": событий в окне нет"}
+		return []string{label + i18n.T(": событий в окне нет")}
 	}
 	out := make([]string, 0, len(evs)+1)
-	out = append(out, fmt.Sprintf("%s: %d событий за окно", label, len(evs)))
+	out = append(out, fmt.Sprintf(i18n.T("%s: %d событий за окно"), label, len(evs)))
 	for _, e := range evs {
 		if e.PII == 1 {
 			inc.PII = 1

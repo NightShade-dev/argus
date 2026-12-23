@@ -1,55 +1,77 @@
 # ARGUS
 
-[English](README.en.md) · [Справочник](docs/manual.md) · [Правила Sigma](docs/sigma.md) · [Изменения](CHANGELOG.md)
+[Русский](README.ru.md) · [Changelog](CHANGELOG.md)
 
-**SIEM, который помещается на одну виртуалку.** Собирает журналы серверов, Windows, файрволов,
-Kubernetes и CI в ClickHouse, находит в них атаки и сбои по правилам из git и ведёт инцидент
-до закрытия.
+**A SIEM that fits on a single VM.** It collects logs from servers, Windows, firewalls, Kubernetes
+and CI into ClickHouse, detects attacks and outages with rules kept in git, and tracks each
+incident until it is closed.
 
-![Обзор ARGUS](docs/img/overview.png)
+> The console follows your system language: English, or Russian on Russian systems. Override it with
+> `ARGUS_LANG=en`. The full [manual](docs/manual.md) is in Russian only for now; translations are welcome.
 
-## Попробовать
+![Demo: four alerts, System One escalation scores, Claude Code investigating over MCP, the attack path, and the report it wrote](docs/img/demo.gif)
 
-Нужны Docker с Compose, 8 ГБ памяти и python3. Занятые порты команда назовёт сама.
+[Full-size video, 43 s](https://github.com/k1dory/argus/releases/download/v1.0.0-rc47/argus-demo-v1.0.0-rc47.mp4). The attack is simulated and ships with the demo below. The alerts, scores, agent queries, and report come from a real run.
+The path diagram is drawn from the agent's report; the console has no such screen yet. The scores need a separately run
+System One model, which `quickstart` does not start.
+
+## Try it
+
+You need Docker with Compose, 8 GB of RAM, and python3. The command tells you if a port it needs is taken.
 
 ```sh
 git clone https://github.com/k1dory/argus && cd argus
 ./scripts/argus quickstart
 ```
 
-Команда скачает готовые образы (если их нет для этого кода или процессора — соберёт за несколько минут), зальёт записанный трафик с атаками и напечатает адрес и пароль.
-Через минуту в консоли будут инциденты.
+The command pulls prebuilt images (or builds them in a few minutes if there are none for this code or CPU), replays the simulated attack from the video, and prints the URL and password.
+Incidents show up within a minute.
 
-## Чем отличается
+## What is different
 
-- **3300+ правил Sigma без конвертации.** `./scripts/argus rules sigma all` — и набор
-  [SigmaHQ](https://github.com/SigmaHQ/sigma) работает. На 197 записях реальных атак из этого
-  набора срабатывает нужное правило. [Как устроено](docs/sigma.md)
-- **Безопасность и эксплуатация — один язык.** «20 отказов SSH за полчаса» и «диск занят на 90 %
-  три замера подряд» пишутся одинаково и попадают в одну ленту. У правил есть тесты на
-  записанных событиях.
-- **Паспорт сотрудника.** Всё, что человек делал за период, по всем его учётным записям сразу.
-- **Готов к ИИ-агентам.** Разбор инцидента локальной моделью с редакцией персональных данных,
-  MCP-сервер и подписанные вебхуки для своего агента.
-- **Без внешних сервисов.** Никакой телеметрии и обязательных облаков. Образы подписаны cosign,
-  релиз с уязвимостью HIGH или CRITICAL не выходит.
+- **3,300+ Sigma rules, no conversion.** Run `./scripts/argus rules sigma all` and the
+  [SigmaHQ](https://github.com/SigmaHQ/sigma) set is live. All 197 attack recordings that ship with
+  SigmaHQ trigger the rule they were recorded for.
+- **One language for security and operations.** "20 failed SSH logins in 30 minutes" and "disk above
+  90% three times in a row" are written the same way and land in the same queue. Rules have tests
+  that run on recorded events.
+- **Person timeline.** Everything one person did in a period, across all of their accounts.
+- **Ready for AI agents.** Incident analysis by a local model with personal data redacted, an MCP
+  server, and signed webhooks for your own agent.
+- **Self-contained.** No telemetry and no required cloud. Images are signed with cosign, and a
+  release with a HIGH or CRITICAL vulnerability does not ship.
 
-![Карточка инцидента](docs/img/incident.png)
+![ARGUS overview](docs/img/overview.en.png)
 
-## Подключить своё
+## Let an AI agent investigate
 
-| Источник | Куда |
+The MCP server gives an agent read-only access to incidents, events, and person timelines.
+Start it next to the demo:
+
+```sh
+APP_VERSION=$(cat VERSION) docker compose -p argus-demo --profile mcp up -d mcp
+export ARGUS_MCP_HTTP_TOKEN=$(sed -n 's/^ARGUS_MCP_HTTP_TOKEN=//p' .env)
+claude mcp add --transport http argus http://127.0.0.1:18095/mcp \
+  --header "Authorization: Bearer $ARGUS_MCP_HTTP_TOKEN"
+```
+
+Then ask: “Are the open incidents one attack? Trace the path and write a report.” Any MCP client works.
+What the agent reads goes to its model provider. For real data, use a local model or the `triage`
+profile, which redacts and pseudonymizes personal data.
+
+![Incident page](docs/img/incident.en.png)
+
+## Connect your sources
+
+| Source | Endpoint |
 |---|---|
-| Windows: Sysmon, Security, PowerShell | [Vector, Winlogbeat или NXLog](docs/sigma.md#события-windows) → `:8089/ingest/winlog` |
-| Linux, контейнеры, приложения | [Vector](docs/manual.md#argus-и-конвейеры-доставки-vector-fluent-bit-filebeat) → `:8089/ingest/events` |
-| Check Point, PAN-OS, UserGate, MikroTik, Huawei, любой syslog | `:5514`, TLS — `:6514` |
+| Windows: Sysmon, Security, PowerShell | Vector, Winlogbeat or NXLog → `:8089/ingest/winlog` |
+| Linux, containers, applications | Vector, Fluent Bit → `:8089/ingest/events` |
+| Firewalls and any syslog (RFC 5424/3164, CEF, LEEF) | `:5514`, TLS on `:6514` |
 | NetFlow v9 / IPFIX | `:2055` |
-| Kubernetes audit, GitLab, Harbor, Argo CD | вебхуки на `:8089` |
-| Wazuh | [отдельный модуль](docs/manual.md#модуль-wazuh) |
+| Kubernetes audit, GitLab, Harbor, Argo CD | webhooks on `:8089` |
 
-Полный список — [в справочнике](docs/manual.md#коллекторы-и-правила).
-
-Своё правило — файл в `rules.d/`:
+A detection rule is a file in `rules.d/`:
 
 ```yaml
 title: "Host: SSH brute force from one address"
@@ -66,20 +88,14 @@ detection:
   condition: selection and threshold
 ```
 
-Проверить его на записи событий: `./scripts/argus rules test --replay events.ndjson`.
+Test it against recorded events: `./scripts/argus rules test --replay events.ndjson`.
 
-## Устройство
+## Run it for real
 
-![Архитектура](docs/architecture.svg)
+`./scripts/argus init` creates `.env` with its own secrets, and `make deploy` installs the signed images.
+This is a 1.0 release candidate. The [pre-deployment checklist](docs/manual.md#прод-чек-лист-перед-выкаткой)
+and the [Ansible role](deploy/ansible/README.md) docs are in Russian.
 
-Коллектор и движок написаны на Go, консоль — на Next.js, хранилище — ClickHouse, TLS — Caddy.
-
-## В работу
-
-`./scripts/argus init` создаёт `.env` со своими секретами, `make deploy` ставит подписанные образы.
-Перед выкаткой пройдите [чек-лист](docs/manual.md#прод-чек-лист-перед-выкаткой); для сервера есть
-[роль Ansible](deploy/ansible/README.md).
-
-Сейчас это релиз-кандидат 1.0. Интерфейс консоли пока только на русском.
-
-[Участие](CONTRIBUTING.md) · [Сообщить об уязвимости](SECURITY.md) · Лицензия [AGPL-3.0](LICENSE)
+The collector and engine are written in Go, the console in Next.js, storage is ClickHouse.
+[Contributing](CONTRIBUTING.md) (in Russian; issues and pull requests in English are welcome).
+License: [AGPL-3.0](LICENSE). Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
